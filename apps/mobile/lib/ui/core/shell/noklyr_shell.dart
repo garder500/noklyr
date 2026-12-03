@@ -1,0 +1,93 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/services/ssh_session_manager.dart';
+import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/views/agent_view.dart';
+import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/nodes/views/nodes_view.dart';
+import 'package:noklyr/ui/features/storage/views/storage_view.dart';
+import 'package:noklyr/ui/features/vault/views/vault_view.dart';
+
+/// Main 4-tab cockpit navigation shell for Noklyr.
+class NoklyrShell extends StatefulWidget {
+  const NoklyrShell({
+    super.key,
+    required this.themeController,
+    required this.nodesRepository,
+    required this.nodesViewModel,
+    required this.sessionManager,
+  });
+
+  final ThemeController themeController;
+  final NodesRepository nodesRepository;
+  final NodesViewModel nodesViewModel;
+  final SshSessionManager sessionManager;
+
+  @override
+  State<NoklyrShell> createState() => _NoklyrShellState();
+}
+
+class _NoklyrShellState extends State<NoklyrShell> {
+  int _selectedIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = Theme.of(context).colorScheme.outline;
+
+    final pages = <Widget>[
+      NodesView(
+        viewModel: widget.nodesViewModel,
+        repository: widget.nodesRepository,
+        sessionManager: widget.sessionManager,
+      ),
+      const StorageView(),
+      const AgentView(),
+      VaultView(
+        themeController: widget.themeController,
+        nodesViewModel: widget.nodesViewModel,
+      ),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: borderColor, width: 1)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (index) {
+            setState(() {
+              _selectedIndex = index;
+            });
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.terminal_outlined),
+              selectedIcon: Icon(Icons.terminal),
+              label: 'Nodes',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.dns_outlined),
+              selectedIcon: Icon(Icons.dns),
+              label: 'Storage',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.hub_outlined),
+              selectedIcon: Icon(Icons.hub),
+              label: 'Agent',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.shield_outlined),
+              selectedIcon: Icon(Icons.shield),
+              label: 'Vault',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,91 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:noklyr/data/services/vault_key_service.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+part 'noklyr_database.g.dart';
+
+class SshNodesTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get host => text()();
+  IntColumn get port => integer().withDefault(const Constant(22))();
+  TextColumn get username => text()();
+  TextColumn get authKind => text()();
+  TextColumn get sshKeyId => text().nullable()();
+  TextColumn get password => text().nullable()();
+  TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get hostKeyFingerprint => text().nullable()();
+  BoolColumn get shareWithMcp => boolean().withDefault(const Constant(false))();
+  TextColumn get mcpReadonlyPolicy =>
+      text().withDefault(const Constant('auto'))();
+  TextColumn get mcpExecPolicy =>
+      text().withDefault(const Constant('confirm'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class SshKeysTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get algorithm => text()();
+  TextColumn get privateKeyPem => text()();
+  TextColumn get publicKeyOpenSsh => text().nullable()();
+  TextColumn get fingerprint => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class SshSnippetsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get nodeId => text().nullable()();
+  TextColumn get name => text()();
+  TextColumn get command => text()();
+  BoolColumn get confirmBeforeRun =>
+      boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [SshNodesTable, SshKeysTable, SshSnippetsTable])
+class NoklyrDatabase extends _$NoklyrDatabase {
+  NoklyrDatabase(super.e);
+
+  /// In-memory database for unit & widget tests.
+  factory NoklyrDatabase.memory() => NoklyrDatabase(NativeDatabase.memory());
+
+  /// Opens the encrypted local database using the Android Keystore master key.
+  static Future<NoklyrDatabase> openEncrypted({
+    VaultKeyService? keyService,
+  }) async {
+    final service = keyService ?? VaultKeyService();
+    final masterKey = await service.getOrCreateMasterKey();
+
+    final docsDir = await getApplicationDocumentsDirectory();
+    final file = File(p.join(docsDir.path, 'noklyr_vault.db'));
+
+    final executor = NativeDatabase.createInBackground(
+      file,
+      setup: (rawDb) {
+        if (Platform.isAndroid) {
+          rawDb.execute("PRAGMA key = \"x'$masterKey'\";");
+        }
+        rawDb.execute('PRAGMA foreign_keys = ON;');
+      },
+    );
+
+    return NoklyrDatabase(executor);
+  }
+
+  @override
+  int get schemaVersion => 1;
+}

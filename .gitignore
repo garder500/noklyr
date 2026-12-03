@@ -1,0 +1,25 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Flutter / Dart
+apps/mobile/.dart_tool/
+apps/mobile/.packages
+apps/mobile/build/
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/*.iml
+
+# Rust
+server/noklyr-mcp/target/
+
+# Secrets & local env
+.env
+.env.*
+*.pem
+*.key
+*.db
+*.sqlite
