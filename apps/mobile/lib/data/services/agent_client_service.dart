@@ -605,6 +605,7 @@ class AgentClientService {
   Stream<AgentStreamEvent> streamLocalOnDevice({
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
+    List<HarnessToolDefinition> tools = const [],
   }) async* {
     if (!Platform.isAndroid) {
       yield const AgentErrorEvent(
@@ -613,23 +614,76 @@ class AgentClientService {
       return;
     }
 
+    final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'.toLowerCase();
+    final isGemma = lowerModel.contains('gemma');
+
+    // Compact Noklyr system prompt + key tool schemas for small on-device models
+    final sysBuf = StringBuffer(
+      endpoint.systemPrompt?.trim().isNotEmpty == true
+          ? endpoint.systemPrompt!.trim()
+          : 'You are Noklyr, a concise local-first mobile assistant running on-device. '
+              'Answer clearly in the user\'s language without inventing fake facts.',
+    );
+
+    if (tools.isNotEmpty) {
+      final compactTools = tools.take(18).map((t) {
+        final props = (t.inputSchema['properties'] as Map?)?.keys.join(', ') ?? '';
+        return '- ${t.name}($props): ${t.description}';
+      }).join('\n');
+      sysBuf.write(
+        '\n\nYou have access to Noklyr tools. To call a tool, output ONLY:\n'
+        '<tool_call>{"name":"tool_name","arguments":{...}}</tool_call>\n'
+        'Available tools:\n$compactTools',
+      );
+    }
+
     final promptBuf = StringBuffer();
-    if (endpoint.systemPrompt != null &&
-        endpoint.systemPrompt!.trim().isNotEmpty) {
-      promptBuf.writeln('System: ${endpoint.systemPrompt!.trim()}\n');
-    }
-    for (final m in history) {
-      if (m.role == AgentMessageRole.user) {
-        promptBuf.writeln('User: ${m.content}');
-      } else if (m.role == AgentMessageRole.assistant &&
-          m.content.trim().isNotEmpty) {
-        promptBuf.writeln('Assistant: ${m.content}');
+    if (isGemma) {
+      promptBuf.writeln('<start_of_turn>user');
+      promptBuf.writeln('${sysBuf.toString()}\n');
+      for (var i = 0; i < history.length; i++) {
+        final m = history[i];
+        if (m.role == AgentMessageRole.user) {
+          if (i > 0) promptBuf.writeln('<start_of_turn>user');
+          promptBuf.writeln('${m.content}<end_of_turn>');
+        } else if (m.role == AgentMessageRole.assistant &&
+            m.content.trim().isNotEmpty) {
+          promptBuf.writeln('<start_of_turn>model');
+          promptBuf.writeln('${m.content}<end_of_turn>');
+        } else if (m.role == AgentMessageRole.tool && m.toolOutput != null) {
+          promptBuf.writeln('<start_of_turn>user');
+          promptBuf.writeln(
+            'Tool ${m.toolName} result: ${m.toolOutput}<end_of_turn>',
+          );
+        }
       }
+      promptBuf.write('<start_of_turn>model\n');
+    } else {
+      // Qwen ChatML format
+      promptBuf.writeln('<|im_start|>system');
+      promptBuf.writeln('$sysBuf<|im_end|>');
+      for (final m in history) {
+        if (m.role == AgentMessageRole.user) {
+          promptBuf.writeln('<|im_start|>user');
+          promptBuf.writeln('${m.content}<|im_end|>');
+        } else if (m.role == AgentMessageRole.assistant &&
+            m.content.trim().isNotEmpty) {
+          promptBuf.writeln('<|im_start|>assistant');
+          promptBuf.writeln('${m.content}<|im_end|>');
+        } else if (m.role == AgentMessageRole.tool && m.toolOutput != null) {
+          promptBuf.writeln('<|im_start|>user');
+          promptBuf.writeln(
+            'Tool ${m.toolName} result: ${m.toolOutput}<|im_end|>',
+          );
+        }
+      }
+      promptBuf.write('<|im_start|>assistant\n');
     }
-    promptBuf.write('Assistant:');
 
     try {
       final path = endpoint.baseUrl.trim();
+      final fullBuf = StringBuffer();
+
       if (path.toLowerCase() == 'aicore') {
         const ch = MethodChannel('com.noklyr.app/aicore');
         final reply = await ch.invokeMethod<String>(
@@ -637,22 +691,55 @@ class AgentClientService {
           {'prompt': promptBuf.toString()},
         );
         if (reply != null && reply.isNotEmpty) {
+          fullBuf.write(reply.trim());
           yield AgentTextDeltaEvent(reply.trim());
         }
-        yield const AgentDoneEvent();
       } else {
         const streamChannel = EventChannel('com.noklyr.app/local_llm_stream');
         await for (final chunk in streamChannel.receiveBroadcastStream({
           'modelPath': path,
           'prompt': promptBuf.toString(),
         })) {
-          final text = chunk?.toString() ?? '';
-          if (text.isNotEmpty) {
-            yield AgentTextDeltaEvent(text);
+          var text = chunk?.toString() ?? '';
+          if (text.isEmpty) continue;
+          // Stop cleanly if model emits end-of-turn token
+          if (text.contains('<|im_end|>') || text.contains('<end_of_turn>')) {
+            text = text
+                .replaceAll('<|im_end|>', '')
+                .replaceAll('<end_of_turn>', '');
+            if (text.isNotEmpty) {
+              fullBuf.write(text);
+              yield AgentTextDeltaEvent(text);
+            }
+            break;
           }
+          fullBuf.write(text);
+          yield AgentTextDeltaEvent(text);
         }
-        yield const AgentDoneEvent();
       }
+
+      // Parse any <tool_call>{...}</tool_call> emitted by the local model
+      final rawOut = fullBuf.toString();
+      final callRegex = RegExp(r'<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>');
+      var idx = 0;
+      for (final match in callRegex.allMatches(rawOut)) {
+        try {
+          final obj = jsonDecode(match.group(1)!) as Map<String, dynamic>;
+          final name = obj['name']?.toString() ?? '';
+          final args = obj['arguments'] is Map
+              ? jsonEncode(obj['arguments'])
+              : (obj['arguments']?.toString() ?? '{}');
+          if (name.isNotEmpty) {
+            yield AgentToolCallEvent(
+              toolCallId: 'local_call_${idx++}',
+              name: name,
+              input: args,
+            );
+          }
+        } catch (_) {}
+      }
+
+      yield const AgentDoneEvent();
     } catch (e) {
       yield AgentErrorEvent(e.toString());
     }

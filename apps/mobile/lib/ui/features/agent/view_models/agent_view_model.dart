@@ -501,6 +501,7 @@ class AgentViewModel extends ChangeNotifier {
       AgentBackendKind.localOnDevice => _client.streamLocalOnDevice(
           endpoint: ep,
           history: _messages,
+          tools: _activeTools,
         ),
       _ => _client.streamOpenAiCompatible(
           endpoint: ep,
