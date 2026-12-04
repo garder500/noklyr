@@ -87,6 +87,7 @@ class MainActivity : FlutterActivity() {
     /** When true, listenOnce answers a map {text, detectedLocale, confidence}. */
     private var pendingVoiceDetailed: Boolean = false
     private val dualSpeech by lazy { DualSpeechRecognizer(this) }
+    private val whisper by lazy { WhisperEngine(this, scope) }
     private var lastDetectedLocale: String? = null
     private var lastDetectedConfidence: Int = -1
     private var pendingSpeakResult: MethodChannel.Result? = null
@@ -439,6 +440,66 @@ class MainActivity : FlutterActivity() {
                                 emptyList<Map<String, Any>>()
                             }
                             withContext(Dispatchers.Main) { result.success(out) }
+                        }
+                    }
+
+                    "whisperStatus" -> result.success(whisper.status())
+
+                    "whisperDownload" -> {
+                        whisper.startDownload()
+                        result.success(whisper.status())
+                    }
+
+                    "whisperDelete" -> {
+                        scope.launch {
+                            whisper.delete()
+                            withContext(Dispatchers.Main) { result.success(true) }
+                        }
+                    }
+
+                    "whisperRelease" -> {
+                        scope.launch {
+                            whisper.release()
+                            withContext(Dispatchers.Main) { result.success(true) }
+                        }
+                    }
+
+                    "listenWhisper" -> {
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQ_AUDIO_PERMISSION,
+                            )
+                            result.error("PERMISSION_DENIED", "Microphone permission required", null)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val out = whisper.listen { dualSpeech.recordUtterance() }
+                                withContext(Dispatchers.Main) { result.success(out) }
+                            } catch (e: Exception) {
+                                Log.e("NoklyrWhisper", "listen failed\n${e.stackTraceToString()}")
+                                withContext(Dispatchers.Main) {
+                                    result.error("WHISPER_ERROR", e.message ?: "Whisper failed", null)
+                                }
+                            }
+                        }
+                    }
+
+                    "whisperForceLast" -> {
+                        val lang = call.argument<String>("language") ?: "en"
+                        scope.launch {
+                            try {
+                                val out = whisper.forceLast(lang)
+                                withContext(Dispatchers.Main) { result.success(out) }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error("WHISPER_ERROR", e.message ?: "Whisper failed", null)
+                                }
+                            }
                         }
                     }
 

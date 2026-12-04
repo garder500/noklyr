@@ -140,6 +140,7 @@ class _TranslateViewState extends State<TranslateView> {
     super.initState();
     _mlKit = widget.mlKit ?? MlKitToolsService();
     _loadEngine();
+    _refreshWhisper();
     if (widget.initialText != null && widget.initialText!.trim().isNotEmpty) {
       _inputCtrl.text = widget.initialText!.trim();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,7 +153,9 @@ class _TranslateViewState extends State<TranslateView> {
   void dispose() {
     _autoConversation = false;
     _debounce?.cancel();
+    _whisperPoll?.cancel();
     _mlKit.stopDual();
+    _mlKit.whisperRelease();
     _mlKit.stopListening();
     _mlKit.stopSpeaking();
     _inputCtrl.dispose();
@@ -626,6 +629,77 @@ class _TranslateViewState extends State<TranslateView> {
   /// null = unknown, false = this phone cannot transcribe recorded audio.
   bool? _dualSupported;
 
+  /// Offline Whisper model state (auto voice mode).
+  WhisperStatus _whisper = const WhisperStatus();
+  Timer? _whisperPoll;
+
+  Future<void> _refreshWhisper() async {
+    try {
+      final st = await _mlKit.whisperStatus();
+      if (!mounted) return;
+      setState(() => _whisper = st);
+      if (!st.downloading) {
+        _whisperPoll?.cancel();
+        _whisperPoll = null;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _downloadWhisper() async {
+    final st = await _mlKit.whisperDownload();
+    if (!mounted) return;
+    setState(() => _whisper = st);
+    _whisperPoll?.cancel();
+    _whisperPoll = Timer.periodic(
+      const Duration(milliseconds: 700),
+      (_) => _refreshWhisper(),
+    );
+  }
+
+  /// Whisper path: transcription + detected language in one pass. When the
+  /// detected language is neither A nor B, both forced transcriptions are
+  /// compared with ML Kit (and the LLM judge when too close).
+  Future<({String text, bool speakerIsA})?> _captureWhisperTurn({
+    required String codeA,
+    required String codeB,
+  }) async {
+    final r = await _mlKit.listenWhisper();
+    if (r.text.isEmpty) return null;
+    if (mounted) {
+      setState(() {
+        _listeningFor = null;
+        _translating = true;
+      });
+    }
+    final lang = r.lang.split('-').first;
+    if (lang == codeA || lang == codeB) {
+      debugPrint('NoklyrSTT whisper: [$lang] "${r.text}"');
+      return (text: r.text, speakerIsA: lang == codeA);
+    }
+    final forcedA = await _mlKit.whisperForceLast(codeA);
+    final forcedB = await _mlKit.whisperForceLast(codeB);
+    final choice = chooseDualTranscript(
+      codeA: codeA,
+      codeB: codeB,
+      textA: forcedA.text,
+      textB: forcedB.text,
+      langProbsA: await _mlKit.identifyPossibleLanguages(forcedA.text),
+      langProbsB: await _mlKit.identifyPossibleLanguages(forcedB.text),
+    );
+    var speakerIsA = choice.speakerIsA;
+    if (choice.ambiguous) {
+      speakerIsA =
+          await _judgeWithLlm(forcedA.text, forcedB.text) ?? speakerIsA;
+    }
+    debugPrint(
+      'NoklyrSTT whisper: detected [$lang] not A/B -> A="${forcedA.text}" '
+      '${choice.scoreA.toStringAsFixed(2)} | B="${forcedB.text}" '
+      '${choice.scoreB.toStringAsFixed(2)} -> ${speakerIsA ? 'A' : 'B'}',
+    );
+    final text = speakerIsA ? forcedA.text : forcedB.text;
+    return text.isEmpty ? null : (text: text, speakerIsA: speakerIsA);
+  }
+
   /// One auto-mode turn: what was said and by which side.
   ///
   /// Preferred path ("listen in both languages"): the utterance is recorded
@@ -642,6 +716,9 @@ class _TranslateViewState extends State<TranslateView> {
     required String listenLocale,
     required String otherLocale,
   }) async {
+    if (_whisper.installed) {
+      return _captureWhisperTurn(codeA: codeA, codeB: codeB);
+    }
     if (_dualSupported != false) {
       final dual = await _mlKit.listenDual(localeA: localeA, localeB: localeB);
       if (!dual.supported) {
@@ -649,7 +726,9 @@ class _TranslateViewState extends State<TranslateView> {
         // single listen for the rest of the session. This utterance is lost,
         // ask the speaker to repeat.
         _dualSupported = false;
-        debugPrint('NoklyrSTT auto: dual transcription unsupported, single listen');
+        debugPrint(
+          'NoklyrSTT auto: dual transcription unsupported, single listen',
+        );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -1481,6 +1560,53 @@ class _TranslateViewState extends State<TranslateView> {
           ),
         ),
 
+        if (!_whisper.installed)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: cs.outline),
+              ),
+              child: _whisper.downloading
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Downloading Whisper · ${(_whisper.progress * 100).round()}% of ${_whisper.sizeMb} MB',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(value: _whisper.progress),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _whisper.error != null
+                                ? 'Whisper download failed: ${_whisper.error}'
+                                : 'Reliable Auto mode: offline Whisper detects the spoken language (${_whisper.sizeMb} MB, one-time).',
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          onPressed: _downloadWhisper,
+                          child: Text(
+                            _whisper.error != null ? 'Retry' : 'Download',
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+
         if (_error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
@@ -1740,7 +1866,11 @@ class _TranslateViewState extends State<TranslateView> {
                   label: Text(
                     _autoConversation
                         ? (_listeningFor == 'AUTO'
-                              ? (_dualSupported == false ? 'Listening · ${_codeFor(_expectedAutoA ? _voiceLangA : _voiceLangB)}?' : 'Listening · ${_codeFor(_voiceLangA)}+${_codeFor(_voiceLangB)}')
+                              ? (_whisper.installed
+                                    ? 'Listening · Whisper'
+                                    : _dualSupported == false
+                                    ? 'Listening · ${_codeFor(_expectedAutoA ? _voiceLangA : _voiceLangB)}?'
+                                    : 'Listening · ${_codeFor(_voiceLangA)}+${_codeFor(_voiceLangB)}')
                               : 'Translating...')
                         : 'Auto',
                     maxLines: 1,

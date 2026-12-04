@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Downloaded by app/build.gradle.kts (sherpa-onnx release AAR)
+/app/libs/*.aar

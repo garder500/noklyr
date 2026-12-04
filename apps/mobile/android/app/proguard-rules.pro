@@ -19,3 +19,7 @@
 -keep class com.google.firebase.components.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.internal.mlkit_**
+
+# sherpa-onnx (offline Whisper): Kotlin config/result classes read by JNI.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-dontwarn com.k2fsa.sherpa.onnx.**

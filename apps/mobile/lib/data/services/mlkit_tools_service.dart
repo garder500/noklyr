@@ -253,6 +253,49 @@ class MlKitToolsService {
     };
   }
 
+  // ── Offline Whisper (sherpa-onnx): transcription + spoken language ──────
+
+  Future<WhisperStatus> whisperStatus() async {
+    if (!Platform.isAndroid) return const WhisperStatus();
+    return WhisperStatus.fromMap(
+      await _voice.invokeMapMethod<String, dynamic>('whisperStatus'),
+    );
+  }
+
+  /// Starts the ~160 MB model download (poll [whisperStatus] for progress).
+  Future<WhisperStatus> whisperDownload() async {
+    if (!Platform.isAndroid) return const WhisperStatus();
+    return WhisperStatus.fromMap(
+      await _voice.invokeMapMethod<String, dynamic>('whisperDownload'),
+    );
+  }
+
+  Future<void> whisperDelete() async {
+    if (!Platform.isAndroid) return;
+    await _voice.invokeMethod<void>('whisperDelete');
+  }
+
+  /// Frees the loaded model (call when leaving the voice screen).
+  Future<void> whisperRelease() async {
+    if (!Platform.isAndroid) return;
+    await _voice.invokeMethod<void>('whisperRelease');
+  }
+
+  /// Records one utterance and transcribes it with auto language detection.
+  Future<WhisperResult> listenWhisper() async =>
+      WhisperResult.fromMap(
+        await _voice.invokeMapMethod<String, dynamic>('listenWhisper'),
+      );
+
+  /// Re-transcribes the last utterance forcing [language] ("fr", "en").
+  Future<WhisperResult> whisperForceLast(String language) async =>
+      WhisperResult.fromMap(
+        await _voice.invokeMapMethod<String, dynamic>(
+          'whisperForceLast',
+          {'language': language},
+        ),
+      );
+
   /// Diagnostics of the bound speech service (also logged natively as NoklyrSTT).
   Future<Map<String, dynamic>> speechProbe({List<String>? locales}) async {
     if (!Platform.isAndroid) return const {};
@@ -373,4 +416,42 @@ class DualSpeechResult {
 
   bool get isEmpty =>
       (a?.text.isEmpty ?? true) && (b?.text.isEmpty ?? true);
+}
+
+class WhisperStatus {
+  const WhisperStatus({
+    this.installed = false,
+    this.downloading = false,
+    this.progress = 0,
+    this.sizeMb = 160,
+    this.error,
+  });
+
+  factory WhisperStatus.fromMap(Map<String, dynamic>? m) => WhisperStatus(
+        installed: m?['installed'] == true,
+        downloading: m?['downloading'] == true,
+        progress: (m?['progress'] as num?)?.toDouble() ?? 0,
+        sizeMb: (m?['sizeMb'] as num?)?.toInt() ?? 160,
+        error: m?['error'] as String?,
+      );
+
+  final bool installed;
+  final bool downloading;
+  final double progress;
+  final int sizeMb;
+  final String? error;
+}
+
+class WhisperResult {
+  const WhisperResult({required this.text, required this.lang});
+
+  factory WhisperResult.fromMap(Map<String, dynamic>? m) => WhisperResult(
+        text: (m?['text'] as String? ?? '').trim(),
+        lang: (m?['lang'] as String? ?? '').toLowerCase(),
+      );
+
+  final String text;
+
+  /// Whisper language code ("fr", "en", ...), empty when unknown.
+  final String lang;
 }

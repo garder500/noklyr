@@ -75,7 +75,8 @@ class DualSpeechRecognizer(private val context: Context) {
 
     /** Energy-based VAD recording. Null when nothing was said. */
     @SuppressLint("MissingPermission")
-    private suspend fun recordUtterance(): ByteArray? {
+    suspend fun recordUtterance(): ByteArray? {
+        stopRequested = false
         val minBuf = AudioRecord.getMinBufferSize(
             RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )

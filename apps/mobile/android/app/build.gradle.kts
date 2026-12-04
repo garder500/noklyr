@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -65,4 +68,25 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+    // Offline Whisper ASR + spoken language detection (Translate Pro auto voice).
+    implementation(files(sherpaOnnxAar))
 }
+
+// sherpa-onnx is only published as a GitHub release AAR (52 MB): fetched once
+// at configuration time into app/libs (git-ignored) and checksum-verified.
+val sherpaOnnxAar: File
+    get() {
+        val version = "2.0.2"
+        val sha256 = "6420cfb86c2ef8462dadd77b2202b7430487bdfb2bc715e9ce2864871209a80e"
+        val file = file("libs/sherpa-onnx-$version.aar")
+        fun digest(f: File) = MessageDigest.getInstance("SHA-256")
+            .digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+        if (!file.exists() || digest(file) != sha256) {
+            file.parentFile.mkdirs()
+            val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$version/sherpa-onnx-$version.aar"
+            logger.lifecycle("Downloading sherpa-onnx $version AAR...")
+            URI(url).toURL().openStream().use { input -> file.outputStream().use { input.copyTo(it) } }
+            check(digest(file) == sha256) { "sherpa-onnx AAR checksum mismatch" }
+        }
+        return file
+    }
