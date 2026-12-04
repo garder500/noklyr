@@ -1,23 +1,38 @@
 package com.noklyr.noklyr
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.Address
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -28,21 +43,28 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Play-Store-compliant Native Local Phone Harness exposing:
  * - System/security/network audit (without QUERY_ALL_PACKAGES)
  * - Scoped SAF multi-folder storage access (ACTION_OPEN_DOCUMENT_TREE)
- * - Android Calendar read/write operations via CalendarContract
+ * - Android Calendar CRUD/search & ContactsContract search/upsert
+ * - Foreground Location + Geocoder, System Intents/Torch/Volume/Clipboard
+ * - ML Kit On-Device Vision (OCR, QR scan/generate, Entity extraction)
  * - Per-domain modular user preferences stored in SharedPreferences
  */
 class DeviceHarnessBridge(
     private val context: Context,
     private val scope: CoroutineScope,
-    @Suppress("unused") private val mlKitBridge: MlKitNativeBridge? = null,
+    private val mlKitBridge: MlKitNativeBridge? = null,
 ) {
     companion object {
         private const val PREFS_NAME = "noklyr_device_harness"
@@ -166,11 +188,153 @@ class DeviceHarnessBridge(
                 }
             }
 
+            "searchCalendarEvents" -> {
+                val now = System.currentTimeMillis()
+                val query = call.argument<String>("query") ?: ""
+                val startMs = call.argument<Number>("startMs")?.toLong()
+                    ?: (now - 30L * 24L * 60L * 60L * 1000L)
+                val endMs = call.argument<Number>("endMs")?.toLong()
+                    ?: (now + 90L * 24L * 60L * 60L * 1000L)
+                val limit = (call.argument<Int>("limit") ?: 40).coerceIn(1, 200)
+                runIo(result) { searchCalendarEvents(query, startMs, endMs, limit) }
+            }
+
+            "updateCalendarEvent" -> {
+                val eventId = call.argument<Number>("eventId")?.toLong()
+                val title = call.argument<String>("title")
+                val startMs = call.argument<Number>("startMs")?.toLong()
+                val endMs = call.argument<Number>("endMs")?.toLong()
+                val description = call.argument<String>("description")
+                val location = call.argument<String>("location")
+                runIo(result) {
+                    updateCalendarEvent(
+                        eventId = eventId,
+                        title = title,
+                        startMs = startMs,
+                        endMs = endMs,
+                        description = description,
+                        location = location,
+                    )
+                }
+            }
+
+            "deleteCalendarEvent" -> {
+                val eventId = call.argument<Number>("eventId")?.toLong()
+                runIo(result) { deleteCalendarEvent(eventId) }
+            }
+
+            "searchContacts" -> {
+                val query = call.argument<String>("query") ?: ""
+                val limit = (call.argument<Int>("limit") ?: 25).coerceIn(1, 100)
+                runIo(result) { searchContacts(query, limit) }
+            }
+
+            "upsertContact" -> {
+                val contactId = call.argument<Number>("contactId")?.toLong()
+                val displayName = call.argument<String>("displayName")?.trim() ?: ""
+                val phone = call.argument<String>("phone")?.trim()
+                val email = call.argument<String>("email")?.trim()
+                val organization = call.argument<String>("organization")?.trim()
+                val note = call.argument<String>("note")?.trim()
+                runIo(result) {
+                    upsertContact(
+                        contactId = contactId,
+                        displayName = displayName,
+                        phone = phone,
+                        email = email,
+                        organization = organization,
+                        note = note,
+                    )
+                }
+            }
+
+            "getCurrentLocation" -> runSuspendIo(result) { getCurrentLocation() }
+
+            "readClipboard" -> runSuspendIo(result) { readClipboard() }
+
+            "writeClipboard" -> {
+                val text = call.argument<String>("text") ?: ""
+                runSuspendIo(result) { writeClipboard(text) }
+            }
+
+            "setAlarm" -> {
+                val hour = call.argument<Number>("hour")?.toInt() ?: -1
+                val minutes = call.argument<Number>("minutes")?.toInt() ?: -1
+                val message = call.argument<String>("message") ?: "Alarme Noklyr"
+                val days = call.argument<List<Number>>("days")?.map { it.toInt() }
+                runIo(result) { setAlarm(hour, minutes, message, days) }
+            }
+
+            "setTimer" -> {
+                val seconds = call.argument<Number>("seconds")?.toInt() ?: 0
+                val message = call.argument<String>("message") ?: "Minuteur Noklyr"
+                runIo(result) { setTimer(seconds, message) }
+            }
+
+            "setFlashlight" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                runIo(result) { setFlashlight(enabled) }
+            }
+
+            "setVolume" -> {
+                val stream = call.argument<String>("stream")?.trim()?.lowercase() ?: "media"
+                val percent = (call.argument<Number>("percent")?.toInt() ?: 50).coerceIn(0, 100)
+                runIo(result) { setVolume(stream, percent) }
+            }
+
+            "openAction" -> {
+                val kind = call.argument<String>("kind")?.trim()?.lowercase() ?: ""
+                val target = call.argument<String>("target")?.trim() ?: ""
+                val subject = call.argument<String>("subject") ?: ""
+                val body = call.argument<String>("body") ?: ""
+                runIo(result) { openAction(kind, target, subject, body) }
+            }
+
+            "visionOcr" -> {
+                val path = call.argument<String>("path") ?: ""
+                val script = call.argument<String>("script") ?: "latin"
+                runSuspendIo(result) { visionOcr(path, script) }
+            }
+
+            "visionScanQr" -> {
+                val path = call.argument<String>("path") ?: ""
+                runSuspendIo(result) { visionScanQr(path) }
+            }
+
+            "visionExtractEntities" -> {
+                val text = call.argument<String>("text") ?: ""
+                runSuspendIo(result) { visionExtractEntities(text) }
+            }
+
+            "visionGenerateQr" -> {
+                val content = call.argument<String>("content") ?: ""
+                val size = (call.argument<Number>("size")?.toInt() ?: 512).coerceIn(128, 1024)
+                val outputPath = call.argument<String>("outputPath")
+                runIo(result) { visionGenerateQr(content, size, outputPath) }
+            }
+
             else -> result.notImplemented()
         }
     }
 
     private fun runIo(result: MethodChannel.Result, block: () -> Any?) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val value = block()
+                mainHandler.post { result.success(value) }
+            } catch (e: SecurityException) {
+                mainHandler.post {
+                    result.error("PERMISSION_DENIED", e.message ?: "Permission requise", null)
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    result.error("DEVICE_HARNESS_ERROR", e.message ?: "Erreur appareil", null)
+                }
+            }
+        }
+    }
+
+    private fun runSuspendIo(result: MethodChannel.Result, block: suspend () -> Any?) {
         scope.launch(Dispatchers.IO) {
             try {
                 val value = block()
@@ -1104,6 +1268,761 @@ class DeviceHarnessBridge(
             "title" to title,
             "startMs" to startMs,
             "endMs" to effectiveEnd,
+        )
+    }
+
+    private fun searchCalendarEvents(
+        query: String,
+        startMs: Long,
+        endMs: Long,
+        limit: Int,
+    ): List<Map<String, Any?>> {
+        val all = listCalendarEvents(startMs, endMs, 500)
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return all.take(limit)
+        return all.filter { ev ->
+            val title = (ev["title"] as? String).orEmpty().lowercase()
+            val desc = (ev["description"] as? String).orEmpty().lowercase()
+            val loc = (ev["location"] as? String).orEmpty().lowercase()
+            title.contains(q) || desc.contains(q) || loc.contains(q)
+        }.take(limit)
+    }
+
+    private fun updateCalendarEvent(
+        eventId: Long?,
+        title: String?,
+        startMs: Long?,
+        endMs: Long?,
+        description: String?,
+        location: String?,
+    ): Map<String, Any?> {
+        ensureCalendarPermission(write = true)
+        if (eventId == null || eventId <= 0L) {
+            throw IllegalArgumentException("event_id valide obligatoire.")
+        }
+        val values = ContentValues()
+        if (!title.isNullOrBlank()) values.put(CalendarContract.Events.TITLE, title.trim())
+        if (startMs != null) values.put(CalendarContract.Events.DTSTART, startMs)
+        if (endMs != null) values.put(CalendarContract.Events.DTEND, endMs)
+        if (description != null) values.put(CalendarContract.Events.DESCRIPTION, description)
+        if (location != null) values.put(CalendarContract.Events.EVENT_LOCATION, location)
+        if (values.size() == 0) {
+            throw IllegalArgumentException("Aucun champ à mettre à jour fourni.")
+        }
+        val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+        val rows = context.contentResolver.update(uri, values, null, null)
+        return mapOf(
+            "status" to if (rows > 0) "updated" else "not_found",
+            "eventId" to eventId,
+            "updatedRows" to rows,
+        )
+    }
+
+    private fun deleteCalendarEvent(eventId: Long?): Map<String, Any?> {
+        ensureCalendarPermission(write = true)
+        if (eventId == null || eventId <= 0L) {
+            throw IllegalArgumentException("event_id valide obligatoire.")
+        }
+        val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+        val rows = context.contentResolver.delete(uri, null, null)
+        return mapOf(
+            "status" to if (rows > 0) "deleted" else "not_found",
+            "eventId" to eventId,
+            "deletedRows" to rows,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Android Contacts (ContactsContract)
+    // -------------------------------------------------------------------------
+
+    private fun ensureContactsPermission(write: Boolean) {
+        if (!hasPermission(Manifest.permission.READ_CONTACTS)) {
+            throw SecurityException("Permission READ_CONTACTS refusée. Autorisez Contacts dans Vault.")
+        }
+        if (write && !hasPermission(Manifest.permission.WRITE_CONTACTS)) {
+            throw SecurityException("Permission WRITE_CONTACTS refusée. Autorisez Contacts dans Vault.")
+        }
+    }
+
+    private data class ContactBucket(
+        val contactId: Long,
+        var displayName: String = "",
+        val phones: LinkedHashSet<String> = linkedSetOf(),
+        val emails: LinkedHashSet<String> = linkedSetOf(),
+        var organization: String = "",
+        var note: String = "",
+    )
+
+    private fun searchContacts(query: String, limit: Int): List<Map<String, Any?>> {
+        ensureContactsPermission(write = false)
+        val q = query.trim().lowercase()
+        val resolver = context.contentResolver
+        val buckets = LinkedHashMap<Long, ContactBucket>()
+
+        val projection = arrayOf(
+            ContactsContract.Data.CONTACT_ID,
+            ContactsContract.Data.DISPLAY_NAME_PRIMARY,
+            ContactsContract.Data.MIMETYPE,
+            ContactsContract.Data.DATA1,
+            ContactsContract.Data.DATA4,
+        )
+        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?)"
+        val selectionArgs = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE,
+            ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE,
+        )
+
+        resolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            "${ContactsContract.Data.DISPLAY_NAME_PRIMARY} ASC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val name = c.getString(1) ?: ""
+                val mime = c.getString(2) ?: ""
+                val data1 = c.getString(3)?.trim() ?: ""
+                val bucket = buckets.getOrPut(id) { ContactBucket(id, name) }
+                if (bucket.displayName.isEmpty() && name.isNotEmpty()) {
+                    bucket.displayName = name
+                }
+                when (mime) {
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
+                        if (data1.isNotEmpty()) bucket.phones.add(data1)
+                    ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE ->
+                        if (data1.isNotEmpty()) bucket.emails.add(data1)
+                    ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE ->
+                        if (data1.isNotEmpty() && bucket.organization.isEmpty()) {
+                            bucket.organization = data1
+                        }
+                    ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE ->
+                        if (data1.isNotEmpty() && bucket.note.isEmpty()) {
+                            bucket.note = data1
+                        }
+                }
+            }
+        }
+
+        // Fallback lookup for name-only contacts with no phone/email/org/note rows.
+        if (buckets.size < limit) {
+            resolver.query(
+                ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+                null,
+                null,
+                "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} ASC",
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val name = c.getString(1) ?: ""
+                    buckets.putIfAbsent(id, ContactBucket(id, name))
+                }
+            }
+        }
+
+        val filtered = if (q.isEmpty()) {
+            buckets.values.toList()
+        } else {
+            buckets.values.filter { b ->
+                b.displayName.lowercase().contains(q) ||
+                    b.organization.lowercase().contains(q) ||
+                    b.phones.any { it.lowercase().contains(q) } ||
+                    b.emails.any { it.lowercase().contains(q) } ||
+                    b.note.lowercase().contains(q)
+            }
+        }
+
+        return filtered.take(limit).map { b ->
+            mapOf(
+                "contactId" to b.contactId,
+                "displayName" to b.displayName,
+                "phones" to b.phones.toList(),
+                "emails" to b.emails.toList(),
+                "organization" to b.organization,
+                "note" to b.note,
+            )
+        }
+    }
+
+    private fun upsertContact(
+        contactId: Long?,
+        displayName: String,
+        phone: String?,
+        email: String?,
+        organization: String?,
+        note: String?,
+    ): Map<String, Any?> {
+        ensureContactsPermission(write = true)
+        val resolver = context.contentResolver
+        val ops = ArrayList<ContentProviderOperation>()
+
+        if (contactId != null && contactId > 0L) {
+            var rawContactId: Long? = null
+            resolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts._ID),
+                "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0",
+                arrayOf(contactId.toString()),
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) rawContactId = c.getLong(0)
+            }
+            val rawId = rawContactId ?: throw IllegalArgumentException("Contact introuvable : $contactId")
+
+            if (displayName.isNotEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newUpdate(ContactsContract.Data.CONTENT_URI)
+                        .withSelection(
+                            "${ContactsContract.Data.RAW_CONTACT_ID} = ? AND ${ContactsContract.Data.MIMETYPE} = ?",
+                            arrayOf(
+                                rawId.toString(),
+                                ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                            ),
+                        )
+                        .withValue(
+                            ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME,
+                            displayName,
+                        )
+                        .build(),
+                )
+            }
+            if (!phone.isNullOrEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                        .withValue(
+                            ContactsContract.CommonDataKinds.Phone.TYPE,
+                            ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+                        )
+                        .build(),
+                )
+            }
+            if (!email.isNullOrEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, email)
+                        .withValue(
+                            ContactsContract.CommonDataKinds.Email.TYPE,
+                            ContactsContract.CommonDataKinds.Email.TYPE_WORK,
+                        )
+                        .build(),
+                )
+            }
+            if (!organization.isNullOrEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Organization.COMPANY, organization)
+                        .build(),
+                )
+            }
+            if (!note.isNullOrEmpty()) {
+                ops.add(
+                    ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValue(ContactsContract.Data.RAW_CONTACT_ID, rawId)
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE,
+                        )
+                        .withValue(ContactsContract.CommonDataKinds.Note.NOTE, note)
+                        .build(),
+                )
+            }
+            if (ops.isEmpty()) {
+                throw IllegalArgumentException("Aucun champ à mettre à jour fourni.")
+            }
+            resolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            return mapOf(
+                "status" to "updated",
+                "contactId" to contactId,
+                "rawContactId" to rawId,
+                "displayName" to displayName,
+            )
+        }
+
+        if (displayName.isEmpty()) {
+            throw IllegalArgumentException("display_name est obligatoire pour créer un contact.")
+        }
+        ops.add(
+            ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                .build(),
+        )
+        ops.add(
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                )
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, displayName)
+                .build(),
+        )
+        if (!phone.isNullOrEmpty()) {
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
+                    )
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                    .withValue(
+                        ContactsContract.CommonDataKinds.Phone.TYPE,
+                        ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+                    )
+                    .build(),
+            )
+        }
+        if (!email.isNullOrEmpty()) {
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,
+                    )
+                    .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, email)
+                    .withValue(
+                        ContactsContract.CommonDataKinds.Email.TYPE,
+                        ContactsContract.CommonDataKinds.Email.TYPE_WORK,
+                    )
+                    .build(),
+            )
+        }
+        if (!organization.isNullOrEmpty()) {
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE,
+                    )
+                    .withValue(ContactsContract.CommonDataKinds.Organization.COMPANY, organization)
+                    .build(),
+            )
+        }
+        if (!note.isNullOrEmpty()) {
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(
+                        ContactsContract.Data.MIMETYPE,
+                        ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE,
+                    )
+                    .withValue(ContactsContract.CommonDataKinds.Note.NOTE, note)
+                    .build(),
+            )
+        }
+        val batchRes = resolver.applyBatch(ContactsContract.AUTHORITY, ops)
+        val rawId = batchRes.firstOrNull()?.uri?.lastPathSegment?.toLongOrNull()
+        var createdContactId: Long? = null
+        if (rawId != null) {
+            resolver.query(
+                ContactsContract.RawContacts.CONTENT_URI,
+                arrayOf(ContactsContract.RawContacts.CONTACT_ID),
+                "${ContactsContract.RawContacts._ID} = ?",
+                arrayOf(rawId.toString()),
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) createdContactId = c.getLong(0)
+            }
+        }
+        return mapOf(
+            "status" to "created",
+            "contactId" to createdContactId,
+            "rawContactId" to rawId,
+            "displayName" to displayName,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Foreground Location + Reverse Geocoding
+    // -------------------------------------------------------------------------
+
+    @SuppressLint("MissingPermission")
+    private suspend fun getCurrentLocation(): Map<String, Any?> {
+        val hasLoc = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (!hasLoc) {
+            throw SecurityException(
+                "Permission Localisation refusée. Autorisez Localisation GPS dans Vault.",
+            )
+        }
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+        }
+
+        var best: Location? = null
+        if (Build.VERSION.SDK_INT >= 30) {
+            for (provider in providers) {
+                val enabled = try {
+                    lm.isProviderEnabled(provider)
+                } catch (_: Exception) {
+                    false
+                }
+                if (!enabled) continue
+                val fix = withTimeoutOrNull(4500L) {
+                    suspendCancellableCoroutine<Location?> { cont ->
+                        val signal = CancellationSignal()
+                        cont.invokeOnCancellation { signal.cancel() }
+                        try {
+                            lm.getCurrentLocation(
+                                provider,
+                                signal,
+                                ContextCompat.getMainExecutor(context),
+                            ) { loc ->
+                                if (cont.isActive) cont.resume(loc)
+                            }
+                        } catch (_: Exception) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                }
+                if (fix != null) {
+                    best = fix
+                    break
+                }
+            }
+        }
+
+        if (best == null) {
+            for (provider in providers) {
+                val loc = try {
+                    lm.getLastKnownLocation(provider)
+                } catch (_: Exception) {
+                    null
+                }
+                if (loc != null && (best == null || loc.accuracy < best.accuracy)) {
+                    best = loc
+                }
+            }
+        }
+
+        val resolved = best ?: throw IllegalStateException(
+            "Position indisponible (activez le GPS et réessayez).",
+        )
+
+        var addressLine = ""
+        var city = ""
+        var postalCode = ""
+        var country = ""
+        if (Geocoder.isPresent()) {
+            val geocoder = Geocoder(context, Locale.getDefault())
+            val addr: Address? = if (Build.VERSION.SDK_INT >= 33) {
+                withTimeoutOrNull(4000L) {
+                    suspendCancellableCoroutine { cont ->
+                        try {
+                            geocoder.getFromLocation(
+                                resolved.latitude,
+                                resolved.longitude,
+                                1,
+                                object : Geocoder.GeocodeListener {
+                                    override fun onGeocode(addresses: MutableList<Address>) {
+                                        if (cont.isActive) cont.resume(addresses.firstOrNull())
+                                    }
+
+                                    override fun onError(errorMessage: String?) {
+                                        if (cont.isActive) cont.resume(null)
+                                    }
+                                },
+                            )
+                        } catch (_: Exception) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                }
+            } else {
+                try {
+                    @Suppress("DEPRECATION")
+                    geocoder.getFromLocation(resolved.latitude, resolved.longitude, 1)?.firstOrNull()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (addr != null) {
+                addressLine = addr.getAddressLine(0) ?: ""
+                city = addr.locality ?: addr.subAdminArea ?: ""
+                postalCode = addr.postalCode ?: ""
+                country = addr.countryName ?: ""
+            }
+        }
+
+        return mapOf(
+            "lat" to resolved.latitude,
+            "lng" to resolved.longitude,
+            "accuracyMeters" to resolved.accuracy.toDouble(),
+            "timestampMs" to resolved.time,
+            "provider" to (resolved.provider ?: ""),
+            "addressLine" to addressLine,
+            "city" to city,
+            "postalCode" to postalCode,
+            "country" to country,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // System Actions & Intents
+    // -------------------------------------------------------------------------
+
+    private suspend fun readClipboard(): Map<String, Any?> = withContext(Dispatchers.Main) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val text = cm?.primaryClip
+            ?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)
+            ?.coerceToText(context)
+            ?.toString()
+            .orEmpty()
+        mapOf(
+            "text" to text,
+            "hasText" to text.isNotEmpty(),
+        )
+    }
+
+    private suspend fun writeClipboard(text: String): Map<String, Any?> =
+        withContext(Dispatchers.Main) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: throw IllegalStateException("ClipboardManager indisponible.")
+            cm.setPrimaryClip(ClipData.newPlainText("Noklyr", text))
+            mapOf(
+                "status" to "copied",
+                "length" to text.length,
+            )
+        }
+
+    private fun setAlarm(
+        hour: Int,
+        minutes: Int,
+        message: String,
+        days: List<Int>?,
+    ): Map<String, Any?> {
+        if (hour !in 0..23 || minutes !in 0..59) {
+            throw IllegalArgumentException("hour (0-23) et minutes (0-59) invalides.")
+        }
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minutes)
+            if (message.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, message)
+            if (!days.isNullOrEmpty()) {
+                putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
+            }
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("Aucune application Horloge trouvée pour régler l'alarme.")
+        }
+        return mapOf(
+            "status" to "launched",
+            "hour" to hour,
+            "minutes" to minutes,
+            "message" to message,
+        )
+    }
+
+    private fun setTimer(seconds: Int, message: String): Map<String, Any?> {
+        if (seconds <= 0) {
+            throw IllegalArgumentException("seconds doit être > 0.")
+        }
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            if (message.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, message)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("Aucune application Horloge trouvée pour le minuteur.")
+        }
+        return mapOf(
+            "status" to "launched",
+            "seconds" to seconds,
+            "message" to message,
+        )
+    }
+
+    private fun setFlashlight(enabled: Boolean): Map<String, Any?> {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: throw IllegalStateException("CameraManager indisponible.")
+        val targetId = cm.cameraIdList.firstOrNull { id ->
+            val chars = cm.getCameraCharacteristics(id)
+            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val back = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            hasFlash && back
+        } ?: cm.cameraIdList.firstOrNull { id ->
+            cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: throw IllegalStateException("Aucun flash détecté sur cet appareil.")
+        cm.setTorchMode(targetId, enabled)
+        return mapOf(
+            "status" to "ok",
+            "enabled" to enabled,
+            "cameraId" to targetId,
+        )
+    }
+
+    private fun setVolume(stream: String, percent: Int): Map<String, Any?> {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: throw IllegalStateException("AudioManager indisponible.")
+        val streamType = when (stream) {
+            "media", "music" -> AudioManager.STREAM_MUSIC
+            "ring" -> AudioManager.STREAM_RING
+            "alarm" -> AudioManager.STREAM_ALARM
+            "notification" -> AudioManager.STREAM_NOTIFICATION
+            else -> throw IllegalArgumentException(
+                "Flux inconnu : $stream (attendu : media, ring, alarm, notification)",
+            )
+        }
+        val max = am.getStreamMaxVolume(streamType).coerceAtLeast(1)
+        val clampedPct = percent.coerceIn(0, 100)
+        val target = ((max * clampedPct) / 100.0).roundToInt().coerceIn(0, max)
+        am.setStreamVolume(streamType, target, AudioManager.FLAG_SHOW_UI)
+        return mapOf(
+            "status" to "ok",
+            "stream" to stream,
+            "percent" to clampedPct,
+            "index" to target,
+            "maxIndex" to max,
+        )
+    }
+
+    private fun openAction(
+        kind: String,
+        target: String,
+        subject: String,
+        body: String,
+    ): Map<String, Any?> {
+        if (target.isEmpty()) {
+            throw IllegalArgumentException("target est obligatoire.")
+        }
+        val intent = when (kind) {
+            "url" -> {
+                val uri = Uri.parse(target)
+                val scheme = uri.scheme?.lowercase() ?: ""
+                if (scheme != "http" && scheme != "https") {
+                    throw IllegalArgumentException("Seuls les liens http:// ou https:// sont autorisés.")
+                }
+                Intent(Intent.ACTION_VIEW, uri)
+            }
+
+            "maps" -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(target)}"))
+
+            "dial" -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(target)}"))
+
+            "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(target)}")).apply {
+                if (body.isNotEmpty()) putExtra("sms_body", body)
+            }
+
+            "email" -> Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(target)}")).apply {
+                if (subject.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, subject)
+                if (body.isNotEmpty()) putExtra(Intent.EXTRA_TEXT, body)
+            }
+
+            "whatsapp" -> {
+                val digits = target.replace(Regex("[^0-9]"), "")
+                if (digits.isEmpty()) {
+                    throw IllegalArgumentException("Numéro WhatsApp invalide.")
+                }
+                val encodedBody = if (body.isNotEmpty()) "?text=${Uri.encode(body)}" else ""
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits$encodedBody"))
+            }
+
+            else -> throw IllegalArgumentException(
+                "Type d'action inconnu : $kind (url, maps, dial, sms, email, whatsapp)",
+            )
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IllegalStateException("Aucune application trouvée pour ouvrir « $kind ».")
+        }
+        return mapOf(
+            "status" to "opened",
+            "kind" to kind,
+            "target" to target,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // On-Device Vision / OCR & QR (ML Kit)
+    // -------------------------------------------------------------------------
+
+    private suspend fun visionOcr(path: String, script: String): Map<String, Any?> {
+        val bridge = mlKitBridge ?: throw IllegalStateException("Bridge ML Kit indisponible.")
+        val (file, shouldDelete) = resolveFileToLocalTemp(path)
+        return try {
+            val out = bridge.ocrFromFile(file.absolutePath, script)
+            val blocks = (out["blocks"] as? List<*>) ?: emptyList<Any?>()
+            mapOf(
+                "text" to (out["text"] ?: ""),
+                "blocks" to blocks,
+                "blockCount" to blocks.size,
+                "imageWidth" to out["imageWidth"],
+                "imageHeight" to out["imageHeight"],
+            )
+        } finally {
+            if (shouldDelete) file.delete()
+        }
+    }
+
+    private suspend fun visionScanQr(path: String): List<Map<String, Any?>> {
+        val bridge = mlKitBridge ?: throw IllegalStateException("Bridge ML Kit indisponible.")
+        val (file, shouldDelete) = resolveFileToLocalTemp(path)
+        return try {
+            bridge.scanBarcodeFromFile(file.absolutePath)
+        } finally {
+            if (shouldDelete) file.delete()
+        }
+    }
+
+    private suspend fun visionExtractEntities(text: String): List<Map<String, Any?>> {
+        val bridge = mlKitBridge ?: throw IllegalStateException("Bridge ML Kit indisponible.")
+        if (text.isBlank()) return emptyList()
+        return bridge.extractEntities(text)
+    }
+
+    private fun visionGenerateQr(
+        content: String,
+        size: Int,
+        outputPath: String?,
+    ): Map<String, Any?> {
+        val bridge = mlKitBridge ?: throw IllegalStateException("Bridge ML Kit indisponible.")
+        if (content.isBlank()) {
+            throw IllegalArgumentException("content est obligatoire.")
+        }
+        val png = bridge.generateQrPng(content, size)
+        return writeBytesToSafOrCache(
+            outputPath = outputPath,
+            defaultFileName = "qr_${System.currentTimeMillis()}.png",
+            mimeType = "image/png",
+            bytes = png,
         )
     }
 }

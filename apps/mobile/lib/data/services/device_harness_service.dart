@@ -405,6 +405,279 @@ class DeviceHarnessService {
     return Map<String, dynamic>.from((raw as Map?) ?? const {});
   }
 
+  Future<List<Map<String, dynamic>>> searchCalendarEvents({
+    String query = '',
+    required int startMs,
+    required int endMs,
+    int limit = 40,
+  }) async {
+    final raw = await _call('searchCalendarEvents', {
+      'query': query,
+      'startMs': startMs,
+      'endMs': endMs,
+      'limit': limit,
+    });
+    if (raw is! List) return const [];
+    return [for (final item in raw.whereType<Map>()) Map<String, dynamic>.from(item)];
+  }
+
+  Future<Map<String, dynamic>> updateCalendarEvent({
+    required int eventId,
+    String? title,
+    int? startMs,
+    int? endMs,
+    String? description,
+    String? location,
+  }) async {
+    final raw = await _call('updateCalendarEvent', {
+      'eventId': eventId,
+      'title': title,
+      'startMs': startMs,
+      'endMs': endMs,
+      'description': description,
+      'location': location,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> deleteCalendarEvent({
+    required int eventId,
+  }) async {
+    final raw = await _call('deleteCalendarEvent', {'eventId': eventId});
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<List<Map<String, dynamic>>> searchContacts({
+    String query = '',
+    int limit = 25,
+  }) async {
+    final raw = await _call('searchContacts', {
+      'query': query,
+      'limit': limit,
+    });
+    if (raw is! List) return const [];
+    return [for (final item in raw.whereType<Map>()) Map<String, dynamic>.from(item)];
+  }
+
+  Future<Map<String, dynamic>> upsertContact({
+    int? contactId,
+    String displayName = '',
+    String? phone,
+    String? email,
+    String? organization,
+    String? note,
+  }) async {
+    final raw = await _call('upsertContact', {
+      'contactId': contactId,
+      'displayName': displayName,
+      'phone': phone,
+      'email': email,
+      'organization': organization,
+      'note': note,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> getCurrentLocation() async {
+    final raw = await _call('getCurrentLocation');
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> readClipboard() async {
+    final raw = await _call('readClipboard');
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> writeClipboard(String text) async {
+    final raw = await _call('writeClipboard', {'text': text});
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> setAlarm({
+    required int hour,
+    required int minutes,
+    String message = 'Alarme Noklyr',
+    List<int>? days,
+  }) async {
+    final raw = await _call('setAlarm', {
+      'hour': hour,
+      'minutes': minutes,
+      'message': message,
+      'days': ?days,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> setTimer({
+    required int seconds,
+    String message = 'Minuteur Noklyr',
+  }) async {
+    final raw = await _call('setTimer', {
+      'seconds': seconds,
+      'message': message,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> setFlashlight(bool enabled) async {
+    final raw = await _call('setFlashlight', {'enabled': enabled});
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> setVolume({
+    required String stream,
+    required int percent,
+  }) async {
+    final raw = await _call('setVolume', {
+      'stream': stream,
+      'percent': percent,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> openAction({
+    required String kind,
+    required String target,
+    String subject = '',
+    String body = '',
+  }) async {
+    final raw = await _call('openAction', {
+      'kind': kind,
+      'target': target,
+      'subject': subject,
+      'body': body,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<Map<String, dynamic>> visionOcr({
+    required String path,
+    String script = 'latin',
+  }) async {
+    final raw = await _call('visionOcr', {
+      'path': path,
+      'script': script,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  Future<List<Map<String, dynamic>>> visionScanQr({
+    required String path,
+  }) async {
+    final raw = await _call('visionScanQr', {'path': path});
+    if (raw is! List) return const [];
+    return [for (final item in raw.whereType<Map>()) Map<String, dynamic>.from(item)];
+  }
+
+  Future<List<Map<String, dynamic>>> visionExtractEntities({
+    required String text,
+  }) async {
+    final raw = await _call('visionExtractEntities', {'text': text});
+    if (raw is! List) return const [];
+    return [for (final item in raw.whereType<Map>()) Map<String, dynamic>.from(item)];
+  }
+
+  Future<Map<String, dynamic>> visionGenerateQr({
+    required String content,
+    int size = 512,
+    String? outputPath,
+  }) async {
+    final raw = await _call('visionGenerateQr', {
+      'content': content,
+      'size': size,
+      'outputPath': outputPath,
+    });
+    return Map<String, dynamic>.from((raw as Map?) ?? const {});
+  }
+
+  /// Computes free availability slots within daily working hours [dayStartHour..dayEndHour]
+  /// between [rangeStart] and [rangeEnd], subtracting non-all-day [busyEvents].
+  static List<Map<String, dynamic>> computeFreeSlots({
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+    required List<Map<String, dynamic>> busyEvents,
+    int minDurationMinutes = 30,
+    int dayStartHour = 8,
+    int dayEndHour = 20,
+    int limit = 20,
+  }) {
+    if (!rangeEnd.isAfter(rangeStart) || dayEndHour <= dayStartHour) {
+      return const [];
+    }
+    final minMs = minDurationMinutes.clamp(5, 720) * 60 * 1000;
+    final busyIntervals = <({int start, int end})>[];
+    for (final ev in busyEvents) {
+      if (ev['allDay'] == true) continue;
+      final s = (ev['startMs'] as num?)?.toInt();
+      final e = (ev['endMs'] as num?)?.toInt();
+      if (s != null && e != null && e > s) {
+        busyIntervals.add((start: s, end: e));
+      }
+    }
+    busyIntervals.sort((a, b) => a.start.compareTo(b.start));
+
+    final slots = <Map<String, dynamic>>[];
+    final startDay = DateTime(rangeStart.year, rangeStart.month, rangeStart.day);
+    final endDay = DateTime(rangeEnd.year, rangeEnd.month, rangeEnd.day);
+    var day = startDay;
+
+    while (!day.isAfter(endDay) && slots.length < limit) {
+      final rawWinStart = DateTime(day.year, day.month, day.day, dayStartHour);
+      final rawWinEnd = DateTime(day.year, day.month, day.day, dayEndHour);
+      final winStartMs = rawWinStart.isBefore(rangeStart)
+          ? rangeStart.millisecondsSinceEpoch
+          : rawWinStart.millisecondsSinceEpoch;
+      final winEndMs = rawWinEnd.isAfter(rangeEnd)
+          ? rangeEnd.millisecondsSinceEpoch
+          : rawWinEnd.millisecondsSinceEpoch;
+
+      if (winEndMs - winStartMs >= minMs) {
+        // Clip & merge overlapping busy intervals within today's window.
+        final merged = <({int start, int end})>[];
+        for (final iv in busyIntervals) {
+          if (iv.end <= winStartMs || iv.start >= winEndMs) continue;
+          final s = iv.start < winStartMs ? winStartMs : iv.start;
+          final e = iv.end > winEndMs ? winEndMs : iv.end;
+          if (merged.isEmpty || s > merged.last.end) {
+            merged.add((start: s, end: e));
+          } else if (e > merged.last.end) {
+            merged[merged.length - 1] = (start: merged.last.start, end: e);
+          }
+        }
+
+        var cursor = winStartMs;
+        for (final iv in merged) {
+          if (slots.length >= limit) break;
+          if (iv.start - cursor >= minMs) {
+            final gap = iv.start - cursor;
+            slots.add({
+              'startIso':
+                  DateTime.fromMillisecondsSinceEpoch(cursor).toIso8601String(),
+              'endIso': DateTime.fromMillisecondsSinceEpoch(
+                iv.start,
+              ).toIso8601String(),
+              'durationMinutes': (gap / 60000).floor(),
+            });
+          }
+          if (iv.end > cursor) cursor = iv.end;
+        }
+        if (slots.length < limit && winEndMs - cursor >= minMs) {
+          final gap = winEndMs - cursor;
+          slots.add({
+            'startIso':
+                DateTime.fromMillisecondsSinceEpoch(cursor).toIso8601String(),
+            'endIso':
+                DateTime.fromMillisecondsSinceEpoch(winEndMs).toIso8601String(),
+            'durationMinutes': (gap / 60000).floor(),
+          });
+        }
+      }
+      day = DateTime(day.year, day.month, day.day + 1);
+    }
+
+    return slots;
+  }
+
   /// Parses ISO-8601 datetime strings (or epoch ms numbers/strings) into
   /// local epoch milliseconds for Android CalendarContract queries/inserts.
   static int? parseIsoToEpochMs(dynamic value) {

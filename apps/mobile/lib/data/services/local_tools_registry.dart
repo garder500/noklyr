@@ -251,11 +251,9 @@ class LocalToolsRegistry {
       case HarnessToolSource.localWeb:
         return ToolPolicy.auto;
       case HarnessToolSource.localDevice:
-        if (tool.name == 'device_files_write_text' ||
-            tool.name == 'device_calendar_create_event') {
-          return ToolPolicy.confirm;
-        }
-        return ToolPolicy.auto;
+        return _confirmDeviceTools.contains(tool.name)
+            ? ToolPolicy.confirm
+            : ToolPolicy.auto;
       case HarnessToolSource.dynamicScript:
         if (tool.name == 'invoke_script' ||
             tool.name == 'noklyr_create_tool' ||
@@ -383,7 +381,25 @@ class LocalToolsRegistry {
         'device_files_write_text' => _execDeviceFilesWriteText(args),
         'device_calendar_list' => _execDeviceCalendarList(),
         'device_calendar_events' => _execDeviceCalendarEvents(args),
+        'device_calendar_search' => _execDeviceCalendarSearch(args),
+        'device_calendar_free_slots' => _execDeviceCalendarFreeSlots(args),
         'device_calendar_create_event' => _execDeviceCalendarCreateEvent(args),
+        'device_calendar_update_event' => _execDeviceCalendarUpdateEvent(args),
+        'device_calendar_delete_event' => _execDeviceCalendarDeleteEvent(args),
+        'device_contacts_search' => _execDeviceContactsSearch(args),
+        'device_contacts_upsert' => _execDeviceContactsUpsert(args),
+        'device_location_current' => _execDeviceLocationCurrent(),
+        'device_clipboard_read' => _execDeviceClipboardRead(),
+        'device_clipboard_write' => _execDeviceClipboardWrite(args),
+        'device_set_alarm' => _execDeviceSetAlarm(args),
+        'device_set_timer' => _execDeviceSetTimer(args),
+        'device_set_flashlight' => _execDeviceSetFlashlight(args),
+        'device_set_volume' => _execDeviceSetVolume(args),
+        'device_open_action' => _execDeviceOpenAction(args),
+        'device_vision_ocr' => _execDeviceVisionOcr(args),
+        'device_vision_scan_qr' => _execDeviceVisionScanQr(args),
+        'device_vision_extract_entities' => _execDeviceVisionExtractEntities(args),
+        'device_vision_generate_qr' => _execDeviceVisionGenerateQr(args),
         'invoke_script' => _execInvokeScript(args),
         'noklyr_create_tool' => _execCreateDynamicTool(args),
         'noklyr_delete_tool' => _execDeleteDynamicTool(args),
@@ -2018,6 +2034,242 @@ class LocalToolsRegistry {
     return jsonEncode(created);
   }
 
+  Future<String> _execDeviceCalendarSearch(Map<String, dynamic> args) async {
+    final now = DateTime.now();
+    final startMs =
+        DeviceHarnessService.parseIsoToEpochMs(
+          args['start_iso'] ?? args['start_ms'],
+        ) ??
+        now.subtract(const Duration(days: 30)).millisecondsSinceEpoch;
+    final endMs =
+        DeviceHarnessService.parseIsoToEpochMs(
+          args['end_iso'] ?? args['end_ms'],
+        ) ??
+        now.add(const Duration(days: 90)).millisecondsSinceEpoch;
+    final events = await _deviceHarness.searchCalendarEvents(
+      query: args['query']?.toString() ?? '',
+      startMs: startMs,
+      endMs: endMs,
+      limit: ((args['limit'] as num?)?.toInt() ?? 40).clamp(1, 200),
+    );
+    return jsonEncode(events);
+  }
+
+  Future<String> _execDeviceCalendarFreeSlots(Map<String, dynamic> args) async {
+    final now = DateTime.now();
+    final startMs =
+        DeviceHarnessService.parseIsoToEpochMs(
+          args['start_iso'] ?? args['start_ms'],
+        ) ??
+        now.millisecondsSinceEpoch;
+    final endMs =
+        DeviceHarnessService.parseIsoToEpochMs(
+          args['end_iso'] ?? args['end_ms'],
+        ) ??
+        now.add(const Duration(days: 5)).millisecondsSinceEpoch;
+    final busy = await _deviceHarness.listCalendarEvents(
+      startMs: startMs,
+      endMs: endMs,
+      limit: 200,
+    );
+    final slots = DeviceHarnessService.computeFreeSlots(
+      rangeStart: DateTime.fromMillisecondsSinceEpoch(startMs),
+      rangeEnd: DateTime.fromMillisecondsSinceEpoch(endMs),
+      busyEvents: busy,
+      minDurationMinutes:
+          ((args['min_duration_minutes'] as num?)?.toInt() ?? 30).clamp(5, 720),
+      dayStartHour:
+          ((args['day_start_hour'] as num?)?.toInt() ?? 8).clamp(0, 23),
+      dayEndHour: ((args['day_end_hour'] as num?)?.toInt() ?? 20).clamp(1, 24),
+      limit: ((args['limit'] as num?)?.toInt() ?? 20).clamp(1, 50),
+    );
+    return jsonEncode(slots);
+  }
+
+  Future<String> _execDeviceCalendarUpdateEvent(
+    Map<String, dynamic> args,
+  ) async {
+    final eventId = (args['event_id'] as num?)?.toInt();
+    if (eventId == null || eventId <= 0) {
+      return 'Error: event_id (integer) is required.';
+    }
+    final res = await _deviceHarness.updateCalendarEvent(
+      eventId: eventId,
+      title: args['title']?.toString(),
+      startMs: DeviceHarnessService.parseIsoToEpochMs(
+        args['start_iso'] ?? args['start_ms'],
+      ),
+      endMs: DeviceHarnessService.parseIsoToEpochMs(
+        args['end_iso'] ?? args['end_ms'],
+      ),
+      description: args['description']?.toString(),
+      location: args['location']?.toString(),
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceCalendarDeleteEvent(
+    Map<String, dynamic> args,
+  ) async {
+    final eventId = (args['event_id'] as num?)?.toInt();
+    if (eventId == null || eventId <= 0) {
+      return 'Error: event_id (integer) is required.';
+    }
+    final res = await _deviceHarness.deleteCalendarEvent(eventId: eventId);
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceContactsSearch(Map<String, dynamic> args) async {
+    final contacts = await _deviceHarness.searchContacts(
+      query: args['query']?.toString() ?? '',
+      limit: ((args['limit'] as num?)?.toInt() ?? 25).clamp(1, 100),
+    );
+    return jsonEncode(contacts);
+  }
+
+  Future<String> _execDeviceContactsUpsert(Map<String, dynamic> args) async {
+    final contactId = (args['contact_id'] as num?)?.toInt();
+    final displayName = args['display_name']?.toString().trim() ?? '';
+    if (contactId == null && displayName.isEmpty) {
+      return 'Error: display_name is required when creating a new contact.';
+    }
+    final res = await _deviceHarness.upsertContact(
+      contactId: contactId,
+      displayName: displayName,
+      phone: args['phone']?.toString(),
+      email: args['email']?.toString(),
+      organization: args['organization']?.toString(),
+      note: args['note']?.toString(),
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceLocationCurrent() async {
+    final res = await _deviceHarness.getCurrentLocation();
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceClipboardRead() async {
+    final res = await _deviceHarness.readClipboard();
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceClipboardWrite(Map<String, dynamic> args) async {
+    final text = args['text']?.toString() ?? '';
+    if (text.isEmpty) return 'Error: text is required.';
+    final res = await _deviceHarness.writeClipboard(text);
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceSetAlarm(Map<String, dynamic> args) async {
+    final hour = (args['hour'] as num?)?.toInt();
+    final minutes = (args['minutes'] as num?)?.toInt();
+    if (hour == null || hour < 0 || hour > 23 || minutes == null || minutes < 0 || minutes > 59) {
+      return 'Error: valid hour (0-23) and minutes (0-59) are required.';
+    }
+    final rawDays = args['days'];
+    final days = rawDays is List
+        ? [for (final d in rawDays) if (d is num) d.toInt()]
+        : null;
+    final res = await _deviceHarness.setAlarm(
+      hour: hour,
+      minutes: minutes,
+      message: args['message']?.toString() ?? 'Alarme Noklyr',
+      days: days,
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceSetTimer(Map<String, dynamic> args) async {
+    final seconds = (args['seconds'] as num?)?.toInt() ?? 0;
+    if (seconds <= 0) return 'Error: seconds > 0 is required.';
+    final res = await _deviceHarness.setTimer(
+      seconds: seconds,
+      message: args['message']?.toString() ?? 'Minuteur Noklyr',
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceSetFlashlight(Map<String, dynamic> args) async {
+    final enabled = args['enabled'] == true;
+    final res = await _deviceHarness.setFlashlight(enabled);
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceSetVolume(Map<String, dynamic> args) async {
+    final stream = args['stream']?.toString().trim().toLowerCase() ?? 'media';
+    final percent = ((args['percent'] as num?)?.toInt() ?? 50).clamp(0, 100);
+    final res = await _deviceHarness.setVolume(stream: stream, percent: percent);
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceOpenAction(Map<String, dynamic> args) async {
+    final kind = args['kind']?.toString().trim().toLowerCase() ?? '';
+    final target = args['target']?.toString().trim() ?? '';
+    if (kind.isEmpty || target.isEmpty) {
+      return 'Error: kind and target are required.';
+    }
+    final res = await _deviceHarness.openAction(
+      kind: kind,
+      target: target,
+      subject: args['subject']?.toString() ?? '',
+      body: args['body']?.toString() ?? '',
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceVisionOcr(Map<String, dynamic> args) async {
+    final path = args['path']?.toString().trim() ?? '';
+    if (path.isEmpty) return 'Error: path is required.';
+    final res = await _deviceHarness.visionOcr(
+      path: path,
+      script: args['script']?.toString() ?? 'latin',
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceVisionScanQr(Map<String, dynamic> args) async {
+    final path = args['path']?.toString().trim() ?? '';
+    if (path.isEmpty) return 'Error: path is required.';
+    final res = await _deviceHarness.visionScanQr(path: path);
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceVisionExtractEntities(
+    Map<String, dynamic> args,
+  ) async {
+    final text = args['text']?.toString() ?? '';
+    if (text.trim().isEmpty) return '[]';
+    final res = await _deviceHarness.visionExtractEntities(text: text);
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceVisionGenerateQr(Map<String, dynamic> args) async {
+    final content = args['content']?.toString().trim() ?? '';
+    if (content.isEmpty) return 'Error: content is required.';
+    final res = await _deviceHarness.visionGenerateQr(
+      content: content,
+      size: ((args['size'] as num?)?.toInt() ?? 512).clamp(128, 1024),
+      outputPath: args['output_path']?.toString(),
+    );
+    return jsonEncode(res);
+  }
+
+  static const _confirmDeviceTools = <String>{
+    'device_files_write_text',
+    'device_calendar_create_event',
+    'device_calendar_update_event',
+    'device_calendar_delete_event',
+    'device_contacts_upsert',
+    'device_clipboard_write',
+    'device_set_alarm',
+    'device_set_timer',
+    'device_set_flashlight',
+    'device_set_volume',
+    'device_open_action',
+    'device_vision_generate_qr',
+  };
+
   static const _deviceToolDomain = <String, DeviceHarnessDomain>{
     'device_audit_overview': DeviceHarnessDomain.audit,
     'device_files_roots': DeviceHarnessDomain.files,
@@ -2027,7 +2279,25 @@ class LocalToolsRegistry {
     'device_files_write_text': DeviceHarnessDomain.files,
     'device_calendar_list': DeviceHarnessDomain.calendar,
     'device_calendar_events': DeviceHarnessDomain.calendar,
+    'device_calendar_search': DeviceHarnessDomain.calendar,
+    'device_calendar_free_slots': DeviceHarnessDomain.calendar,
     'device_calendar_create_event': DeviceHarnessDomain.calendar,
+    'device_calendar_update_event': DeviceHarnessDomain.calendar,
+    'device_calendar_delete_event': DeviceHarnessDomain.calendar,
+    'device_contacts_search': DeviceHarnessDomain.contacts,
+    'device_contacts_upsert': DeviceHarnessDomain.contacts,
+    'device_location_current': DeviceHarnessDomain.location,
+    'device_clipboard_read': DeviceHarnessDomain.system,
+    'device_clipboard_write': DeviceHarnessDomain.system,
+    'device_set_alarm': DeviceHarnessDomain.system,
+    'device_set_timer': DeviceHarnessDomain.system,
+    'device_set_flashlight': DeviceHarnessDomain.system,
+    'device_set_volume': DeviceHarnessDomain.system,
+    'device_open_action': DeviceHarnessDomain.system,
+    'device_vision_ocr': DeviceHarnessDomain.vision,
+    'device_vision_scan_qr': DeviceHarnessDomain.vision,
+    'device_vision_extract_entities': DeviceHarnessDomain.vision,
+    'device_vision_generate_qr': DeviceHarnessDomain.vision,
   };
 
   static const _deviceToolDefinitions = <HarnessToolDefinition>[
@@ -2140,6 +2410,266 @@ class LocalToolsRegistry {
           'reminder_minutes': {'type': 'integer'},
         },
         'required': ['title', 'start_iso'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_search',
+      description:
+          'Search Android calendar events by keyword in title, description, or location over a date range (defaults -30d to +90d).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string'},
+          'start_iso': {'type': 'string'},
+          'end_iso': {'type': 'string'},
+          'limit': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_free_slots',
+      description:
+          'Compute free availability slots between start_iso and end_iso inside daily hours (day_start_hour..day_end_hour) avoiding busy events.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'start_iso': {'type': 'string'},
+          'end_iso': {'type': 'string'},
+          'min_duration_minutes': {'type': 'integer'},
+          'day_start_hour': {'type': 'integer'},
+          'day_end_hour': {'type': 'integer'},
+          'limit': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_update_event',
+      description:
+          'Update an existing Android Calendar event by event_id (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'event_id': {'type': 'integer'},
+          'title': {'type': 'string'},
+          'start_iso': {'type': 'string'},
+          'end_iso': {'type': 'string'},
+          'description': {'type': 'string'},
+          'location': {'type': 'string'},
+        },
+        'required': ['event_id'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_delete_event',
+      description:
+          'Delete an Android Calendar event by event_id (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'event_id': {'type': 'integer'},
+        },
+        'required': ['event_id'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_contacts_search',
+      description:
+          'Search phone contacts via ContactsContract by name, phone number, email, organization, or note.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string'},
+          'limit': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_contacts_upsert',
+      description:
+          'Create a new phone contact or append phone/email/note details to an existing contact_id (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'contact_id': {'type': 'integer'},
+          'display_name': {'type': 'string'},
+          'phone': {'type': 'string'},
+          'email': {'type': 'string'},
+          'organization': {'type': 'string'},
+          'note': {'type': 'string'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_location_current',
+      description:
+          'Read the current foreground GPS/network phone location plus reverse-geocoded street address, city, postal code, and country.',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_clipboard_read',
+      description:
+          'Read the current text in the Android clipboard (works when Noklyr is in the foreground).',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_clipboard_write',
+      description:
+          'Copy text into the Android clipboard (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'text': {'type': 'string'},
+        },
+        'required': ['text'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_set_alarm',
+      description:
+          'Configure an Android Clock alarm at hour (0-23) and minutes (0-59) via AlarmClock intent (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'hour': {'type': 'integer'},
+          'minutes': {'type': 'integer'},
+          'message': {'type': 'string'},
+          'days': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+          },
+        },
+        'required': ['hour', 'minutes'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_set_timer',
+      description:
+          'Start an Android Clock countdown timer for seconds > 0 (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'seconds': {'type': 'integer'},
+          'message': {'type': 'string'},
+        },
+        'required': ['seconds'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_set_flashlight',
+      description:
+          'Turn the phone back camera flashlight / torch on or off (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'enabled': {'type': 'boolean'},
+        },
+        'required': ['enabled'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_set_volume',
+      description:
+          'Set an Android audio stream volume (media, ring, alarm, notification) to percent 0-100 (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'stream': {
+            'type': 'string',
+            'enum': ['media', 'ring', 'alarm', 'notification'],
+          },
+          'percent': {'type': 'integer'},
+        },
+        'required': ['stream', 'percent'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_open_action',
+      description:
+          'Open a user-facing Android system action intent (requires approval): maps ("geo:0,0?q="), dial, sms draft, email draft, whatsapp message link, or http(s) url.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'kind': {
+            'type': 'string',
+            'enum': ['maps', 'url', 'dial', 'sms', 'email', 'whatsapp'],
+          },
+          'target': {'type': 'string'},
+          'subject': {'type': 'string'},
+          'body': {'type': 'string'},
+        },
+        'required': ['kind', 'target'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_vision_ocr',
+      description:
+          'Extract text on-device using ML Kit OCR from an image inside an authorized SAF folder or app cache (scripts: latin, japanese, chinese, korean).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'path': {'type': 'string'},
+          'script': {
+            'type': 'string',
+            'enum': ['latin', 'japanese', 'chinese', 'korean'],
+          },
+        },
+        'required': ['path'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_vision_scan_qr',
+      description:
+          'Scan QR codes and barcodes on-device from an image inside an authorized SAF folder or app cache.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'path': {'type': 'string'},
+        },
+        'required': ['path'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_vision_extract_entities',
+      description:
+          'Extract structured entities (dates/times, URLs, emails, phone numbers, addresses, IBANs, money) on-device using ML Kit NLP.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'text': {'type': 'string'},
+        },
+        'required': ['text'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_vision_generate_qr',
+      description:
+          'Generate a QR code PNG locally and save it to output_path (SAF path) or app cache (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'content': {'type': 'string'},
+          'size': {'type': 'integer'},
+          'output_path': {'type': 'string'},
+        },
+        'required': ['content'],
       },
       source: HarnessToolSource.localDevice,
     ),
