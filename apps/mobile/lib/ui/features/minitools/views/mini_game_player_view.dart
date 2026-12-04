@@ -2,19 +2,22 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/minigames/mini_game_ai_bridge.dart';
+import 'package:noklyr/data/minigames/mini_game_generator_service.dart';
+import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
-import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-/// Sandboxed HTML5 / Canvas / JS player with the `window.NoklyrGame` native bridge:
-/// - `window.NoklyrGame.saveScore(score)` -> persists high score in Vault
-/// - `window.NoklyrGame.saveState(obj)` -> persists JSON state in Vault
-/// - `window.NoklyrGame.haptic()` -> triggers haptic feedback
-/// - Live AI `Remix` button to patch/evolve the game with your active Assistant
+/// Sandboxed mobile-first HTML5 / Canvas / JS player with:
+/// - `window.NoklyrGame`: persistent Top Score, live score, state & haptics
+/// - `window.GameAI`: Local-first embedded AI bridge with Remote fallback
+/// - Native persistent Top Score HUD bar (with controlled reset)
+/// - Live AI Remix via [MiniGameGeneratorService]
 class MiniGamePlayerView extends StatefulWidget {
   const MiniGamePlayerView({
     super.key,
@@ -27,25 +30,24 @@ class MiniGamePlayerView extends StatefulWidget {
   final MiniGamesRepository repository;
   final AgentViewModel agentViewModel;
 
-  static String? extractHtmlFromLlmOutput(String raw) {
-    final fenced =
-        RegExp(r'```(?:html)?\s*([\s\S]*?)```', caseSensitive: false)
-            .firstMatch(raw);
-    final candidate = (fenced?.group(1) ?? raw).trim();
-    if (candidate.toLowerCase().contains('<html') ||
-        candidate.toLowerCase().contains('<!doctype')) {
-      return candidate;
-    }
-    return null;
-  }
+  static String? extractHtmlFromLlmOutput(String raw) =>
+      MiniGameValidator.extractHtml(raw);
 
   @override
   State<MiniGamePlayerView> createState() => _MiniGamePlayerViewState();
 }
 
 class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
+  final _generatorService = MiniGameGeneratorService();
+
   late MiniGame _game;
   late final WebViewController _webCtrl;
+  late final MiniGameAiBridge _aiBridge;
+
+  bool _initialized = false;
+  bool _disposed = false;
+  bool _lastBridgeBusy = false;
+  int _currentScore = 0;
   bool _remixing = false;
   String? _error;
 
@@ -53,70 +55,237 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
   void initState() {
     super.initState();
     _game = widget.game;
+    _aiBridge = MiniGameAiBridge(
+      endpointsProvider: () => widget.agentViewModel.endpoints,
+      selectedEndpointProvider: () => widget.agentViewModel.selectedEndpoint,
+    )..addListener(_onAiBridgeChanged);
+
     _webCtrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFF0B0B0D))
       ..addJavaScriptChannel(
         'NoklyrGameBridge',
         onMessageReceived: (msg) async {
-          try {
-            final data = jsonDecode(msg.message) as Map<String, dynamic>;
-            final action = data['action']?.toString();
-            if (action == 'saveScore') {
-              final score = (data['score'] as num?)?.toInt() ?? 0;
-              if (score > _game.highScore) {
-                await widget.repository.updateHighScore(_game.id, score);
-                if (mounted) {
-                  setState(() => _game = _game.copyWith(highScore: score));
-                }
-              }
-            } else if (action == 'saveState') {
-              final stateJson = jsonEncode(data['state'] ?? {});
-              await widget.repository.updateState(_game.id, stateJson);
-              if (mounted) {
-                _game = _game.copyWith(stateJson: stateJson);
-              }
-            } else if (action == 'haptic') {
-              await HapticFeedback.lightImpact();
-            }
-          } catch (_) {}
+          await _handleGameBridgeMessage(msg.message);
+        },
+      )
+      ..addJavaScriptChannel(
+        'NoklyrGameAiBridge',
+        onMessageReceived: (msg) async {
+          await _handleAiBridgeMessage(msg.message);
         },
       );
-    _loadHtml();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _webCtrl.setBackgroundColor(Theme.of(context).scaffoldBackgroundColor);
+    if (!_initialized) {
+      _initialized = true;
+      _loadHtml();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _aiBridge.removeListener(_onAiBridgeChanged);
+    _aiBridge.dispose();
+    super.dispose();
+  }
+
+  void _onAiBridgeChanged() {
+    if (_disposed) return;
+    if (_aiBridge.isLoading != _lastBridgeBusy) {
+      _lastBridgeBusy = _aiBridge.isLoading;
+      _webCtrl
+          .runJavaScript('window.__noklyrAiLoading(${_aiBridge.isLoading});')
+          .catchError((_) {});
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _handleGameBridgeMessage(String raw) async {
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final action = data['action']?.toString();
+      switch (action) {
+        case 'reportScore':
+          final score = (data['score'] as num?)?.toInt() ?? 0;
+          if (mounted && score != _currentScore) {
+            setState(() => _currentScore = score);
+          }
+          await _persistHighScoreIfBeaten(score);
+        case 'saveScore':
+          final score = (data['score'] as num?)?.toInt() ?? 0;
+          await _persistHighScoreIfBeaten(score);
+        case 'resetHighScore':
+          await _performResetHighScore();
+        case 'saveState':
+          final stateJson = jsonEncode(data['state'] ?? {});
+          await widget.repository.updateState(_game.id, stateJson);
+          if (mounted) {
+            _game = _game.copyWith(stateJson: stateJson);
+          }
+        case 'haptic':
+          await HapticFeedback.lightImpact();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistHighScoreIfBeaten(int score) async {
+    if (score <= _game.highScore) return;
+    await widget.repository.updateHighScore(_game.id, score);
+    if (_disposed) return;
+    if (mounted) {
+      setState(() => _game = _game.copyWith(highScore: score));
+    }
+    _webCtrl
+        .runJavaScript('window.__noklyrSyncHighScore($score);')
+        .catchError((_) {});
+  }
+
+  Future<void> _handleAiBridgeMessage(String raw) async {
+    String reqId = '';
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      reqId = data['id']?.toString() ?? '';
+      final result = await _aiBridge.handleRequest(data);
+      if (_disposed || reqId.isEmpty) return;
+      await _webCtrl.runJavaScript(
+        'window.__noklyrAiResolve(${jsonEncode(reqId)}, ${jsonEncode(result)});',
+      );
+    } catch (_) {
+      if (_disposed || reqId.isEmpty) return;
+      final fallback = {'ok': false, 'engine': 'fallback', 'text': '', 'data': null};
+      _webCtrl
+          .runJavaScript(
+            'window.__noklyrAiResolve(${jsonEncode(reqId)}, ${jsonEncode(fallback)});',
+          )
+          .catchError((_) {});
+    }
   }
 
   void _loadHtml() {
-    final injected = injectNoklyrBridge(_game);
+    if (mounted && _currentScore != 0) {
+      setState(() => _currentScore = 0);
+    }
+    final injected = MiniGameBridgeInjector.inject(
+      _game,
+      brightness: Theme.of(context).brightness,
+      aiBridge: _aiBridge,
+    );
     _webCtrl.loadHtmlString(injected);
   }
 
-  static String injectNoklyrBridge(MiniGame game) {
-    final safeState = game.stateJson.trim().isEmpty ? '{}' : game.stateJson;
-    final bridgeScript = '''
-<script>
-window.NOKLYR_HIGH_SCORE = ${game.highScore};
-window.NOKLYR_INITIAL_STATE = $safeState;
-window.NoklyrGame = {
-  saveScore: (score) => NoklyrGameBridge.postMessage(JSON.stringify({ action: 'saveScore', score: Number(score) || 0 })),
-  saveState: (state) => NoklyrGameBridge.postMessage(JSON.stringify({ action: 'saveState', state })),
-  loadState: () => window.NOKLYR_INITIAL_STATE || {},
-  haptic: () => NoklyrGameBridge.postMessage(JSON.stringify({ action: 'haptic' }))
-};
-</script>
-''';
-    final html = game.htmlCode;
-    final headIdx = html.toLowerCase().indexOf('<head>');
-    if (headIdx != -1) {
-      return '${html.substring(0, headIdx + 6)}\n$bridgeScript\n${html.substring(headIdx + 6)}';
+  Future<void> _confirmResetHighScore() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Réinitialiser le Top Score ?'),
+        content: Text(
+          'Le record actuel (${_game.highScore}) pour « ${_game.title} » sera remis à zéro.',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remettre à 0'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await _performResetHighScore();
     }
-    return '$bridgeScript\n$html';
+  }
+
+  Future<void> _performResetHighScore() async {
+    await widget.repository.resetHighScore(_game.id);
+    if (_disposed || !mounted) return;
+    setState(() => _game = _game.copyWith(highScore: 0));
+    _webCtrl
+        .runJavaScript('window.__noklyrSyncHighScore(0);')
+        .catchError((_) {});
+  }
+
+  Future<void> _openAiEngineSheet() async {
+    await showNoklyrSheet<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final candidates = _aiBridge.resolveCandidates();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const NoklyrSectionHeader(title: 'Moteur GameAI intégré'),
+              const SizedBox(height: 6),
+              Text(
+                'Appels utilisés : ${_aiBridge.callsUsedThisSession}/${_aiBridge.maxPerSession} · Max ${_aiBridge.maxPerMinute}/min',
+                style: NoklyrTheme.monoStyle(ctx, fontSize: 11),
+              ),
+              if (_aiBridge.activeEngineLabel != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Dernier moteur : ${_aiBridge.activeEngineLabel}',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+              if (_aiBridge.lastError != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Dernière erreur : ${_aiBridge.lastError}',
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: NoklyrTheme.semantic(ctx).warning,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              RadioGroup<MiniGameAiPreference>(
+                groupValue: _aiBridge.preference,
+                onChanged: (v) {
+                  if (v == null) return;
+                  _aiBridge.setPreference(v);
+                  setSheetState(() {});
+                },
+                child: Column(
+                  children: [
+                    for (final pref in MiniGameAiPreference.values)
+                      RadioListTile<MiniGameAiPreference>(
+                        value: pref,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(pref.label),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                candidates.isEmpty
+                    ? 'Aucun modèle compatible configuré (repli hors-ligne actif).'
+                    : 'Chaîne active : ${candidates.map((e) => e.label).join(' → ')}',
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _showRemixDialog() async {
     final ep = widget.agentViewModel.selectedEndpoint;
     if (ep == null) {
       setState(
-        () => _error = 'Configure an AI assistant in Agent tab to remix games.',
+        () => _error =
+            'Configurez un assistant IA dans l’onglet Agent pour remixer ce jeu.',
       );
       return;
     }
@@ -130,14 +299,14 @@ window.NoklyrGame = {
           controller: promptCtrl,
           maxLines: 3,
           decoration: const InputDecoration(
-            labelText: 'What should AI change or fix?',
-            hintText: 'Add speed power-ups, sound effects, or fix touch controls',
+            labelText: 'Que doit modifier ou ajouter l’IA ?',
+            hintText: 'Boss IA, bonus tactiles, vitesse adaptative...',
           ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: const Text('Annuler'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(promptCtrl.text.trim()),
@@ -155,44 +324,15 @@ window.NoklyrGame = {
     });
 
     try {
-      final client = AgentClientService();
-      final msg = AgentMessage(
-        id: 'remix_${DateTime.now().microsecondsSinceEpoch}',
-        endpointId: ep.id,
-        conversationId: 'minigame_remix',
-        role: AgentMessageRole.user,
-        content:
-            'Modify this self-contained HTML5 mobile mini-game/app according to the user request.\n'
-            'Keep the obsidian dark monochrome palette (#0B0B0D bg, #121215 surface, #F4F4F6 text, #4ADE80 accent), '
-            'mobile touch controls, and `window.NoklyrGame.saveScore(n)` / `window.NoklyrGame.haptic()` calls.\n'
-            'Output ONLY the complete updated HTML document (starting with <!doctype html>), no markdown explanation.\n\n'
-            'USER REQUEST: $instruction\n\n'
-            'CURRENT HTML:\n${_game.htmlCode}',
-        createdAt: DateTime.now(),
+      final outcome = await _generatorService.remixGame(
+        endpoint: ep,
+        currentHtml: _game.htmlCode,
+        instruction: instruction,
+        category: _game.category,
       );
 
-      final stream = switch (ep.kind) {
-        AgentBackendKind.anthropic =>
-          client.streamAnthropic(endpoint: ep, history: [msg]),
-        AgentBackendKind.localOnDevice =>
-          client.streamLocalOnDevice(endpoint: ep, history: [msg]),
-        _ => client.streamOpenAiCompatible(endpoint: ep, history: [msg]),
-      };
-
-      final buf = StringBuffer();
-      await for (final ev in stream) {
-        if (ev is AgentTextDeltaEvent) buf.write(ev.delta);
-        if (ev is AgentErrorEvent) throw Exception(ev.message);
-      }
-
-      final extracted =
-          MiniGamePlayerView.extractHtmlFromLlmOutput(buf.toString());
-      if (extracted == null) {
-        throw Exception('AI did not return a valid HTML document.');
-      }
-
       final updated = await widget.repository.updateGame(
-        _game.copyWith(htmlCode: extracted),
+        _game.copyWith(htmlCode: outcome.htmlCode),
       );
       if (!mounted) return;
       setState(() {
@@ -211,52 +351,49 @@ window.NoklyrGame = {
   }
 
   void _showCodeSheet() {
-    showModalBottomSheet<void>(
+    showNoklyrSheet<void>(
       context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: SizedBox(
-            height: 460,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => SizedBox(
+        height: 440,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Text(
-                      '${_game.title} · HTML5 Source',
-                      style: Theme.of(ctx)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      icon: const Icon(Icons.copy_outlined, size: 18),
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: _game.htmlCode));
-                        Navigator.of(ctx).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Copied HTML source')),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: SelectableText(
-                      _game.htmlCode,
-                      style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5)
-                          .copyWith(color: Theme.of(ctx).colorScheme.onSurface),
-                    ),
+                  child: Text(
+                    '${_game.title} · Source HTML5',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(ctx)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy_outlined, size: 18),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: _game.htmlCode));
+                    Navigator.of(ctx).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Source HTML copiée')),
+                    );
+                  },
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  _game.htmlCode,
+                  style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5)
+                      .copyWith(color: Theme.of(ctx).colorScheme.onSurface),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -265,6 +402,15 @@ window.NoklyrGame = {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    final candidates = _aiBridge.resolveCandidates();
+    final primaryIsLocal = candidates.isNotEmpty &&
+        candidates.first.kind == AgentBackendKind.localOnDevice;
+    final aiPillLabel = _aiBridge.isLoading
+        ? 'IA active...'
+        : candidates.isEmpty
+            ? 'IA off'
+            : '${primaryIsLocal ? 'IA Local' : 'IA Distant'} · ${_aiBridge.remainingInSession}';
 
     return Scaffold(
       appBar: AppBar(
@@ -278,14 +424,14 @@ window.NoklyrGame = {
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             Text(
-              'BEST ${_game.highScore} · ${_game.createdBy}',
+              _game.createdBy,
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Remix with AI',
+            tooltip: 'Remix IA',
             onPressed: _remixing ? null : _showRemixDialog,
             icon: _remixing
                 ? const SizedBox(
@@ -300,12 +446,12 @@ window.NoklyrGame = {
                   ),
           ),
           IconButton(
-            tooltip: 'View HTML code',
+            tooltip: 'Code HTML',
             onPressed: _showCodeSheet,
             icon: const Icon(Icons.code, size: 19),
           ),
           IconButton(
-            tooltip: 'Restart',
+            tooltip: 'Relancer',
             onPressed: _loadHtml,
             icon: const Icon(Icons.refresh, size: 19),
           ),
@@ -315,6 +461,55 @@ window.NoklyrGame = {
         top: false,
         child: Column(
           children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(bottom: BorderSide(color: sem.borderSubtle)),
+              ),
+              child: Row(
+                children: [
+                  NoklyrStatusPill(
+                    label: 'SCORE $_currentScore',
+                    tone: NoklyrTone.neutral,
+                  ),
+                  const SizedBox(width: 6),
+                  NoklyrStatusPill(
+                    label: 'TOP ${_game.highScore}',
+                    tone: _game.highScore > 0
+                        ? NoklyrTone.success
+                        : NoklyrTone.accent,
+                    icon: Icons.emoji_events_outlined,
+                  ),
+                  if (_game.highScore > 0)
+                    IconButton(
+                      tooltip: 'Réinitialiser le Top Score',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        Icons.restart_alt,
+                        size: 17,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      onPressed: _confirmResetHighScore,
+                    ),
+                  const Spacer(),
+                  NoklyrStatusPill(
+                    label: aiPillLabel,
+                    tone: _aiBridge.isLoading
+                        ? NoklyrTone.accent
+                        : (candidates.isEmpty
+                            ? NoklyrTone.warning
+                            : NoklyrTone.info),
+                    showDot: _aiBridge.isLoading,
+                    icon: _aiBridge.isLoading ? null : Icons.memory,
+                    onTap: _openAiEngineSheet,
+                  ),
+                ],
+              ),
+            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),

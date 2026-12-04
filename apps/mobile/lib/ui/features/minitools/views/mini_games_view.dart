@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/minigames/mini_game_generator_service.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
-import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/minitools/views/mini_game_player_view.dart';
 
@@ -24,11 +25,34 @@ class MiniGamesView extends StatefulWidget {
 
 class _MiniGamesViewState extends State<MiniGamesView> {
   static const _quickIdeas = [
-    ('Flappy Obsidian', 'game', 'Minimalist monochrome Flappy Bird with tap-to-flap physics and pipes'),
-    ('Breakout', 'game', 'Touch paddle brick-breaker arcade game with combos'),
-    ('Memory Grid', 'game', 'Pattern memory game with increasing sequence length'),
-    ('Pomodoro Focus', 'app', 'Minimalist 25/5 Pomodoro timer with WebAudio chime and session counter'),
+    (
+      'Donjon IA',
+      'game',
+      'RPG narratif mobile portrait au tour par tour utilisant window.GameAI.askJson pour générer salles, monstres et choix avec score d’or & fallback hors-ligne',
+    ),
+    (
+      'Quiz Adaptatif IA',
+      'game',
+      'Quiz dynamique utilisant window.GameAI.askJson pour générer des questions adaptées au niveau du joueur avec combo score & Top Score persistant',
+    ),
+    (
+      'Flappy Obsidian',
+      'game',
+      'Arcade minimaliste tactile avec physique fluide tap-to-fly et obstacles dynamiques',
+    ),
+    (
+      'Breakout Tactile',
+      'game',
+      'Casse-briques portrait contrôlé au glisser du doigt avec combos et bonus',
+    ),
+    (
+      'Pomodoro Focus',
+      'app',
+      'Minuteur Pomodoro 25/5 tactile avec compteur de sessions et son WebAudio léger',
+    ),
   ];
+
+  final _generatorService = MiniGameGeneratorService();
 
   List<MiniGame> _games = const [];
   bool _loading = true;
@@ -57,7 +81,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
     if (ep == null) {
       setState(
         () => _error =
-            'Configure an AI assistant (Local Qwen/Gemma or DeepSeek/Anthropic) in the Agent tab first.',
+            'Configurez d’abord un assistant IA (Local Gemma/Qwen ou Distant) dans l’onglet Agent.',
       );
       return;
     }
@@ -66,89 +90,86 @@ class _MiniGamesViewState extends State<MiniGamesView> {
     final promptCtrl = TextEditingController();
     String category = 'game';
 
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showNoklyrSheet<bool>(
       context: context,
-      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              16 + MediaQuery.of(ctx).viewInsets.bottom,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Generate with ${ep.label}',
-                    style: Theme.of(ctx)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _quickIdeas.map((idea) {
-                      return ActionChip(
-                        label: Text(
-                          idea.$1,
-                          style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5)
-                              .copyWith(color: Theme.of(ctx).colorScheme.onSurface),
-                        ),
-                        onPressed: () => setModalState(() {
-                          titleCtrl.text = idea.$1;
-                          category = idea.$2;
-                          promptCtrl.text = idea.$3;
-                        }),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 10),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 'game', label: Text('Mini-Game')),
-                      ButtonSegment(value: 'app', label: Text('Mini-App')),
-                    ],
-                    selected: {category},
-                    onSelectionChanged: (v) =>
-                        setModalState(() => category = v.first),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Title',
-                      hintText: 'Neon Pong / Pomodoro / Sudoku',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: promptCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Describe the game or mini-app',
-                      hintText: 'Rules, touch controls, sound effects, difficulty...',
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () {
-                      if (promptCtrl.text.trim().isEmpty) return;
-                      Navigator.of(ctx).pop(true);
-                    },
-                    icon: const Icon(Icons.auto_awesome, size: 16),
-                    label: const Text('Generate & Launch'),
-                  ),
-                ],
+        builder: (ctx, setModalState) => SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Générer avec ${ep.label}',
+                style: Theme.of(ctx)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
-            ),
+              const SizedBox(height: 4),
+              Text(
+                'Format mobile-first, API window.GameAI & Top Score persistant inclus.',
+                style: Theme.of(ctx)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _quickIdeas.map((idea) {
+                  return ActionChip(
+                    label: Text(
+                      idea.$1,
+                      style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5)
+                          .copyWith(color: Theme.of(ctx).colorScheme.onSurface),
+                    ),
+                    onPressed: () => setModalState(() {
+                      titleCtrl.text = idea.$1;
+                      category = idea.$2;
+                      promptCtrl.text = idea.$3;
+                    }),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'game', label: Text('Mini-Jeu')),
+                  ButtonSegment(value: 'app', label: Text('Mini-App')),
+                ],
+                selected: {category},
+                onSelectionChanged: (v) =>
+                    setModalState(() => category = v.first),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Titre',
+                  hintText: 'Donjon IA / Quiz / Breakout',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: promptCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Décrivez le jeu ou mini-app',
+                  hintText: 'Règles, contrôles tactiles, difficulté, usage IA...',
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () {
+                  if (promptCtrl.text.trim().isEmpty) return;
+                  Navigator.of(ctx).pop(true);
+                },
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: const Text('Générer & Lancer'),
+              ),
+            ],
           ),
         ),
       ),
@@ -167,49 +188,18 @@ class _MiniGamesViewState extends State<MiniGamesView> {
     });
 
     try {
-      final client = AgentClientService();
-      final msg = AgentMessage(
-        id: 'gen_${DateTime.now().microsecondsSinceEpoch}',
-        endpointId: ep.id,
-        conversationId: 'minigame_gen',
-        role: AgentMessageRole.user,
-        content:
-            'Create a complete, polished, self-contained single-file HTML5 mobile ${category == 'app' ? 'mini-app' : 'mini-game'} for Noklyr.\n'
-            'Requirements:\n'
-            '- Obsidian dark monochrome aesthetic (#0B0B0D background, #121215 surface, #232329 borders, #F4F4F6 text, #4ADE80 green accent)\n'
-            '- Responsive mobile viewport, zero external CDN dependencies (100% offline)\n'
-            '- Smooth touch/tap/swipe controls (touch-action: none on canvas)\n'
-            '- Call `window.NoklyrGame?.saveScore(score)` whenever score increases, `window.NoklyrGame?.haptic()` on impacts, and read `window.NOKLYR_HIGH_SCORE || 0`.\n'
-            '- Output ONLY the raw HTML document starting with <!doctype html>, no explanation.\n\n'
-            'TITLE: ${title.isEmpty ? 'Custom $category' : title}\n'
-            'DESCRIPTION: $prompt',
-        createdAt: DateTime.now(),
+      final outcome = await _generatorService.generateGame(
+        endpoint: ep,
+        title: title,
+        description: prompt,
+        category: category,
       );
-
-      final stream = switch (ep.kind) {
-        AgentBackendKind.anthropic =>
-          client.streamAnthropic(endpoint: ep, history: [msg]),
-        AgentBackendKind.localOnDevice =>
-          client.streamLocalOnDevice(endpoint: ep, history: [msg]),
-        _ => client.streamOpenAiCompatible(endpoint: ep, history: [msg]),
-      };
-
-      final buf = StringBuffer();
-      await for (final ev in stream) {
-        if (ev is AgentTextDeltaEvent) buf.write(ev.delta);
-        if (ev is AgentErrorEvent) throw Exception(ev.message);
-      }
-
-      final html = MiniGamePlayerView.extractHtmlFromLlmOutput(buf.toString());
-      if (html == null) {
-        throw Exception('AI response did not contain a valid HTML5 document.');
-      }
 
       final created = await widget.repository.createGame(
         title: title.isEmpty ? 'AI ${category == 'app' ? 'App' : 'Game'}' : title,
         description: prompt,
         category: category,
-        htmlCode: html,
+        htmlCode: outcome.htmlCode,
         createdBy: ep.label,
       );
       await _load();
@@ -242,6 +232,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -263,7 +254,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.auto_awesome, size: 15),
-              label: Text(_generating ? 'Building...' : '+ Generate'),
+              label: Text(_generating ? 'Génération...' : '+ Générer'),
             ),
           ),
         ],
@@ -283,14 +274,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                     const SizedBox(height: 12),
                   ],
                   if (_generating) ...[
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: cs.surface,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: cs.outline),
-                      ),
+                    NoklyrSurfaceCard(
                       child: Row(
                         children: [
                           const SizedBox(
@@ -301,7 +285,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'Generating self-contained HTML5 game with your AI...',
+                              'Génération mobile-first avec Top Score & GameAI en cours...',
                               style:
                                   NoklyrTheme.monoStyle(context, fontSize: 11),
                             ),
@@ -309,117 +293,96 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 12),
                   ],
-                  for (final g in _games)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => _playGame(g),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: cs.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: cs.outline),
-                                ),
-                                child: Icon(
-                                  g.category == 'app'
-                                      ? Icons.widgets_outlined
-                                      : Icons.sports_esports_outlined,
-                                  size: 20,
-                                  color: cs.onSurface,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                  for (final g in _games) ...[
+                    NoklyrSurfaceCard(
+                      onTap: () => _playGame(g),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: sem.surfaceElevated,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: cs.outline),
+                            ),
+                            child: Icon(
+                              g.category == 'app'
+                                  ? Icons.widgets_outlined
+                                  : Icons.sports_esports_outlined,
+                              size: 20,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                                   children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            g.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                              color: cs.onSurface,
-                                            ),
-                                          ),
+                                    Expanded(
+                                      child: Text(
+                                        g.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: cs.onSurface,
                                         ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: cs.surfaceContainerHighest,
-                                            borderRadius:
-                                                BorderRadius.circular(4),
-                                            border:
-                                                Border.all(color: cs.outline),
-                                          ),
-                                          child: Text(
-                                            g.highScore > 0
-                                                ? 'BEST ${g.highScore}'
-                                                : g.category.toUpperCase(),
-                                            style: NoklyrTheme.monoStyle(
-                                              context,
-                                              fontSize: 9.5,
-                                            ).copyWith(
-                                              color: g.highScore > 0
-                                                  ? const Color(0xFF4ADE80)
-                                                  : cs.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      g.description,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: cs.onSurfaceVariant,
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'by ${g.createdBy}',
-                                      style: NoklyrTheme.monoStyle(
-                                        context,
-                                        fontSize: 10,
-                                      ),
+                                    const SizedBox(width: 8),
+                                    NoklyrStatusPill(
+                                      label: g.category == 'app'
+                                          ? 'APP'
+                                          : 'TOP ${g.highScore}',
+                                      tone: g.highScore > 0
+                                          ? NoklyrTone.success
+                                          : NoklyrTone.neutral,
                                     ),
                                   ],
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete',
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 18,
+                                const SizedBox(height: 4),
+                                Text(
+                                  g.description,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: cs.onSurfaceVariant,
+                                  ),
                                 ),
-                                onPressed: () async {
-                                  await widget.repository.deleteGame(g.id);
-                                  await _load();
-                                },
-                              ),
-                            ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  'par ${g.createdBy}',
+                                  style: NoklyrTheme.monoStyle(
+                                    context,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                          IconButton(
+                            tooltip: 'Supprimer',
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              size: 18,
+                            ),
+                            onPressed: () async {
+                              await widget.repository.deleteGame(g.id);
+                              await _load();
+                            },
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(height: 10),
+                  ],
                 ],
               ),
       ),

@@ -106,6 +106,15 @@ class MiniGamesRepository {
         .write(MiniGamesTableCompanion(highScore: Value(score)));
   }
 
+  Future<void> resetHighScore(String id) async {
+    await (_db.update(_db.miniGamesTable)..where((t) => t.id.equals(id))).write(
+      MiniGamesTableCompanion(
+        highScore: const Value(0),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
   Future<void> updateState(String id, String stateJson) async {
     await (_db.update(_db.miniGamesTable)..where((t) => t.id.equals(id)))
         .write(MiniGamesTableCompanion(stateJson: Value(stateJson)));
@@ -136,23 +145,23 @@ class MiniGamesRepository {
 <!doctype html>
 <html>
 <head>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-  html, body { margin: 0; padding: 0; background: #0B0B0D; color: #F4F4F6; font-family: ui-monospace, monospace; height: 100%; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 14px; }
-  .hud { width: 100%; max-width: 360px; display: flex; justify-content: space-between; font-size: 13px; color: #8E8E98; }
-  .hud strong { color: #F4F4F6; }
-  canvas { background: #121215; border: 1px solid #232329; border-radius: 8px; touch-action: none; }
-  .pad { display: grid; grid-template-columns: repeat(3, 56px); gap: 8px; margin-top: 8px; }
-  .btn { height: 48px; background: #18181C; border: 1px solid #232329; border-radius: 8px; color: #F4F4F6; font-size: 18px; display: flex; align-items: center; justify-content: center; }
-  .btn:active { background: #2A2A32; }
+  html, body { margin: 0; padding: 12px; background: var(--noklyr-bg, #0A0B0E); color: var(--noklyr-text, #F3F4F6); font-family: ui-monospace, monospace; min-height: 100dvh; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+  .hud { width: min(92vw, 340px); display: flex; justify-content: space-between; font-size: 13px; color: var(--noklyr-text-muted, #9499A8); }
+  .hud strong { color: var(--noklyr-text, #F3F4F6); }
+  canvas { width: min(86vw, 320px); height: min(86vw, 320px); background: var(--noklyr-surface, #12141A); border: 1px solid var(--noklyr-border, #262A36); border-radius: 10px; touch-action: none; }
+  .pad { display: grid; grid-template-columns: repeat(3, 60px); gap: 8px; margin-bottom: 6px; }
+  .btn { height: 50px; background: var(--noklyr-surface-elevated, #1A1D26); border: 1px solid var(--noklyr-border, #262A36); border-radius: 10px; color: var(--noklyr-text, #F3F4F6); font-size: 18px; display: flex; align-items: center; justify-content: center; }
+  .btn:active { opacity: 0.75; }
   .empty { visibility: hidden; }
 </style>
 </head>
 <body>
   <div class="hud">
     <div>SCORE <strong id="score">0</strong></div>
-    <div>BEST <strong id="best">0</strong></div>
+    <div>TOP <strong id="best">0</strong></div>
   </div>
   <canvas id="c" width="320" height="320"></canvas>
   <div class="pad">
@@ -163,8 +172,13 @@ class MiniGamesRepository {
 <script>
 const c = document.getElementById('c'), ctx = c.getContext('2d');
 const N = 16, S = c.width / N;
-let snake, dir, nextDir, food, score, best = window.NOKLYR_HIGH_SCORE || 0, dead = false;
+const cssVar = (name, fb) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb;
+let snake, dir, nextDir, food, score = 0, best = Number(window.NOKLYR_HIGH_SCORE || 0), dead = false;
 document.getElementById('best').textContent = best;
+window.addEventListener('noklyr:highscore', (e) => {
+  best = Number(e.detail?.highScore || 0);
+  document.getElementById('best').textContent = best;
+});
 function spawnFood() {
   do { food = { x: Math.floor(Math.random()*N), y: Math.floor(Math.random()*N) }; }
   while (snake.some(s => s.x === food.x && s.y === food.y));
@@ -173,6 +187,7 @@ function reset() {
   snake = [{x:8,y:8},{x:7,y:8},{x:6,y:8}];
   dir = {x:1,y:0}; nextDir = {x:1,y:0}; score = 0; dead = false;
   document.getElementById('score').textContent = 0;
+  window.NoklyrGame?.reportScore(0);
   spawnFood(); draw();
 }
 function setDir(x, y) {
@@ -193,11 +208,12 @@ function tick() {
   dir = nextDir;
   const head = { x: (snake[0].x + dir.x + N) % N, y: (snake[0].y + dir.y + N) % N };
   if (snake.some(s => s.x === head.x && s.y === head.y)) {
-    dead = true; window.NoklyrGame?.haptic(); draw(); return;
+    dead = true; window.NoklyrGame?.haptic(); window.NoklyrGame?.saveScore(best); draw(); return;
   }
   snake.unshift(head);
   if (head.x === food.x && head.y === food.y) {
     score += 10; document.getElementById('score').textContent = score;
+    window.NoklyrGame?.reportScore(score);
     if (score > best) { best = score; document.getElementById('best').textContent = best; window.NoklyrGame?.saveScore(best); }
     window.NoklyrGame?.haptic();
     spawnFood();
@@ -205,17 +221,17 @@ function tick() {
   draw();
 }
 function draw() {
-  ctx.fillStyle = '#121215'; ctx.fillRect(0,0,c.width,c.height);
-  ctx.fillStyle = '#4ADE80'; ctx.fillRect(food.x*S+3, food.y*S+3, S-6, S-6);
+  ctx.fillStyle = cssVar('--noklyr-surface', '#12141A'); ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle = cssVar('--noklyr-success', '#34D399'); ctx.fillRect(food.x*S+3, food.y*S+3, S-6, S-6);
   snake.forEach((s, i) => {
-    ctx.fillStyle = i === 0 ? '#F4F4F6' : '#8E8E98';
+    ctx.fillStyle = i === 0 ? cssVar('--noklyr-text', '#F3F4F6') : cssVar('--noklyr-text-muted', '#9499A8');
     ctx.fillRect(s.x*S+2, s.y*S+2, S-4, S-4);
   });
   if (dead) {
-    ctx.fillStyle = 'rgba(11,11,13,0.78)'; ctx.fillRect(0,0,c.width,c.height);
-    ctx.fillStyle = '#F87171'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(10,11,14,0.78)'; ctx.fillRect(0,0,c.width,c.height);
+    ctx.fillStyle = cssVar('--noklyr-danger', '#F87171'); ctx.font = 'bold 20px monospace'; ctx.textAlign = 'center';
     ctx.fillText('GAME OVER', c.width/2, c.height/2 - 8);
-    ctx.fillStyle = '#8E8E98'; ctx.font = '12px monospace';
+    ctx.fillStyle = '#E5E7EB'; ctx.font = '12px monospace';
     ctx.fillText('Tap ↻ to restart', c.width/2, c.height/2 + 18);
   }
 }
@@ -230,30 +246,34 @@ setInterval(tick, 130);
 <!doctype html>
 <html>
 <head>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-  html, body { margin: 0; padding: 16px; background: #0B0B0D; color: #F4F4F6; font-family: ui-monospace, monospace; height: 100%; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-  .hud { width: 320px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #8E8E98; }
-  .hud strong { color: #F4F4F6; }
-  .grid { width: 320px; height: 320px; background: #121215; border: 1px solid #232329; border-radius: 10px; padding: 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; touch-action: none; }
-  .cell { background: #18181C; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; transition: transform 0.08s; }
-  button { background: #18181C; color: #F4F4F6; border: 1px solid #232329; border-radius: 6px; padding: 8px 14px; font-family: inherit; font-size: 12px; }
+  html, body { margin: 0; padding: 14px; background: var(--noklyr-bg, #0A0B0E); color: var(--noklyr-text, #F3F4F6); font-family: ui-monospace, monospace; min-height: 100dvh; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  .hud { width: min(90vw, 320px); display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--noklyr-text-muted, #9499A8); }
+  .hud strong { color: var(--noklyr-text, #F3F4F6); }
+  .grid { width: min(90vw, 320px); height: min(90vw, 320px); background: var(--noklyr-surface, #12141A); border: 1px solid var(--noklyr-border, #262A36); border-radius: 10px; padding: 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; touch-action: none; }
+  .cell { background: var(--noklyr-surface-elevated, #1A1D26); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; transition: transform 0.08s; }
+  button { background: var(--noklyr-surface-elevated, #1A1D26); color: var(--noklyr-text, #F3F4F6); border: 1px solid var(--noklyr-border, #262A36); border-radius: 8px; min-height: 40px; padding: 8px 14px; font-family: inherit; font-size: 12px; }
 </style>
 </head>
 <body>
   <div class="hud">
     <div>SCORE <strong id="score">0</strong></div>
-    <div>BEST <strong id="best">0</strong></div>
-    <button onclick="reset()">New</button>
+    <div>TOP <strong id="best">0</strong></div>
+    <button onclick="reset()">Nouveau</button>
   </div>
   <div class="grid" id="grid"></div>
 <script>
-let board, score, best = window.NOKLYR_HIGH_SCORE || 0;
-const colors = { 0:'#18181C', 2:'#232329', 4:'#2E2E38', 8:'#3D3D4A', 16:'#525263', 32:'#6B6B80', 64:'#8E8E98', 128:'#B4B4C0', 256:'#D4D4DC', 512:'#E4E4EA', 1024:'#4ADE80', 2048:'#FBBF24' };
+let board, score = 0, best = Number(window.NOKLYR_HIGH_SCORE || 0);
+window.addEventListener('noklyr:highscore', (e) => {
+  best = Number(e.detail?.highScore || 0);
+  document.getElementById('best').textContent = best;
+});
+const colors = { 2:'#2A3142', 4:'#364156', 8:'#3E4E6E', 16:'#4A608A', 32:'#5672A8', 64:'#6384FF', 128:'#3B82F6', 256:'#2563EB', 512:'#10B981', 1024:'#34D399', 2048:'#FBBF24' };
 function reset() {
   board = Array.from({length:4}, () => Array(4).fill(0));
-  score = 0; add(); add(); render();
+  score = 0; window.NoklyrGame?.reportScore(0); add(); add(); render();
 }
 function add() {
   const empty = [];
@@ -284,6 +304,7 @@ function move(dir) {
   }
   if (JSON.stringify(board) !== prev) {
     score += gained;
+    window.NoklyrGame?.reportScore(score);
     if (score > best) { best = score; window.NoklyrGame?.saveScore(best); }
     if (gained > 0) window.NoklyrGame?.haptic();
     add(); render();
@@ -296,8 +317,10 @@ function render() {
   for (let r=0;r<4;r++) for (let c=0;c<4;c++) {
     const v = board[r][c], d = document.createElement('div');
     d.className = 'cell'; d.textContent = v || '';
-    d.style.background = colors[v] || '#4ADE80';
-    d.style.color = v >= 128 ? '#0B0B0D' : '#F4F4F6';
+    if (v) {
+      d.style.background = colors[v] || '#34D399';
+      d.style.color = v >= 1024 ? '#0A0B0E' : '#F3F4F6';
+    }
     g.appendChild(d);
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
@@ -1913,15 +1914,21 @@ class LocalToolsRegistry {
     final repo = miniGamesRepository;
     if (repo == null) return 'Error: MiniGames repository unavailable.';
     final title = args['title']?.toString().trim() ?? '';
-    final html = args['html_code']?.toString().trim() ?? '';
-    if (title.isEmpty || html.isEmpty) {
+    final rawHtml = args['html_code']?.toString().trim() ?? '';
+    final category = args['category']?.toString().trim() ?? 'game';
+    if (title.isEmpty || rawHtml.isEmpty) {
       return 'Error: title and html_code are required.';
     }
+    final extracted = MiniGameValidator.extractHtml(rawHtml) ?? rawHtml;
+    final report = MiniGameValidator.validateAndRepair(
+      extracted,
+      category: category,
+    );
     final created = await repo.createGame(
       title: title,
       description: args['description']?.toString().trim() ?? 'AI Mini-Game',
-      category: args['category']?.toString().trim() ?? 'game',
-      htmlCode: html,
+      category: category,
+      htmlCode: report.repairedHtml,
       createdBy: 'Agent',
     );
     return jsonEncode({
@@ -1929,6 +1936,9 @@ class LocalToolsRegistry {
       'id': created.id,
       'title': created.title,
       'category': created.category,
+      'valid': report.valid,
+      if (report.missingItems.isNotEmpty) 'missing_items': report.missingItems,
+      if (report.warnings.isNotEmpty) 'warnings': report.warnings,
       'note': 'Available in Cockpit -> Mini-Tools -> Mini-Games & Apps',
     });
   }
@@ -1940,14 +1950,34 @@ class LocalToolsRegistry {
     if (ref.isEmpty) return 'Error: id_or_title is required.';
     final existing = await repo.findByIdOrTitle(ref);
     if (existing == null) return 'Error: Mini-game "$ref" not found.';
+    final rawHtml = args['html_code']?.toString();
+    MiniGameValidationReport? report;
+    String nextHtml = existing.htmlCode;
+    if (rawHtml != null && rawHtml.trim().isNotEmpty) {
+      final extracted = MiniGameValidator.extractHtml(rawHtml) ?? rawHtml;
+      report = MiniGameValidator.validateAndRepair(
+        extracted,
+        category: existing.category,
+      );
+      nextHtml = report.repairedHtml;
+    }
     final updated = await repo.updateGame(
       existing.copyWith(
         title: args['title']?.toString().trim(),
         description: args['description']?.toString().trim(),
-        htmlCode: args['html_code']?.toString(),
+        htmlCode: nextHtml,
       ),
     );
-    return jsonEncode({'status': 'updated', 'id': updated.id, 'title': updated.title});
+    return jsonEncode({
+      'status': 'updated',
+      'id': updated.id,
+      'title': updated.title,
+      if (report != null) 'valid': report.valid,
+      if (report != null && report.missingItems.isNotEmpty)
+        'missing_items': report.missingItems,
+      if (report != null && report.warnings.isNotEmpty)
+        'warnings': report.warnings,
+    });
   }
 
   Future<String> _execDeleteMiniGame(Map<String, dynamic> args) async {
@@ -1970,9 +2000,13 @@ class LocalToolsRegistry {
     HarnessToolDefinition(
       name: 'noklyr_create_minigame',
       description:
-          'Create a self-contained single-file HTML5/Canvas/JS mobile mini-game or interactive mini-app in Mini-Tools. '
-          'Use dark monochrome obsidian styling (#0B0B0D bg, #F4F4F6 text, #4ADE80 accent), touch controls, '
-          'and call window.NoklyrGame.saveScore(n), window.NoklyrGame.saveState(obj), and window.NoklyrGame.haptic().',
+          'Create a self-contained single-file HTML5/Canvas/JS mobile-first mini-game or interactive mini-app in Mini-Tools. '
+          'Target portrait phones (100dvh, >=48px touch controls, touch-action: none, no hover/keyboard dependency), '
+          'use var(--noklyr-bg)/var(--noklyr-surface)/var(--noklyr-text)/var(--noklyr-accent) theme tokens, '
+          'optionally call window.GameAI.ask(...) / window.GameAI.askJson(...) with offline fallbacks, '
+          'and ALWAYS implement persistent Top Score: initialize from window.NOKLYR_HIGH_SCORE || 0, '
+          'call window.NoklyrGame.reportScore(score), persist records via window.NoklyrGame.saveScore(best), '
+          'and listen to noklyr:highscore.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1994,7 +2028,8 @@ class LocalToolsRegistry {
     HarnessToolDefinition(
       name: 'noklyr_update_minigame',
       description:
-          'Update/remix an existing Mini-Game or Mini-App by id or title with new HTML5 code or metadata.',
+          'Update/remix an existing Mini-Game or Mini-App by id or title with new HTML5 code or metadata, '
+          'preserving mobile-first touch controls, theme tokens, window.GameAI, and persistent Top Score (window.NoklyrGame.saveScore).',
       inputSchema: {
         'type': 'object',
         'properties': {
