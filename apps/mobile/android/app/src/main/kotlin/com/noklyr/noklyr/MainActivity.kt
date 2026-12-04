@@ -470,38 +470,78 @@ class MainActivity : FlutterActivity() {
                             result.error("INVALID_ARG", "url and fileName are required", null)
                             return@setMethodCallHandler
                         }
-                        try {
-                            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                            val extDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                            val modelsDir = File(extDir, "models").apply { mkdirs() }
-                            val targetFile = File(modelsDir, fileName)
-                            if (targetFile.exists()) targetFile.delete()
+                        scope.launch {
+                            try {
+                                // Pre-resolve HuggingFace 302 redirect with Authorization header
+                                // so Android DownloadManager downloads directly from the signed CDN URL.
+                                var downloadUrl = url
+                                var forwardAuth = authHeader
+                                if (!authHeader.isNullOrBlank()) {
+                                    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                                        instanceFollowRedirects = false
+                                        requestMethod = "HEAD"
+                                        setRequestProperty("Authorization", authHeader)
+                                        connectTimeout = 12000
+                                        readTimeout = 12000
+                                    }
+                                    try {
+                                        val code = conn.responseCode
+                                        if (code == 401 || code == 403) {
+                                            withContext(Dispatchers.Main) {
+                                                result.error(
+                                                    "HF_AUTH_$code",
+                                                    "HTTP $code: accept the Gemma license on HuggingFace for this repo first.",
+                                                    null,
+                                                )
+                                            }
+                                            return@launch
+                                        }
+                                        val loc = conn.getHeaderField("Location")
+                                        if (code in 300..399 && !loc.isNullOrBlank()) {
+                                            downloadUrl = loc
+                                            forwardAuth = null
+                                        }
+                                    } finally {
+                                        conn.disconnect()
+                                    }
+                                }
 
-                            val req = DownloadManager.Request(Uri.parse(url))
-                                .setTitle("Noklyr · $title")
-                                .setDescription("Downloading on-device AI model...")
-                                .setNotificationVisibility(
-                                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
-                                )
-                                .setAllowedOverMetered(true)
-                                .setAllowedOverRoaming(true)
-                                .setDestinationInExternalFilesDir(
-                                    this,
-                                    Environment.DIRECTORY_DOWNLOADS,
-                                    "models/$fileName",
-                                )
-                            if (!authHeader.isNullOrBlank()) {
-                                req.addRequestHeader("Authorization", authHeader)
+                                val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                val extDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                                val modelsDir = File(extDir, "models").apply { mkdirs() }
+                                val targetFile = File(modelsDir, fileName)
+                                if (targetFile.exists()) targetFile.delete()
+
+                                val req = DownloadManager.Request(Uri.parse(downloadUrl))
+                                    .setTitle("Noklyr · $title")
+                                    .setDescription("Downloading on-device AI model...")
+                                    .setNotificationVisibility(
+                                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                                    )
+                                    .setAllowedOverMetered(true)
+                                    .setAllowedOverRoaming(true)
+                                    .setDestinationInExternalFilesDir(
+                                        this@MainActivity,
+                                        Environment.DIRECTORY_DOWNLOADS,
+                                        "models/$fileName",
+                                    )
+                                if (!forwardAuth.isNullOrBlank()) {
+                                    req.addRequestHeader("Authorization", forwardAuth)
+                                }
+                                val id = dm.enqueue(req)
+                                withContext(Dispatchers.Main) {
+                                    result.success(
+                                        mapOf(
+                                            "downloadId" to id,
+                                            "targetPath" to targetFile.absolutePath,
+                                        ),
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error("DOWNLOAD_ERROR", e.message ?: "Enqueue failed", null)
+                                }
                             }
-                            val id = dm.enqueue(req)
-                            result.success(
-                                mapOf(
-                                    "downloadId" to id,
-                                    "targetPath" to targetFile.absolutePath,
-                                ),
-                            )
-                        } catch (e: Exception) {
-                            result.error("DOWNLOAD_ERROR", e.message ?: "Enqueue failed", null)
                         }
                     }
 
