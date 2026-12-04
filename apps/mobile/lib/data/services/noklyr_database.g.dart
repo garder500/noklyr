@@ -1716,12 +1716,885 @@ class SshSnippetsTableCompanion extends UpdateCompanion<SshSnippetsTableData> {
   }
 }
 
+class $S3ProfilesTableTable extends S3ProfilesTable
+    with TableInfo<$S3ProfilesTableTable, S3ProfilesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $S3ProfilesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerMeta = const VerificationMeta(
+    'provider',
+  );
+  @override
+  late final GeneratedColumn<String> provider = GeneratedColumn<String>(
+    'provider',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('r2'),
+  );
+  static const VerificationMeta _endpointMeta = const VerificationMeta(
+    'endpoint',
+  );
+  @override
+  late final GeneratedColumn<String> endpoint = GeneratedColumn<String>(
+    'endpoint',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _regionMeta = const VerificationMeta('region');
+  @override
+  late final GeneratedColumn<String> region = GeneratedColumn<String>(
+    'region',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bucketMeta = const VerificationMeta('bucket');
+  @override
+  late final GeneratedColumn<String> bucket = GeneratedColumn<String>(
+    'bucket',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _accessKeyIdMeta = const VerificationMeta(
+    'accessKeyId',
+  );
+  @override
+  late final GeneratedColumn<String> accessKeyId = GeneratedColumn<String>(
+    'access_key_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _secretAccessKeyMeta = const VerificationMeta(
+    'secretAccessKey',
+  );
+  @override
+  late final GeneratedColumn<String> secretAccessKey = GeneratedColumn<String>(
+    'secret_access_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathStyleMeta = const VerificationMeta(
+    'pathStyle',
+  );
+  @override
+  late final GeneratedColumn<bool> pathStyle = GeneratedColumn<bool>(
+    'path_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("path_style" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _shareWithMcpMeta = const VerificationMeta(
+    'shareWithMcp',
+  );
+  @override
+  late final GeneratedColumn<bool> shareWithMcp = GeneratedColumn<bool>(
+    'share_with_mcp',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("share_with_mcp" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _mcpListPolicyMeta = const VerificationMeta(
+    'mcpListPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> mcpListPolicy = GeneratedColumn<String>(
+    'mcp_list_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('auto'),
+  );
+  static const VerificationMeta _mcpGetPolicyMeta = const VerificationMeta(
+    'mcpGetPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> mcpGetPolicy = GeneratedColumn<String>(
+    'mcp_get_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('auto'),
+  );
+  static const VerificationMeta _mcpPutPolicyMeta = const VerificationMeta(
+    'mcpPutPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> mcpPutPolicy = GeneratedColumn<String>(
+    'mcp_put_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('confirm'),
+  );
+  static const VerificationMeta _mcpDeletePolicyMeta = const VerificationMeta(
+    'mcpDeletePolicy',
+  );
+  @override
+  late final GeneratedColumn<String> mcpDeletePolicy = GeneratedColumn<String>(
+    'mcp_delete_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('deny'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    label,
+    provider,
+    endpoint,
+    region,
+    bucket,
+    accessKeyId,
+    secretAccessKey,
+    pathStyle,
+    shareWithMcp,
+    mcpListPolicy,
+    mcpGetPolicy,
+    mcpPutPolicy,
+    mcpDeletePolicy,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 's3_profiles_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<S3ProfilesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('provider')) {
+      context.handle(
+        _providerMeta,
+        provider.isAcceptableOrUnknown(data['provider']!, _providerMeta),
+      );
+    }
+    if (data.containsKey('endpoint')) {
+      context.handle(
+        _endpointMeta,
+        endpoint.isAcceptableOrUnknown(data['endpoint']!, _endpointMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endpointMeta);
+    }
+    if (data.containsKey('region')) {
+      context.handle(
+        _regionMeta,
+        region.isAcceptableOrUnknown(data['region']!, _regionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_regionMeta);
+    }
+    if (data.containsKey('bucket')) {
+      context.handle(
+        _bucketMeta,
+        bucket.isAcceptableOrUnknown(data['bucket']!, _bucketMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bucketMeta);
+    }
+    if (data.containsKey('access_key_id')) {
+      context.handle(
+        _accessKeyIdMeta,
+        accessKeyId.isAcceptableOrUnknown(
+          data['access_key_id']!,
+          _accessKeyIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_accessKeyIdMeta);
+    }
+    if (data.containsKey('secret_access_key')) {
+      context.handle(
+        _secretAccessKeyMeta,
+        secretAccessKey.isAcceptableOrUnknown(
+          data['secret_access_key']!,
+          _secretAccessKeyMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_secretAccessKeyMeta);
+    }
+    if (data.containsKey('path_style')) {
+      context.handle(
+        _pathStyleMeta,
+        pathStyle.isAcceptableOrUnknown(data['path_style']!, _pathStyleMeta),
+      );
+    }
+    if (data.containsKey('share_with_mcp')) {
+      context.handle(
+        _shareWithMcpMeta,
+        shareWithMcp.isAcceptableOrUnknown(
+          data['share_with_mcp']!,
+          _shareWithMcpMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mcp_list_policy')) {
+      context.handle(
+        _mcpListPolicyMeta,
+        mcpListPolicy.isAcceptableOrUnknown(
+          data['mcp_list_policy']!,
+          _mcpListPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mcp_get_policy')) {
+      context.handle(
+        _mcpGetPolicyMeta,
+        mcpGetPolicy.isAcceptableOrUnknown(
+          data['mcp_get_policy']!,
+          _mcpGetPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mcp_put_policy')) {
+      context.handle(
+        _mcpPutPolicyMeta,
+        mcpPutPolicy.isAcceptableOrUnknown(
+          data['mcp_put_policy']!,
+          _mcpPutPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mcp_delete_policy')) {
+      context.handle(
+        _mcpDeletePolicyMeta,
+        mcpDeletePolicy.isAcceptableOrUnknown(
+          data['mcp_delete_policy']!,
+          _mcpDeletePolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  S3ProfilesTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return S3ProfilesTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      provider: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider'],
+      )!,
+      endpoint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endpoint'],
+      )!,
+      region: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}region'],
+      )!,
+      bucket: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}bucket'],
+      )!,
+      accessKeyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}access_key_id'],
+      )!,
+      secretAccessKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}secret_access_key'],
+      )!,
+      pathStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}path_style'],
+      )!,
+      shareWithMcp: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}share_with_mcp'],
+      )!,
+      mcpListPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mcp_list_policy'],
+      )!,
+      mcpGetPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mcp_get_policy'],
+      )!,
+      mcpPutPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mcp_put_policy'],
+      )!,
+      mcpDeletePolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mcp_delete_policy'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $S3ProfilesTableTable createAlias(String alias) {
+    return $S3ProfilesTableTable(attachedDatabase, alias);
+  }
+}
+
+class S3ProfilesTableData extends DataClass
+    implements Insertable<S3ProfilesTableData> {
+  final String id;
+  final String label;
+  final String provider;
+  final String endpoint;
+  final String region;
+  final String bucket;
+  final String accessKeyId;
+  final String secretAccessKey;
+  final bool pathStyle;
+  final bool shareWithMcp;
+  final String mcpListPolicy;
+  final String mcpGetPolicy;
+  final String mcpPutPolicy;
+  final String mcpDeletePolicy;
+  final DateTime createdAt;
+  const S3ProfilesTableData({
+    required this.id,
+    required this.label,
+    required this.provider,
+    required this.endpoint,
+    required this.region,
+    required this.bucket,
+    required this.accessKeyId,
+    required this.secretAccessKey,
+    required this.pathStyle,
+    required this.shareWithMcp,
+    required this.mcpListPolicy,
+    required this.mcpGetPolicy,
+    required this.mcpPutPolicy,
+    required this.mcpDeletePolicy,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['label'] = Variable<String>(label);
+    map['provider'] = Variable<String>(provider);
+    map['endpoint'] = Variable<String>(endpoint);
+    map['region'] = Variable<String>(region);
+    map['bucket'] = Variable<String>(bucket);
+    map['access_key_id'] = Variable<String>(accessKeyId);
+    map['secret_access_key'] = Variable<String>(secretAccessKey);
+    map['path_style'] = Variable<bool>(pathStyle);
+    map['share_with_mcp'] = Variable<bool>(shareWithMcp);
+    map['mcp_list_policy'] = Variable<String>(mcpListPolicy);
+    map['mcp_get_policy'] = Variable<String>(mcpGetPolicy);
+    map['mcp_put_policy'] = Variable<String>(mcpPutPolicy);
+    map['mcp_delete_policy'] = Variable<String>(mcpDeletePolicy);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  S3ProfilesTableCompanion toCompanion(bool nullToAbsent) {
+    return S3ProfilesTableCompanion(
+      id: Value(id),
+      label: Value(label),
+      provider: Value(provider),
+      endpoint: Value(endpoint),
+      region: Value(region),
+      bucket: Value(bucket),
+      accessKeyId: Value(accessKeyId),
+      secretAccessKey: Value(secretAccessKey),
+      pathStyle: Value(pathStyle),
+      shareWithMcp: Value(shareWithMcp),
+      mcpListPolicy: Value(mcpListPolicy),
+      mcpGetPolicy: Value(mcpGetPolicy),
+      mcpPutPolicy: Value(mcpPutPolicy),
+      mcpDeletePolicy: Value(mcpDeletePolicy),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory S3ProfilesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return S3ProfilesTableData(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String>(json['label']),
+      provider: serializer.fromJson<String>(json['provider']),
+      endpoint: serializer.fromJson<String>(json['endpoint']),
+      region: serializer.fromJson<String>(json['region']),
+      bucket: serializer.fromJson<String>(json['bucket']),
+      accessKeyId: serializer.fromJson<String>(json['accessKeyId']),
+      secretAccessKey: serializer.fromJson<String>(json['secretAccessKey']),
+      pathStyle: serializer.fromJson<bool>(json['pathStyle']),
+      shareWithMcp: serializer.fromJson<bool>(json['shareWithMcp']),
+      mcpListPolicy: serializer.fromJson<String>(json['mcpListPolicy']),
+      mcpGetPolicy: serializer.fromJson<String>(json['mcpGetPolicy']),
+      mcpPutPolicy: serializer.fromJson<String>(json['mcpPutPolicy']),
+      mcpDeletePolicy: serializer.fromJson<String>(json['mcpDeletePolicy']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String>(label),
+      'provider': serializer.toJson<String>(provider),
+      'endpoint': serializer.toJson<String>(endpoint),
+      'region': serializer.toJson<String>(region),
+      'bucket': serializer.toJson<String>(bucket),
+      'accessKeyId': serializer.toJson<String>(accessKeyId),
+      'secretAccessKey': serializer.toJson<String>(secretAccessKey),
+      'pathStyle': serializer.toJson<bool>(pathStyle),
+      'shareWithMcp': serializer.toJson<bool>(shareWithMcp),
+      'mcpListPolicy': serializer.toJson<String>(mcpListPolicy),
+      'mcpGetPolicy': serializer.toJson<String>(mcpGetPolicy),
+      'mcpPutPolicy': serializer.toJson<String>(mcpPutPolicy),
+      'mcpDeletePolicy': serializer.toJson<String>(mcpDeletePolicy),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  S3ProfilesTableData copyWith({
+    String? id,
+    String? label,
+    String? provider,
+    String? endpoint,
+    String? region,
+    String? bucket,
+    String? accessKeyId,
+    String? secretAccessKey,
+    bool? pathStyle,
+    bool? shareWithMcp,
+    String? mcpListPolicy,
+    String? mcpGetPolicy,
+    String? mcpPutPolicy,
+    String? mcpDeletePolicy,
+    DateTime? createdAt,
+  }) => S3ProfilesTableData(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    provider: provider ?? this.provider,
+    endpoint: endpoint ?? this.endpoint,
+    region: region ?? this.region,
+    bucket: bucket ?? this.bucket,
+    accessKeyId: accessKeyId ?? this.accessKeyId,
+    secretAccessKey: secretAccessKey ?? this.secretAccessKey,
+    pathStyle: pathStyle ?? this.pathStyle,
+    shareWithMcp: shareWithMcp ?? this.shareWithMcp,
+    mcpListPolicy: mcpListPolicy ?? this.mcpListPolicy,
+    mcpGetPolicy: mcpGetPolicy ?? this.mcpGetPolicy,
+    mcpPutPolicy: mcpPutPolicy ?? this.mcpPutPolicy,
+    mcpDeletePolicy: mcpDeletePolicy ?? this.mcpDeletePolicy,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  S3ProfilesTableData copyWithCompanion(S3ProfilesTableCompanion data) {
+    return S3ProfilesTableData(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      provider: data.provider.present ? data.provider.value : this.provider,
+      endpoint: data.endpoint.present ? data.endpoint.value : this.endpoint,
+      region: data.region.present ? data.region.value : this.region,
+      bucket: data.bucket.present ? data.bucket.value : this.bucket,
+      accessKeyId: data.accessKeyId.present
+          ? data.accessKeyId.value
+          : this.accessKeyId,
+      secretAccessKey: data.secretAccessKey.present
+          ? data.secretAccessKey.value
+          : this.secretAccessKey,
+      pathStyle: data.pathStyle.present ? data.pathStyle.value : this.pathStyle,
+      shareWithMcp: data.shareWithMcp.present
+          ? data.shareWithMcp.value
+          : this.shareWithMcp,
+      mcpListPolicy: data.mcpListPolicy.present
+          ? data.mcpListPolicy.value
+          : this.mcpListPolicy,
+      mcpGetPolicy: data.mcpGetPolicy.present
+          ? data.mcpGetPolicy.value
+          : this.mcpGetPolicy,
+      mcpPutPolicy: data.mcpPutPolicy.present
+          ? data.mcpPutPolicy.value
+          : this.mcpPutPolicy,
+      mcpDeletePolicy: data.mcpDeletePolicy.present
+          ? data.mcpDeletePolicy.value
+          : this.mcpDeletePolicy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('S3ProfilesTableData(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('provider: $provider, ')
+          ..write('endpoint: $endpoint, ')
+          ..write('region: $region, ')
+          ..write('bucket: $bucket, ')
+          ..write('accessKeyId: $accessKeyId, ')
+          ..write('secretAccessKey: $secretAccessKey, ')
+          ..write('pathStyle: $pathStyle, ')
+          ..write('shareWithMcp: $shareWithMcp, ')
+          ..write('mcpListPolicy: $mcpListPolicy, ')
+          ..write('mcpGetPolicy: $mcpGetPolicy, ')
+          ..write('mcpPutPolicy: $mcpPutPolicy, ')
+          ..write('mcpDeletePolicy: $mcpDeletePolicy, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    label,
+    provider,
+    endpoint,
+    region,
+    bucket,
+    accessKeyId,
+    secretAccessKey,
+    pathStyle,
+    shareWithMcp,
+    mcpListPolicy,
+    mcpGetPolicy,
+    mcpPutPolicy,
+    mcpDeletePolicy,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is S3ProfilesTableData &&
+          other.id == this.id &&
+          other.label == this.label &&
+          other.provider == this.provider &&
+          other.endpoint == this.endpoint &&
+          other.region == this.region &&
+          other.bucket == this.bucket &&
+          other.accessKeyId == this.accessKeyId &&
+          other.secretAccessKey == this.secretAccessKey &&
+          other.pathStyle == this.pathStyle &&
+          other.shareWithMcp == this.shareWithMcp &&
+          other.mcpListPolicy == this.mcpListPolicy &&
+          other.mcpGetPolicy == this.mcpGetPolicy &&
+          other.mcpPutPolicy == this.mcpPutPolicy &&
+          other.mcpDeletePolicy == this.mcpDeletePolicy &&
+          other.createdAt == this.createdAt);
+}
+
+class S3ProfilesTableCompanion extends UpdateCompanion<S3ProfilesTableData> {
+  final Value<String> id;
+  final Value<String> label;
+  final Value<String> provider;
+  final Value<String> endpoint;
+  final Value<String> region;
+  final Value<String> bucket;
+  final Value<String> accessKeyId;
+  final Value<String> secretAccessKey;
+  final Value<bool> pathStyle;
+  final Value<bool> shareWithMcp;
+  final Value<String> mcpListPolicy;
+  final Value<String> mcpGetPolicy;
+  final Value<String> mcpPutPolicy;
+  final Value<String> mcpDeletePolicy;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const S3ProfilesTableCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.provider = const Value.absent(),
+    this.endpoint = const Value.absent(),
+    this.region = const Value.absent(),
+    this.bucket = const Value.absent(),
+    this.accessKeyId = const Value.absent(),
+    this.secretAccessKey = const Value.absent(),
+    this.pathStyle = const Value.absent(),
+    this.shareWithMcp = const Value.absent(),
+    this.mcpListPolicy = const Value.absent(),
+    this.mcpGetPolicy = const Value.absent(),
+    this.mcpPutPolicy = const Value.absent(),
+    this.mcpDeletePolicy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  S3ProfilesTableCompanion.insert({
+    required String id,
+    required String label,
+    this.provider = const Value.absent(),
+    required String endpoint,
+    required String region,
+    required String bucket,
+    required String accessKeyId,
+    required String secretAccessKey,
+    this.pathStyle = const Value.absent(),
+    this.shareWithMcp = const Value.absent(),
+    this.mcpListPolicy = const Value.absent(),
+    this.mcpGetPolicy = const Value.absent(),
+    this.mcpPutPolicy = const Value.absent(),
+    this.mcpDeletePolicy = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       label = Value(label),
+       endpoint = Value(endpoint),
+       region = Value(region),
+       bucket = Value(bucket),
+       accessKeyId = Value(accessKeyId),
+       secretAccessKey = Value(secretAccessKey),
+       createdAt = Value(createdAt);
+  static Insertable<S3ProfilesTableData> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<String>? provider,
+    Expression<String>? endpoint,
+    Expression<String>? region,
+    Expression<String>? bucket,
+    Expression<String>? accessKeyId,
+    Expression<String>? secretAccessKey,
+    Expression<bool>? pathStyle,
+    Expression<bool>? shareWithMcp,
+    Expression<String>? mcpListPolicy,
+    Expression<String>? mcpGetPolicy,
+    Expression<String>? mcpPutPolicy,
+    Expression<String>? mcpDeletePolicy,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (provider != null) 'provider': provider,
+      if (endpoint != null) 'endpoint': endpoint,
+      if (region != null) 'region': region,
+      if (bucket != null) 'bucket': bucket,
+      if (accessKeyId != null) 'access_key_id': accessKeyId,
+      if (secretAccessKey != null) 'secret_access_key': secretAccessKey,
+      if (pathStyle != null) 'path_style': pathStyle,
+      if (shareWithMcp != null) 'share_with_mcp': shareWithMcp,
+      if (mcpListPolicy != null) 'mcp_list_policy': mcpListPolicy,
+      if (mcpGetPolicy != null) 'mcp_get_policy': mcpGetPolicy,
+      if (mcpPutPolicy != null) 'mcp_put_policy': mcpPutPolicy,
+      if (mcpDeletePolicy != null) 'mcp_delete_policy': mcpDeletePolicy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  S3ProfilesTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? label,
+    Value<String>? provider,
+    Value<String>? endpoint,
+    Value<String>? region,
+    Value<String>? bucket,
+    Value<String>? accessKeyId,
+    Value<String>? secretAccessKey,
+    Value<bool>? pathStyle,
+    Value<bool>? shareWithMcp,
+    Value<String>? mcpListPolicy,
+    Value<String>? mcpGetPolicy,
+    Value<String>? mcpPutPolicy,
+    Value<String>? mcpDeletePolicy,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return S3ProfilesTableCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      provider: provider ?? this.provider,
+      endpoint: endpoint ?? this.endpoint,
+      region: region ?? this.region,
+      bucket: bucket ?? this.bucket,
+      accessKeyId: accessKeyId ?? this.accessKeyId,
+      secretAccessKey: secretAccessKey ?? this.secretAccessKey,
+      pathStyle: pathStyle ?? this.pathStyle,
+      shareWithMcp: shareWithMcp ?? this.shareWithMcp,
+      mcpListPolicy: mcpListPolicy ?? this.mcpListPolicy,
+      mcpGetPolicy: mcpGetPolicy ?? this.mcpGetPolicy,
+      mcpPutPolicy: mcpPutPolicy ?? this.mcpPutPolicy,
+      mcpDeletePolicy: mcpDeletePolicy ?? this.mcpDeletePolicy,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (provider.present) {
+      map['provider'] = Variable<String>(provider.value);
+    }
+    if (endpoint.present) {
+      map['endpoint'] = Variable<String>(endpoint.value);
+    }
+    if (region.present) {
+      map['region'] = Variable<String>(region.value);
+    }
+    if (bucket.present) {
+      map['bucket'] = Variable<String>(bucket.value);
+    }
+    if (accessKeyId.present) {
+      map['access_key_id'] = Variable<String>(accessKeyId.value);
+    }
+    if (secretAccessKey.present) {
+      map['secret_access_key'] = Variable<String>(secretAccessKey.value);
+    }
+    if (pathStyle.present) {
+      map['path_style'] = Variable<bool>(pathStyle.value);
+    }
+    if (shareWithMcp.present) {
+      map['share_with_mcp'] = Variable<bool>(shareWithMcp.value);
+    }
+    if (mcpListPolicy.present) {
+      map['mcp_list_policy'] = Variable<String>(mcpListPolicy.value);
+    }
+    if (mcpGetPolicy.present) {
+      map['mcp_get_policy'] = Variable<String>(mcpGetPolicy.value);
+    }
+    if (mcpPutPolicy.present) {
+      map['mcp_put_policy'] = Variable<String>(mcpPutPolicy.value);
+    }
+    if (mcpDeletePolicy.present) {
+      map['mcp_delete_policy'] = Variable<String>(mcpDeletePolicy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('S3ProfilesTableCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('provider: $provider, ')
+          ..write('endpoint: $endpoint, ')
+          ..write('region: $region, ')
+          ..write('bucket: $bucket, ')
+          ..write('accessKeyId: $accessKeyId, ')
+          ..write('secretAccessKey: $secretAccessKey, ')
+          ..write('pathStyle: $pathStyle, ')
+          ..write('shareWithMcp: $shareWithMcp, ')
+          ..write('mcpListPolicy: $mcpListPolicy, ')
+          ..write('mcpGetPolicy: $mcpGetPolicy, ')
+          ..write('mcpPutPolicy: $mcpPutPolicy, ')
+          ..write('mcpDeletePolicy: $mcpDeletePolicy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
   late final $SshNodesTableTable sshNodesTable = $SshNodesTableTable(this);
   late final $SshKeysTableTable sshKeysTable = $SshKeysTableTable(this);
   late final $SshSnippetsTableTable sshSnippetsTable = $SshSnippetsTableTable(
+    this,
+  );
+  late final $S3ProfilesTableTable s3ProfilesTable = $S3ProfilesTableTable(
     this,
   );
   @override
@@ -1732,6 +2605,7 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     sshNodesTable,
     sshKeysTable,
     sshSnippetsTable,
+    s3ProfilesTable,
   ];
 }
 
@@ -2632,6 +3506,431 @@ typedef $$SshSnippetsTableTableProcessedTableManager =
       SshSnippetsTableData,
       PrefetchHooks Function()
     >;
+typedef $$S3ProfilesTableTableCreateCompanionBuilder =
+    S3ProfilesTableCompanion Function({
+      required String id,
+      required String label,
+      Value<String> provider,
+      required String endpoint,
+      required String region,
+      required String bucket,
+      required String accessKeyId,
+      required String secretAccessKey,
+      Value<bool> pathStyle,
+      Value<bool> shareWithMcp,
+      Value<String> mcpListPolicy,
+      Value<String> mcpGetPolicy,
+      Value<String> mcpPutPolicy,
+      Value<String> mcpDeletePolicy,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$S3ProfilesTableTableUpdateCompanionBuilder =
+    S3ProfilesTableCompanion Function({
+      Value<String> id,
+      Value<String> label,
+      Value<String> provider,
+      Value<String> endpoint,
+      Value<String> region,
+      Value<String> bucket,
+      Value<String> accessKeyId,
+      Value<String> secretAccessKey,
+      Value<bool> pathStyle,
+      Value<bool> shareWithMcp,
+      Value<String> mcpListPolicy,
+      Value<String> mcpGetPolicy,
+      Value<String> mcpPutPolicy,
+      Value<String> mcpDeletePolicy,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$S3ProfilesTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $S3ProfilesTableTable> {
+  $$S3ProfilesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get provider => $composableBuilder(
+    column: $table.provider,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get endpoint => $composableBuilder(
+    column: $table.endpoint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get region => $composableBuilder(
+    column: $table.region,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bucket => $composableBuilder(
+    column: $table.bucket,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accessKeyId => $composableBuilder(
+    column: $table.accessKeyId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get secretAccessKey => $composableBuilder(
+    column: $table.secretAccessKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pathStyle => $composableBuilder(
+    column: $table.pathStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get shareWithMcp => $composableBuilder(
+    column: $table.shareWithMcp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mcpListPolicy => $composableBuilder(
+    column: $table.mcpListPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mcpGetPolicy => $composableBuilder(
+    column: $table.mcpGetPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mcpPutPolicy => $composableBuilder(
+    column: $table.mcpPutPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mcpDeletePolicy => $composableBuilder(
+    column: $table.mcpDeletePolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$S3ProfilesTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $S3ProfilesTableTable> {
+  $$S3ProfilesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get provider => $composableBuilder(
+    column: $table.provider,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get endpoint => $composableBuilder(
+    column: $table.endpoint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get region => $composableBuilder(
+    column: $table.region,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bucket => $composableBuilder(
+    column: $table.bucket,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get accessKeyId => $composableBuilder(
+    column: $table.accessKeyId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get secretAccessKey => $composableBuilder(
+    column: $table.secretAccessKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pathStyle => $composableBuilder(
+    column: $table.pathStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get shareWithMcp => $composableBuilder(
+    column: $table.shareWithMcp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mcpListPolicy => $composableBuilder(
+    column: $table.mcpListPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mcpGetPolicy => $composableBuilder(
+    column: $table.mcpGetPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mcpPutPolicy => $composableBuilder(
+    column: $table.mcpPutPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mcpDeletePolicy => $composableBuilder(
+    column: $table.mcpDeletePolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$S3ProfilesTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $S3ProfilesTableTable> {
+  $$S3ProfilesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<String> get provider =>
+      $composableBuilder(column: $table.provider, builder: (column) => column);
+
+  GeneratedColumn<String> get endpoint =>
+      $composableBuilder(column: $table.endpoint, builder: (column) => column);
+
+  GeneratedColumn<String> get region =>
+      $composableBuilder(column: $table.region, builder: (column) => column);
+
+  GeneratedColumn<String> get bucket =>
+      $composableBuilder(column: $table.bucket, builder: (column) => column);
+
+  GeneratedColumn<String> get accessKeyId => $composableBuilder(
+    column: $table.accessKeyId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get secretAccessKey => $composableBuilder(
+    column: $table.secretAccessKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get pathStyle =>
+      $composableBuilder(column: $table.pathStyle, builder: (column) => column);
+
+  GeneratedColumn<bool> get shareWithMcp => $composableBuilder(
+    column: $table.shareWithMcp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mcpListPolicy => $composableBuilder(
+    column: $table.mcpListPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mcpGetPolicy => $composableBuilder(
+    column: $table.mcpGetPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mcpPutPolicy => $composableBuilder(
+    column: $table.mcpPutPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mcpDeletePolicy => $composableBuilder(
+    column: $table.mcpDeletePolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$S3ProfilesTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $S3ProfilesTableTable,
+          S3ProfilesTableData,
+          $$S3ProfilesTableTableFilterComposer,
+          $$S3ProfilesTableTableOrderingComposer,
+          $$S3ProfilesTableTableAnnotationComposer,
+          $$S3ProfilesTableTableCreateCompanionBuilder,
+          $$S3ProfilesTableTableUpdateCompanionBuilder,
+          (
+            S3ProfilesTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $S3ProfilesTableTable,
+              S3ProfilesTableData
+            >,
+          ),
+          S3ProfilesTableData,
+          PrefetchHooks Function()
+        > {
+  $$S3ProfilesTableTableTableManager(
+    _$NoklyrDatabase db,
+    $S3ProfilesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$S3ProfilesTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$S3ProfilesTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$S3ProfilesTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<String> provider = const Value.absent(),
+                Value<String> endpoint = const Value.absent(),
+                Value<String> region = const Value.absent(),
+                Value<String> bucket = const Value.absent(),
+                Value<String> accessKeyId = const Value.absent(),
+                Value<String> secretAccessKey = const Value.absent(),
+                Value<bool> pathStyle = const Value.absent(),
+                Value<bool> shareWithMcp = const Value.absent(),
+                Value<String> mcpListPolicy = const Value.absent(),
+                Value<String> mcpGetPolicy = const Value.absent(),
+                Value<String> mcpPutPolicy = const Value.absent(),
+                Value<String> mcpDeletePolicy = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => S3ProfilesTableCompanion(
+                id: id,
+                label: label,
+                provider: provider,
+                endpoint: endpoint,
+                region: region,
+                bucket: bucket,
+                accessKeyId: accessKeyId,
+                secretAccessKey: secretAccessKey,
+                pathStyle: pathStyle,
+                shareWithMcp: shareWithMcp,
+                mcpListPolicy: mcpListPolicy,
+                mcpGetPolicy: mcpGetPolicy,
+                mcpPutPolicy: mcpPutPolicy,
+                mcpDeletePolicy: mcpDeletePolicy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String label,
+                Value<String> provider = const Value.absent(),
+                required String endpoint,
+                required String region,
+                required String bucket,
+                required String accessKeyId,
+                required String secretAccessKey,
+                Value<bool> pathStyle = const Value.absent(),
+                Value<bool> shareWithMcp = const Value.absent(),
+                Value<String> mcpListPolicy = const Value.absent(),
+                Value<String> mcpGetPolicy = const Value.absent(),
+                Value<String> mcpPutPolicy = const Value.absent(),
+                Value<String> mcpDeletePolicy = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => S3ProfilesTableCompanion.insert(
+                id: id,
+                label: label,
+                provider: provider,
+                endpoint: endpoint,
+                region: region,
+                bucket: bucket,
+                accessKeyId: accessKeyId,
+                secretAccessKey: secretAccessKey,
+                pathStyle: pathStyle,
+                shareWithMcp: shareWithMcp,
+                mcpListPolicy: mcpListPolicy,
+                mcpGetPolicy: mcpGetPolicy,
+                mcpPutPolicy: mcpPutPolicy,
+                mcpDeletePolicy: mcpDeletePolicy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$S3ProfilesTableTable, S3ProfilesTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $S3ProfilesTableTable,
+                    S3ProfilesTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$S3ProfilesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $S3ProfilesTableTable,
+      S3ProfilesTableData,
+      $$S3ProfilesTableTableFilterComposer,
+      $$S3ProfilesTableTableOrderingComposer,
+      $$S3ProfilesTableTableAnnotationComposer,
+      $$S3ProfilesTableTableCreateCompanionBuilder,
+      $$S3ProfilesTableTableUpdateCompanionBuilder,
+      (
+        S3ProfilesTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $S3ProfilesTableTable,
+          S3ProfilesTableData
+        >,
+      ),
+      S3ProfilesTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -2642,4 +3941,6 @@ class $NoklyrDatabaseManager {
       $$SshKeysTableTableTableManager(_db, _db.sshKeysTable);
   $$SshSnippetsTableTableTableManager get sshSnippetsTable =>
       $$SshSnippetsTableTableTableManager(_db, _db.sshSnippetsTable);
+  $$S3ProfilesTableTableTableManager get s3ProfilesTable =>
+      $$S3ProfilesTableTableTableManager(_db, _db.s3ProfilesTable);
 }

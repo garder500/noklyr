@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/main.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 
 void main() {
   testWidgets(
@@ -18,6 +20,10 @@ void main() {
       final nodesVm = NodesViewModel(repository: repo);
       await nodesVm.initialize();
 
+      final storageRepo = StorageRepository(database: db);
+      final storageVm = StorageViewModel(repository: storageRepo);
+      await storageVm.initialize();
+
       final sessionManager = SshSessionManager();
       addTearDown(sessionManager.dispose);
 
@@ -28,6 +34,7 @@ void main() {
           themeController: themeController,
           nodesRepository: repo,
           nodesViewModel: nodesVm,
+          storageViewModel: storageVm,
           sessionManager: sessionManager,
         ),
       );

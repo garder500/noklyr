@@ -56,7 +56,32 @@ class SshSnippetsTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [SshNodesTable, SshKeysTable, SshSnippetsTable])
+class S3ProfilesTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get provider => text().withDefault(const Constant('r2'))();
+  TextColumn get endpoint => text()();
+  TextColumn get region => text()();
+  TextColumn get bucket => text()();
+  TextColumn get accessKeyId => text()();
+  TextColumn get secretAccessKey => text()();
+  BoolColumn get pathStyle => boolean().withDefault(const Constant(true))();
+  BoolColumn get shareWithMcp => boolean().withDefault(const Constant(false))();
+  TextColumn get mcpListPolicy => text().withDefault(const Constant('auto'))();
+  TextColumn get mcpGetPolicy => text().withDefault(const Constant('auto'))();
+  TextColumn get mcpPutPolicy =>
+      text().withDefault(const Constant('confirm'))();
+  TextColumn get mcpDeletePolicy =>
+      text().withDefault(const Constant('deny'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+@DriftDatabase(
+  tables: [SshNodesTable, SshKeysTable, SshSnippetsTable, S3ProfilesTable],
+)
 class NoklyrDatabase extends _$NoklyrDatabase {
   NoklyrDatabase(super.e);
 
@@ -87,5 +112,15 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(s3ProfilesTable);
+          }
+        },
+      );
 }

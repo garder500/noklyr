@@ -215,25 +215,188 @@ class SnippetExecutionResult {
   }
 }
 
+/// Provider preset for S3-compatible object storage.
+enum S3ProviderPreset {
+  r2,
+  aws,
+  minio,
+  ovh,
+  scaleway,
+  custom;
+
+  String get label => switch (this) {
+        S3ProviderPreset.r2 => 'Cloudflare R2',
+        S3ProviderPreset.aws => 'AWS S3',
+        S3ProviderPreset.minio => 'MinIO',
+        S3ProviderPreset.ovh => 'OVH Object Storage',
+        S3ProviderPreset.scaleway => 'Scaleway',
+        S3ProviderPreset.custom => 'Custom S3',
+      };
+
+  String get defaultRegion => switch (this) {
+        S3ProviderPreset.r2 => 'auto',
+        S3ProviderPreset.aws => 'eu-west-3',
+        S3ProviderPreset.minio => 'us-east-1',
+        S3ProviderPreset.ovh => 'gra',
+        S3ProviderPreset.scaleway => 'fr-par',
+        S3ProviderPreset.custom => 'us-east-1',
+      };
+
+  String get endpointHint => switch (this) {
+        S3ProviderPreset.r2 => 'https://<account-id>.r2.cloudflarestorage.com',
+        S3ProviderPreset.aws => 'https://s3.eu-west-3.amazonaws.com',
+        S3ProviderPreset.minio => 'http://100.64.0.10:9000',
+        S3ProviderPreset.ovh => 'https://s3.gra.io.cloud.ovh.net',
+        S3ProviderPreset.scaleway => 'https://s3.fr-par.scw.cloud',
+        S3ProviderPreset.custom => 'https://s3.example.com',
+      };
+
+  bool get defaultPathStyle => switch (this) {
+        S3ProviderPreset.aws => false,
+        _ => true,
+      };
+
+  static S3ProviderPreset fromName(String raw) =>
+      S3ProviderPreset.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => S3ProviderPreset.custom,
+      );
+}
+
 /// Immutable domain model for an S3-compatible object storage profile.
 class S3Profile {
   const S3Profile({
     required this.id,
     required this.label,
+    this.provider = S3ProviderPreset.r2,
     required this.endpoint,
     required this.region,
-    this.defaultBucket,
+    required this.bucket,
+    required this.accessKeyId,
+    required this.secretAccessKey,
     this.pathStyle = true,
     this.shareWithMcp = false,
+    this.mcpListPolicy = ToolPolicy.auto,
+    this.mcpGetPolicy = ToolPolicy.auto,
+    this.mcpPutPolicy = ToolPolicy.confirm,
+    this.mcpDeletePolicy = ToolPolicy.deny,
+    required this.createdAt,
   });
 
   final String id;
   final String label;
+  final S3ProviderPreset provider;
   final String endpoint;
   final String region;
-  final String? defaultBucket;
+  final String bucket;
+  final String accessKeyId;
+  final String secretAccessKey;
   final bool pathStyle;
   final bool shareWithMcp;
+  final ToolPolicy mcpListPolicy;
+  final ToolPolicy mcpGetPolicy;
+  final ToolPolicy mcpPutPolicy;
+  final ToolPolicy mcpDeletePolicy;
+  final DateTime createdAt;
+
+  S3Profile copyWith({
+    String? label,
+    S3ProviderPreset? provider,
+    String? endpoint,
+    String? region,
+    String? bucket,
+    String? accessKeyId,
+    String? secretAccessKey,
+    bool? pathStyle,
+    bool? shareWithMcp,
+    ToolPolicy? mcpListPolicy,
+    ToolPolicy? mcpGetPolicy,
+    ToolPolicy? mcpPutPolicy,
+    ToolPolicy? mcpDeletePolicy,
+  }) {
+    return S3Profile(
+      id: id,
+      label: label ?? this.label,
+      provider: provider ?? this.provider,
+      endpoint: endpoint ?? this.endpoint,
+      region: region ?? this.region,
+      bucket: bucket ?? this.bucket,
+      accessKeyId: accessKeyId ?? this.accessKeyId,
+      secretAccessKey: secretAccessKey ?? this.secretAccessKey,
+      pathStyle: pathStyle ?? this.pathStyle,
+      shareWithMcp: shareWithMcp ?? this.shareWithMcp,
+      mcpListPolicy: mcpListPolicy ?? this.mcpListPolicy,
+      mcpGetPolicy: mcpGetPolicy ?? this.mcpGetPolicy,
+      mcpPutPolicy: mcpPutPolicy ?? this.mcpPutPolicy,
+      mcpDeletePolicy: mcpDeletePolicy ?? this.mcpDeletePolicy,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// Entry returned by S3 `ListObjectsV2` (either a folder prefix or an object).
+class S3ObjectEntry {
+  const S3ObjectEntry({
+    required this.key,
+    required this.name,
+    required this.isPrefix,
+    this.sizeBytes = 0,
+    this.lastModified,
+    this.etag,
+  });
+
+  final String key;
+  final String name;
+  final bool isPrefix;
+  final int sizeBytes;
+  final DateTime? lastModified;
+  final String? etag;
+
+  String get extension {
+    final dot = name.lastIndexOf('.');
+    if (dot == -1 || dot == name.length - 1) return '';
+    return name.substring(dot + 1).toLowerCase();
+  }
+
+  bool get isTextEditable =>
+      !isPrefix &&
+      const {
+        'yaml',
+        'yml',
+        'json',
+        'txt',
+        'md',
+        'toml',
+        'ini',
+        'env',
+        'log',
+        'conf',
+        'cfg',
+        'xml',
+        'csv',
+        'sh',
+        'py',
+        'dart',
+        'rs',
+        'js',
+        'ts',
+        'html',
+        'css',
+        'sql',
+      }.contains(extension);
+
+  bool get isImage =>
+      !isPrefix &&
+      const {'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'}.contains(extension);
+
+  String get formattedSize {
+    if (isPrefix) return 'prefix';
+    if (sizeBytes < 1024) return '$sizeBytes B';
+    if (sizeBytes < 1024 * 1024) {
+      return '${(sizeBytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 }
 
 /// Immutable domain model for an AI Agent endpoint.

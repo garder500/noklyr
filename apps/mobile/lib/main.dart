@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +16,10 @@ Future<void> main() async {
   final nodesViewModel = NodesViewModel(repository: nodesRepository);
   await nodesViewModel.initialize();
 
+  final storageRepository = StorageRepository(database: database);
+  final storageViewModel = StorageViewModel(repository: storageRepository);
+  await storageViewModel.initialize();
+
   final sessionManager = SshSessionManager();
 
   runApp(
@@ -21,6 +27,7 @@ Future<void> main() async {
       themeController: ThemeController(),
       nodesRepository: nodesRepository,
       nodesViewModel: nodesViewModel,
+      storageViewModel: storageViewModel,
       sessionManager: sessionManager,
     ),
   );
@@ -32,12 +39,14 @@ class NoklyrApp extends StatelessWidget {
     required this.themeController,
     required this.nodesRepository,
     required this.nodesViewModel,
+    required this.storageViewModel,
     required this.sessionManager,
   });
 
   final ThemeController themeController;
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
+  final StorageViewModel storageViewModel;
   final SshSessionManager sessionManager;
 
   @override
@@ -55,6 +64,7 @@ class NoklyrApp extends StatelessWidget {
             themeController: themeController,
             nodesRepository: nodesRepository,
             nodesViewModel: nodesViewModel,
+            storageViewModel: storageViewModel,
             sessionManager: sessionManager,
           ),
         );

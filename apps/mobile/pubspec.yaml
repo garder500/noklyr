@@ -44,6 +44,9 @@ dependencies:
   drift: ^2.35.4
   sqlite3: ^3.9.2
   crypto: ^3.0.8
+  http: ^1.6.0
+  xml: ^7.1.0
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:
