@@ -1,22 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Design tokens for Noklyr's monochrome Dark/Light aesthetic.
+/// Design tokens for Noklyr's obsidian monochrome Dark/Light aesthetic.
 abstract final class NoklyrColors {
-  // Dark palette
-  static const darkBackground = Color(0xFF0B0D10);
-  static const darkSurface = Color(0xFF12151A);
-  static const darkSurfaceElevated = Color(0xFF181C23);
-  static const darkBorder = Color(0xFF242A33);
-  static const darkTextPrimary = Color(0xFFF3F5F7);
-  static const darkTextSecondary = Color(0xFF8C95A4);
+  // Dark palette (true neutral obsidian charcoal with razor-thin hairlines)
+  static const darkBackground = Color(0xFF0B0B0D);
+  static const darkSurface = Color(0xFF121215);
+  static const darkSurfaceElevated = Color(0xFF18181C);
+  static const darkBorder = Color(0xFF232329);
+  static const darkTextPrimary = Color(0xFFF4F4F6);
+  static const darkTextSecondary = Color(0xFF8E8E98);
 
   // Light palette
-  static const lightBackground = Color(0xFFFAFAFA);
+  static const lightBackground = Color(0xFFFAFAFB);
   static const lightSurface = Color(0xFFFFFFFF);
-  static const lightSurfaceElevated = Color(0xFFF2F3F5);
-  static const lightBorder = Color(0xFFE2E5EA);
-  static const lightTextPrimary = Color(0xFF0B0D10);
-  static const lightTextSecondary = Color(0xFF5D6675);
+  static const lightSurfaceElevated = Color(0xFFF3F3F6);
+  static const lightBorder = Color(0xFFE2E2E8);
+  static const lightTextPrimary = Color(0xFF0B0B0D);
+  static const lightTextSecondary = Color(0xFF63636E);
 }
 
 /// Controls the active [ThemeMode] for the application.
@@ -130,7 +130,7 @@ abstract final class NoklyrTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           side: BorderSide(color: borderColor, width: 1),
         ),
       ),
@@ -138,7 +138,7 @@ abstract final class NoklyrTheme {
         backgroundColor: scaffoldBackground,
         indicatorColor: colorScheme.surfaceContainerHighest,
         elevation: 0,
-        height: 68,
+        height: 64,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
@@ -152,7 +152,7 @@ abstract final class NoklyrTheme {
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            size: 22,
+            size: 20,
             color: selected
                 ? colorScheme.onSurface
                 : colorScheme.onSurfaceVariant,
@@ -164,9 +164,9 @@ abstract final class NoklyrTheme {
           foregroundColor: colorScheme.onSurface,
           side: BorderSide(color: borderColor, width: 1),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -174,9 +174,9 @@ abstract final class NoklyrTheme {
           backgroundColor: colorScheme.primary,
           foregroundColor: colorScheme.onPrimary,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         ),
       ),
       dividerTheme: DividerThemeData(
@@ -188,19 +188,19 @@ abstract final class NoklyrTheme {
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
-          vertical: 12,
+          vertical: 11,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: borderColor),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: borderColor),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: colorScheme.onSurface, width: 1.4),
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: colorScheme.onSurface, width: 1.2),
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
