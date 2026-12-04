@@ -6,8 +6,8 @@ import java.io.File
 
 /**
  * Google AI Edge / MediaPipe LLM Inference bridge (same engine as Google AI Edge Gallery).
- * Runs local `.task` / `.bin` / `.litertlm` models (Gemma 2B, Gemma 3 1B, Qwen 2.5, etc.)
- * 100% on-device on Android GPU/CPU without requiring AICore Feature 636 whitelisting.
+ * Runs local `.task` / `.bin` / `.litertlm` models (Gemma 3, Qwen 2.5, etc.)
+ * 100% on-device on Android GPU/CPU with real token-by-token streaming.
  */
 class LocalLlmBridge(private val context: Context) {
     private var cachedPath: String? = null
@@ -15,15 +15,19 @@ class LocalLlmBridge(private val context: Context) {
     private val lock = Any()
 
     fun generate(modelPath: String, prompt: String): String {
-        val file = File(modelPath)
-        if (!file.exists() || !file.canRead()) {
-            throw IllegalArgumentException(
-                "Local model file not found or unreadable: $modelPath",
-            )
-        }
-
-        val engine = getOrCreateEngine(file.absolutePath)
+        val engine = getOrCreateEngine(validatePath(modelPath))
         return engine.generateResponse(prompt)
+    }
+
+    fun generateStream(
+        modelPath: String,
+        prompt: String,
+        onPartial: (String, Boolean) -> Unit,
+    ) {
+        val engine = getOrCreateEngine(validatePath(modelPath))
+        engine.generateResponseAsync(prompt) { partialResult, done ->
+            onPartial(partialResult ?: "", done)
+        }
     }
 
     fun unload() {
@@ -35,6 +39,16 @@ class LocalLlmBridge(private val context: Context) {
             llmInference = null
             cachedPath = null
         }
+    }
+
+    private fun validatePath(modelPath: String): String {
+        val file = File(modelPath)
+        if (!file.exists() || !file.canRead()) {
+            throw IllegalArgumentException(
+                "Local model file not found or unreadable: $modelPath",
+            )
+        }
+        return file.absolutePath
     }
 
     private fun getOrCreateEngine(path: String): LlmInference {

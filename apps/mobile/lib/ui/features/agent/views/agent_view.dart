@@ -533,10 +533,46 @@ class _AgentViewState extends State<AgentView> {
                                     14,
                                     18,
                                   ),
-                                  itemCount: messages.length,
+                                  itemCount: messages.length +
+                                      (widget.viewModel.isStreaming &&
+                                              (messages.isEmpty ||
+                                                  messages.last.role !=
+                                                      AgentMessageRole.assistant)
+                                          ? 1
+                                          : 0),
                                   separatorBuilder: (_, _) =>
                                       const SizedBox(height: 14),
                                   itemBuilder: (context, index) {
+                                    if (index >= messages.length) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 6,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 1.8,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              endpoint.kind ==
+                                                      AgentBackendKind
+                                                          .localOnDevice
+                                                  ? '${endpoint.label} · Loading model & thinking...'
+                                                  : '${endpoint.label} · Thinking...',
+                                              style: NoklyrTheme.monoStyle(
+                                                context,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }
                                     final msg = messages[index];
                                     final isLastAssistant =
                                         msg.role ==

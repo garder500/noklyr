@@ -37,6 +37,7 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
@@ -584,6 +585,46 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 5b. Real-time token streaming channel for Local On-Device LLM (Gemma / Qwen)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.noklyr.app/local_llm_stream")
+            .setStreamHandler(
+                object : EventChannel.StreamHandler {
+                    override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                        val map = arguments as? Map<*, *>
+                        val modelPath = map?.get("modelPath")?.toString()
+                        val prompt = map?.get("prompt")?.toString()
+                        if (modelPath.isNullOrBlank() || prompt.isNullOrBlank() || events == null) {
+                            events?.error("INVALID_ARG", "modelPath and prompt are required", null)
+                            return
+                        }
+                        scope.launch {
+                            try {
+                                localLlmBridge.generateStream(modelPath, prompt) { chunk, done ->
+                                    mainHandler.post {
+                                        if (chunk.isNotEmpty()) {
+                                            events.success(chunk)
+                                        }
+                                        if (done) {
+                                            events.endOfStream()
+                                        }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                mainHandler.post {
+                                    events.error(
+                                        "LOCAL_LLM_ERROR",
+                                        e.message ?: "On-device LLM streaming failed",
+                                        null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    override fun onCancel(arguments: Any?) = Unit
+                },
+            )
     }
 
     private fun launchCameraCapture() {

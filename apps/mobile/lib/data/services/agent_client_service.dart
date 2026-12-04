@@ -630,27 +630,29 @@ class AgentClientService {
 
     try {
       final path = endpoint.baseUrl.trim();
-      String? reply;
       if (path.toLowerCase() == 'aicore') {
         const ch = MethodChannel('com.noklyr.app/aicore');
-        reply = await ch.invokeMethod<String>(
+        final reply = await ch.invokeMethod<String>(
           'generate',
           {'prompt': promptBuf.toString()},
         );
+        if (reply != null && reply.isNotEmpty) {
+          yield AgentTextDeltaEvent(reply.trim());
+        }
+        yield const AgentDoneEvent();
       } else {
-        const ch = MethodChannel('com.noklyr.app/local_llm');
-        reply = await ch.invokeMethod<String>(
-          'generate',
-          {
-            'modelPath': path,
-            'prompt': promptBuf.toString(),
-          },
-        );
+        const streamChannel = EventChannel('com.noklyr.app/local_llm_stream');
+        await for (final chunk in streamChannel.receiveBroadcastStream({
+          'modelPath': path,
+          'prompt': promptBuf.toString(),
+        })) {
+          final text = chunk?.toString() ?? '';
+          if (text.isNotEmpty) {
+            yield AgentTextDeltaEvent(text);
+          }
+        }
+        yield const AgentDoneEvent();
       }
-      if (reply != null && reply.isNotEmpty) {
-        yield AgentTextDeltaEvent(reply.trim());
-      }
-      yield const AgentDoneEvent();
     } catch (e) {
       yield AgentErrorEvent(e.toString());
     }
