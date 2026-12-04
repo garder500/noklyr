@@ -6,3 +6,16 @@
 -keep class com.google.ai.edge.** { *; }
 -dontwarn com.google.ai.edge.**
 -dontwarn com.google.mediapipe.**
+
+# ML Kit (text recognition, language-id, translate, entity extraction, barcode)
+# resolves components/native bindings reflectively. Minified release builds
+# failed with NPE "Object.getClass() on a null object reference" in OCR and
+# language-id silently returned "und".
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class com.google.android.odml.** { *; }
+-keep class com.google.android.gms.vision.** { *; }
+-keep class com.google.android.gms.common.internal.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.internal.mlkit_**
