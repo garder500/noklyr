@@ -16,14 +16,12 @@ class _LocalModelCatalogItem {
     required this.fileName,
     required this.sizeHint,
     required this.url,
-    this.requiresHfToken = false,
   });
 
   final String name;
   final String fileName;
   final String sizeHint;
   final String url;
-  final bool requiresHfToken;
 }
 
 /// Screen to add an AI Assistant / Agent endpoint (Anthropic Claude, OpenAI-compatible, or Gateway WS)
@@ -56,20 +54,18 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   final Set<String> _selectedMcpIds = {};
   static const _localCatalog = <_LocalModelCatalogItem>[
     _LocalModelCatalogItem(
-      name: 'Gemma 3 1B IT (Google)',
-      fileName: 'gemma3-1b-it-int4.task',
-      sizeHint: '~555 MB · HF token',
+      name: 'Gemma 4 E2B IT (Google)',
+      fileName: 'gemma-4-E2B-it.litertlm',
+      sizeHint: '~2.6 GB · LiteRT-LM · No token',
       url:
-          'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task',
-      requiresHfToken: true,
+          'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm',
     ),
     _LocalModelCatalogItem(
-      name: 'Gemma 3n E2B IT (Google)',
-      fileName: 'gemma-3n-E2B-it-int4.task',
-      sizeHint: '~3.0 GB · HF token',
+      name: 'Gemma 4 E4B IT (Google)',
+      fileName: 'gemma-4-E4B-it.litertlm',
+      sizeHint: '~3.6 GB · LiteRT-LM · No token',
       url:
-          'https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task',
-      requiresHfToken: true,
+          'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm',
     ),
     _LocalModelCatalogItem(
       name: 'Qwen 2.5 0.5B Q8 (Fast)',
@@ -398,8 +394,8 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                         style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
                             .copyWith(color: cs.onSurface),
                         decoration: const InputDecoration(
-                          labelText: 'HuggingFace Token (only for Gemma)',
-                          hintText: 'hf_... (optional for Qwen)',
+                          labelText: 'HuggingFace Token (optional)',
+                          hintText: 'Not needed for Gemma 4 / Qwen LiteRT-LM',
                         ),
                       ),
                       const SizedBox(height: 10),

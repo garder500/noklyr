@@ -615,6 +615,8 @@ class AgentClientService {
     }
 
     final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'.toLowerCase();
+    final isLiteRtLm = lowerModel.endsWith('.litertlm') ||
+        endpoint.baseUrl.toLowerCase().endsWith('.litertlm');
     final isGemma = lowerModel.contains('gemma');
 
     // Compact Noklyr system prompt + key tool schemas for small on-device models
@@ -638,7 +640,20 @@ class AgentClientService {
     }
 
     final promptBuf = StringBuffer();
-    if (isGemma) {
+    if (isLiteRtLm) {
+      // LiteRT-LM applies Gemma 4's native chat template automatically.
+      promptBuf.writeln('${sysBuf.toString()}\n');
+      for (final m in history) {
+        if (m.role == AgentMessageRole.user) {
+          promptBuf.writeln('User: ${m.content}');
+        } else if (m.role == AgentMessageRole.assistant &&
+            m.content.trim().isNotEmpty) {
+          promptBuf.writeln('Assistant: ${m.content}');
+        } else if (m.role == AgentMessageRole.tool && m.toolOutput != null) {
+          promptBuf.writeln('Tool ${m.toolName} result: ${m.toolOutput}');
+        }
+      }
+    } else if (isGemma) {
       promptBuf.writeln('<start_of_turn>user');
       promptBuf.writeln('${sysBuf.toString()}\n');
       for (var i = 0; i < history.length; i++) {
