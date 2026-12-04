@@ -54,7 +54,9 @@ class _MiniMapViewState extends State<MiniMapView> {
         onMessageReceived: (msg) {
           try {
             final data = jsonDecode(msg.message) as Map<String, dynamic>;
-            if (data['type'] == 'tap') {
+            if (data['type'] == 'error') {
+              debugPrint('NoklyrMap error: ${data['message']}');
+            } else if (data['type'] == 'tap') {
               setState(() {
                 _pickedLat = (data['lat'] as num).toDouble();
                 _pickedLng = (data['lng'] as num).toDouble();
@@ -63,7 +65,13 @@ class _MiniMapViewState extends State<MiniMapView> {
           } catch (_) {}
         },
       )
-      ..loadHtmlString(_buildLeafletHtml(48.8566, 2.3522));
+      ..setNavigationDelegate(
+        NavigationDelegate(onPageFinished: (_) => _syncMarkersToMap()),
+      )
+      ..loadHtmlString(
+        _buildMapHtml(48.8566, 2.3522),
+        baseUrl: 'https://noklyr.app/',
+      );
 
     _loadPins();
   }
@@ -204,51 +212,68 @@ class _MiniMapViewState extends State<MiniMapView> {
     return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
   }
 
-  static String _buildLeafletHtml(double initLat, double initLng) => '''
+  /// MapLibre GL + OpenFreeMap vector tiles (free, no API key). CARTO raster
+  /// basemaps now answer every keyless request with an "API KEY REQUIRED" tile.
+  static String _buildMapHtml(double initLat, double initLng) => '''
 <!doctype html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
   html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0B0B0D; }
-  .leaflet-control-attribution { font-size: 9px !important; background: rgba(11,11,13,0.7) !important; color: #8E8E98 !important; }
+  .dot { border-radius: 50%; border: 2px solid #F4F4F6; box-sizing: border-box; }
+  .dot.tap { width: 14px; height: 14px; background: #4ADE80; }
+  .dot.me { width: 16px; height: 16px; background: rgba(74,222,128,0.35); border-color: #4ADE80; }
+  .dot.pin { width: 12px; height: 12px; background: #F4F4F6; }
+  .maplibregl-ctrl-attrib { font-size: 9px !important; background: rgba(11,11,13,0.7) !important; color: #8E8E98 !important; }
+  .maplibregl-ctrl-attrib a { color: #8E8E98 !important; }
+  .maplibregl-popup-content { background: #16161A; color: #F4F4F6; font: 12px sans-serif; padding: 6px 10px; }
+  .maplibregl-popup-tip { display: none; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <script>
-  const map = L.map('map', { zoomControl: false }).setView([$initLat, $initLng], 12);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OSM &copy; CARTO'
-  }).addTo(map);
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/dark',
+    center: [$initLng, $initLat],
+    zoom: 12,
+    attributionControl: { compact: true },
+  });
+  const dot = (cls) => { const el = document.createElement('div'); el.className = 'dot ' + cls; return el; };
   let tapMarker = null;
   let userMarker = null;
-  let pinLayer = L.layerGroup().addTo(map);
+  let pinMarkers = [];
+  const placeTap = (lng, lat) => {
+    if (tapMarker) tapMarker.remove();
+    tapMarker = new maplibregl.Marker({ element: dot('tap') }).setLngLat([lng, lat]).addTo(map);
+  };
   map.on('click', (e) => {
-    if (tapMarker) map.removeLayer(tapMarker);
-    tapMarker = L.circleMarker(e.latlng, { radius: 7, color: '#F4F4F6', fillColor: '#4ADE80', fillOpacity: 0.9 }).addTo(map);
-    NoklyrMap.postMessage(JSON.stringify({ type: 'tap', lat: e.latlng.lat, lng: e.latlng.lng }));
+    placeTap(e.lngLat.lng, e.lngLat.lat);
+    NoklyrMap.postMessage(JSON.stringify({ type: 'tap', lat: e.lngLat.lat, lng: e.lngLat.lng }));
+  });
+  map.on('error', (e) => {
+    try { NoklyrMap.postMessage(JSON.stringify({ type: 'error', message: String((e && e.error && e.error.message) || e) })); } catch (_) {}
   });
   window.flyTo = (lat, lng, z) => {
-    map.setView([lat, lng], z || 14);
-    if (tapMarker) map.removeLayer(tapMarker);
-    tapMarker = L.circleMarker([lat, lng], { radius: 7, color: '#F4F4F6', fillColor: '#4ADE80', fillOpacity: 0.9 }).addTo(map);
+    map.jumpTo({ center: [lng, lat], zoom: z || 14 });
+    placeTap(lng, lat);
   };
   window.setUserLocation = (lat, lng) => {
-    if (userMarker) map.removeLayer(userMarker);
-    userMarker = L.circleMarker([lat, lng], { radius: 8, color: '#4ADE80', fillColor: '#4ADE80', fillOpacity: 0.35 }).addTo(map);
-    map.setView([lat, lng], 14);
+    if (userMarker) userMarker.remove();
+    userMarker = new maplibregl.Marker({ element: dot('me') }).setLngLat([lng, lat]).addTo(map);
+    map.jumpTo({ center: [lng, lat], zoom: 14 });
   };
   window.setPins = (pins) => {
-    pinLayer.clearLayers();
-    for (const p of pins) {
-      L.circleMarker([p.lat, p.lng], { radius: 6, color: '#F4F4F6', fillColor: '#F4F4F6', fillOpacity: 0.9 })
-        .bindPopup(p.label)
-        .addTo(pinLayer);
-    }
+    pinMarkers.forEach((m) => m.remove());
+    pinMarkers = pins.map((p) =>
+      new maplibregl.Marker({ element: dot('pin') })
+        .setLngLat([p.lng, p.lat])
+        .setPopup(new maplibregl.Popup({ offset: 10, closeButton: false }).setText(p.label))
+        .addTo(map));
   };
 </script>
 </body>
