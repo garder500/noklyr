@@ -462,7 +462,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                             ),
                                           ),
                                           if (installed
-                                              .containsKey(item.fileName))
+                                              .containsKey(item.fileName)) ...[
                                             FilledButton(
                                               onPressed: () {
                                                 setState(() {
@@ -481,8 +481,29 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                                 minimumSize: Size.zero,
                                               ),
                                               child: const Text('Use ✓'),
-                                            )
-                                          else if (active?.fileName ==
+                                            ),
+                                            IconButton(
+                                              tooltip: 'Delete model file',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.delete_outline,
+                                                size: 18,
+                                              ),
+                                              onPressed: () async {
+                                                final path =
+                                                    installed[item.fileName]!;
+                                                await _dlManager
+                                                    .deleteModel(path);
+                                                if (_urlCtrl.text == path &&
+                                                    mounted) {
+                                                  setState(
+                                                    () => _urlCtrl.clear(),
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                          ] else if (active?.fileName ==
                                               item.fileName)
                                             OutlinedButton(
                                               onPressed:
@@ -535,6 +556,80 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                     ],
                                   ),
                                 ),
+                              ],
+                              if (installed.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'STORED ON DEVICE (${installed.length})',
+                                  style: NoklyrTheme.monoStyle(
+                                    context,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                for (final entry in installed.entries)
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: cs.surface,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: cs.outline),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                entry.key,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: NoklyrTheme.monoStyle(
+                                                  context,
+                                                  fontSize: 10.5,
+                                                ).copyWith(color: cs.onSurface),
+                                              ),
+                                              Text(
+                                                LocalModelDownloadManager
+                                                    .formatBytes(
+                                                  _dlManager.installedSizes[
+                                                          entry.key] ??
+                                                      0,
+                                                ),
+                                                style: NoklyrTheme.monoStyle(
+                                                  context,
+                                                  fontSize: 9.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Delete file & cache',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 17,
+                                            color: Color(0xFFF87171),
+                                          ),
+                                          onPressed: () async {
+                                            await _dlManager
+                                                .deleteModel(entry.value);
+                                            if (_urlCtrl.text == entry.value &&
+                                                mounted) {
+                                              setState(() => _urlCtrl.clear());
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                               ],
                             ],
                           );

@@ -622,6 +622,33 @@ class MainActivity : FlutterActivity() {
                         result.success(map)
                     }
 
+                    "deleteDownloadedModel" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            localLlmBridge.unload()
+                            val f = File(path)
+                            val name = f.name
+                            val deleted = try {
+                                if (f.exists()) f.delete() else true
+                            } catch (_: Exception) {
+                                false
+                            }
+                            // Also clean up any matching XNNPack cache files in cacheDir
+                            try {
+                                cacheDir.listFiles()?.forEach { c ->
+                                    if (c.isFile && c.name.startsWith(name)) {
+                                        c.delete()
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                            withContext(Dispatchers.Main) { result.success(deleted) }
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }

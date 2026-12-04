@@ -68,6 +68,9 @@ class LocalModelDownloadManager extends ChangeNotifier {
   Map<String, String> _installed = const {};
   Map<String, String> get installed => _installed;
 
+  Map<String, int> _installedSizes = const {};
+  Map<String, int> get installedSizes => _installedSizes;
+
   String? _lastError;
   String? get lastError => _lastError;
 
@@ -75,6 +78,7 @@ class LocalModelDownloadManager extends ChangeNotifier {
 
   Future<void> refreshInstalled() async {
     final merged = <String, String>{};
+    final sizes = <String, int>{};
     // 1. Check Android DownloadManager external models dir
     if (Platform.isAndroid) {
       try {
@@ -96,8 +100,40 @@ class LocalModelDownloadManager extends ChangeNotifier {
       }
     } catch (_) {}
 
+    for (final entry in merged.entries) {
+      try {
+        final f = File(entry.value);
+        if (f.existsSync()) sizes[entry.key] = f.lengthSync();
+      } catch (_) {}
+    }
+
     _installed = merged;
+    _installedSizes = sizes;
     notifyListeners();
+  }
+
+  Future<void> deleteModel(String path) async {
+    try {
+      if (Platform.isAndroid) {
+        await _channel.invokeMethod<bool>(
+          'deleteDownloadedModel',
+          {'path': path},
+        );
+      } else {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync();
+      }
+    } catch (e) {
+      _lastError = 'Delete failed: $e';
+    }
+    await refreshInstalled();
+  }
+
+  static String formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB';
   }
 
   Future<void> startBackgroundDownload({
