@@ -1,10 +1,14 @@
+mod code_mode;
+mod compact;
 mod config;
 mod mcp;
+mod s3;
 mod sync;
 
 use std::thread;
 
 use config::{NodeConfig, NodeStore};
+use mcp::McpMode;
 use sync::{
     encode_pk, generate_pairing_token, public_key_fingerprint, run_sync_http_server, PairingUri,
 };
@@ -22,8 +26,13 @@ fn main() {
 
     match args.first().map(String::as_str) {
         Some("serve") => {
+            let mode = if args.iter().any(|a| a == "--classic-tools") {
+                McpMode::Classic
+            } else {
+                McpMode::Code
+            };
             if args.iter().any(|a| a == "--stdio") {
-                if let Err(err) = mcp::run_stdio_loop(&store) {
+                if let Err(err) = mcp::run_stdio_loop(&store, mode) {
                     eprintln!("noklyr-mcp stdio error: {err}");
                     std::process::exit(1);
                 }
@@ -31,10 +40,10 @@ fn main() {
                 let mcp_bind = cfg.mcp_http_bind.clone();
                 let mcp_dir = cfg.data_dir.clone();
                 thread::spawn(move || {
-                    if let Ok(mcp_store) = NodeStore::new(&mcp_dir) {
-                        if let Err(e) = mcp::run_mcp_http_server(&mcp_bind, mcp_store) {
-                            eprintln!("MCP HTTP error: {e}");
-                        }
+                    if let Ok(mcp_store) = NodeStore::new(&mcp_dir)
+                        && let Err(e) = mcp::run_mcp_http_server(&mcp_bind, mcp_store, mode)
+                    {
+                        eprintln!("MCP HTTP error: {e}");
                     }
                 });
 
@@ -86,11 +95,15 @@ fn main() {
             );
             println!("  mcp_http_bind : {}", cfg.mcp_http_bind);
             println!("  sync_bind     : {}", cfg.sync_bind);
-            println!("Usage: noklyr-mcp <status|pair [--endpoint URL]|serve [--stdio]>");
+            println!(
+                "Usage: noklyr-mcp <status|pair [--endpoint URL]|serve [--stdio] [--classic-tools]>"
+            );
         }
         Some(other) => {
             eprintln!("Unknown command: {other}");
-            eprintln!("Usage: noklyr-mcp <status|pair [--endpoint URL]|serve [--stdio]>");
+            eprintln!(
+                "Usage: noklyr-mcp <status|pair [--endpoint URL]|serve [--stdio] [--classic-tools]>"
+            );
             std::process::exit(2);
         }
     }

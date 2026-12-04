@@ -55,6 +55,7 @@ apps/mobile/lib/
   1. **MCP Interface (for the Agent Harness):**
      - `stdio` JSON-RPC transport (spawned directly by the harness).
      - Local Streamable HTTP (`127.0.0.1`) for persistent daemon mode.
+     - **Code Mode by default** (`search` + `execute` powered by embedded pure-Rust `boa_engine` JS sandbox exposing `noklyr.profiles.*`, `noklyr.ssh.*`, and pure-Rust SigV4 `noklyr.s3.*`, enforcing synced `AUTO`/`CONFIRM`/`DENY` policies; pass `--classic-tools` for per-tool MCP schemas).
   2. **Sync & Pairing Interface (for Noklyr Mobile):**
      - End-to-end encrypted HTTP/WebSocket endpoint reachable over Tailscale, WireGuard, LAN, or Cloudflare Tunnel.
      - Handles QR pairing handshake, encrypted profile sync pushes, and real-time approval requests for sensitive tool calls.

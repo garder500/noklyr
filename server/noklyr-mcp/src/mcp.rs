@@ -1,13 +1,24 @@
+use std::fs;
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 
-use crate::config::{NodeStore, ToolPolicy};
+use crate::code_mode;
+use crate::config::{NodeStore, SyncedS3Profile, SyncedVaultPayload, ToolPolicy};
+use crate::s3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum McpMode {
+    #[default]
+    Code,
+    Classic,
+}
 
 /// Runs the MCP JSON-RPC 2.0 server over `stdio` (for local agent harnesses).
-pub fn run_stdio_loop(store: &NodeStore) -> io::Result<()> {
+pub fn run_stdio_loop(store: &NodeStore, mode: McpMode) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 
@@ -18,7 +29,7 @@ pub fn run_stdio_loop(store: &NodeStore) -> io::Result<()> {
             continue;
         }
 
-        if let Some(response) = handle_jsonrpc_message(trimmed, store) {
+        if let Some(response) = handle_jsonrpc_message(trimmed, store, mode) {
             writeln!(stdout, "{response}")?;
             stdout.flush()?;
         }
@@ -28,17 +39,21 @@ pub fn run_stdio_loop(store: &NodeStore) -> io::Result<()> {
 }
 
 /// Runs the local Streamable HTTP MCP endpoint (`POST /mcp` on `127.0.0.1:8786`).
-pub fn run_mcp_http_server(bind_addr: &str, store: NodeStore) -> Result<(), String> {
+pub fn run_mcp_http_server(
+    bind_addr: &str,
+    store: NodeStore,
+    mode: McpMode,
+) -> Result<(), String> {
     let server = Server::http(bind_addr)
         .map_err(|e| format!("failed to bind MCP HTTP server on {bind_addr}: {e}"))?;
 
-    eprintln!("noklyr-mcp local MCP HTTP listening on http://{bind_addr}/mcp");
+    eprintln!("noklyr-mcp local MCP HTTP listening on http://{bind_addr}/mcp (mode: {mode:?})");
 
     for mut req in server.incoming_requests() {
         if req.method() == &Method::Post && req.url() == "/mcp" {
             let mut body = String::new();
             let _ = req.as_reader().read_to_string(&mut body);
-            let reply = handle_jsonrpc_message(&body, &store)
+            let reply = handle_jsonrpc_message(&body, &store, mode)
                 .unwrap_or_else(|| json!({"jsonrpc": "2.0", "result": {}}).to_string());
             let header = Header::from_bytes("Content-Type", "application/json").unwrap();
             let _ = req.respond(
@@ -55,7 +70,7 @@ pub fn run_mcp_http_server(bind_addr: &str, store: NodeStore) -> Result<(), Stri
 }
 
 /// Dispatches MCP JSON-RPC 2.0 requests (`initialize`, `ping`, `tools/list`, `tools/call`).
-pub fn handle_jsonrpc_message(raw: &str, store: &NodeStore) -> Option<String> {
+pub fn handle_jsonrpc_message(raw: &str, store: &NodeStore, mode: McpMode) -> Option<String> {
     let req: Value = serde_json::from_str(raw).ok()?;
     let id = req.get("id").cloned()?;
     let method = req.get("method")?.as_str()?;
@@ -82,44 +97,17 @@ pub fn handle_jsonrpc_message(raw: &str, store: &NodeStore) -> Option<String> {
             "jsonrpc": "2.0",
             "id": id,
             "result": {
-                "tools": [
-                    {
-                        "name": "noklyr_list_profiles",
-                        "description": "List SSH and S3 profiles synced from the paired Noklyr mobile app (metadata & policies only, no secrets).",
-                        "inputSchema": { "type": "object", "properties": {} }
-                    },
-                    {
-                        "name": "noklyr_ssh_exec_readonly",
-                        "description": "Execute a read-only inspection command on a synced SSH profile (subject to profile ssh.exec_readonly policy).",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "profile_id": { "type": "string" },
-                                "command": { "type": "string" }
-                            },
-                            "required": ["profile_id", "command"]
-                        }
-                    },
-                    {
-                        "name": "noklyr_ssh_exec",
-                        "description": "Execute a general command on a synced SSH profile (subject to profile ssh.exec policy).",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": {
-                                "profile_id": { "type": "string" },
-                                "command": { "type": "string" }
-                            },
-                            "required": ["profile_id", "command"]
-                        }
-                    }
-                ]
+                "tools": match mode {
+                    McpMode::Code => code_mode_tools(),
+                    McpMode::Classic => classic_tools(),
+                }
             }
         }),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(Value::Null);
-            let result = execute_tool(name, &args, store);
+            let result = dispatch_tool_call(name, &args, store, mode);
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -136,12 +124,231 @@ pub fn handle_jsonrpc_message(raw: &str, store: &NodeStore) -> Option<String> {
     Some(response.to_string())
 }
 
-fn execute_tool(name: &str, args: &Value, store: &NodeStore) -> Value {
+fn code_mode_tools() -> Vec<Value> {
+    let sdk_ref = code_mode::compact_sdk_reference();
+    vec![
+        json!({
+            "name": "search",
+            "description": "Search available Noklyr SDK functions (`noklyr.profiles`, `noklyr.ssh`, `noklyr.s3`) and return their TypeScript signatures.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Keywords or '*' to list matching functions" },
+                    "namespace": { "type": "string", "description": "Optional namespace filter: noklyr.profiles, noklyr.ssh, or noklyr.s3" }
+                }
+            }
+        }),
+        json!({
+            "name": "execute",
+            "description": format!(
+                "Execute an async ES2023 JavaScript script against synced SSH & S3 profiles in a sandboxed Boa JS runtime (policies enforced per call). Chain calls, filter data in JS, and `return` a compact result.\n\nSDK:\n{sdk_ref}"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "code": { "type": "string", "description": "Async JavaScript body supporting await and return" }
+                },
+                "required": ["code"]
+            }
+        }),
+    ]
+}
+
+fn classic_tools() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "noklyr_list_profiles",
+            "description": "List SSH and S3 profiles synced from the paired Noklyr mobile app (metadata & policies only, no secrets).",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "noklyr_ssh_exec_readonly",
+            "description": "Execute a read-only inspection command on a synced SSH profile (subject to profile ssh.exec_readonly policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile_id": { "type": "string" },
+                    "command": { "type": "string" }
+                },
+                "required": ["profile_id", "command"]
+            }
+        }),
+        json!({
+            "name": "noklyr_ssh_exec",
+            "description": "Execute a general command on a synced SSH profile (subject to profile ssh.exec policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile_id": { "type": "string" },
+                    "command": { "type": "string" }
+                },
+                "required": ["profile_id", "command"]
+            }
+        }),
+        json!({
+            "name": "noklyr_s3_list",
+            "description": "List prefixes and objects in a synced S3 profile (subject to profile s3.list policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string" },
+                    "prefix": { "type": "string" },
+                    "max_keys": { "type": "integer" }
+                },
+                "required": ["profile"]
+            }
+        }),
+        json!({
+            "name": "noklyr_s3_get",
+            "description": "Read a UTF-8 text object from a synced S3 profile (subject to profile s3.get policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string" },
+                    "key": { "type": "string" }
+                },
+                "required": ["profile", "key"]
+            }
+        }),
+        json!({
+            "name": "noklyr_s3_put",
+            "description": "Write a text object to a synced S3 profile (subject to profile s3.put policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string" },
+                    "key": { "type": "string" },
+                    "content": { "type": "string" },
+                    "content_type": { "type": "string" }
+                },
+                "required": ["profile", "key", "content"]
+            }
+        }),
+        json!({
+            "name": "noklyr_s3_delete",
+            "description": "Delete an object from a synced S3 profile (subject to profile s3.delete policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string" },
+                    "key": { "type": "string" }
+                },
+                "required": ["profile", "key"]
+            }
+        }),
+    ]
+}
+
+fn dispatch_tool_call(name: &str, args: &Value, store: &NodeStore, mode: McpMode) -> Value {
+    if mode == McpMode::Code {
+        match name {
+            "search" | "search_tools" => {
+                let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+                let ns = args.get("namespace").and_then(Value::as_str).unwrap_or("");
+                return tool_text(&code_mode::search_tools(query, ns));
+            }
+            "execute" | "execute_code" => {
+                let code = args.get("code").and_then(Value::as_str).unwrap_or("");
+                let out = code_mode::execute_code(code, store);
+                return if out["ok"] == true {
+                    tool_text(&out.to_string())
+                } else {
+                    tool_error(&out.to_string())
+                };
+            }
+            _ => {}
+        }
+    }
+
     let vault = match store.load_encrypted_vault() {
         Ok(v) => v,
         Err(e) => return tool_error(&format!("Failed to load synced vault: {e}")),
     };
 
+    match execute_raw_tool(name, args, &vault) {
+        Ok(text) => tool_text(&crate::compact::compact_tool_output(&text, 16_384)),
+        Err(err) => tool_error(&err),
+    }
+}
+
+struct TempKeyFile {
+    path: PathBuf,
+}
+
+impl TempKeyFile {
+    fn create(pem: &str) -> Result<Self, String> {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "noklyr_ssh_key_{}_{}.pem",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        let mut content = pem.trim().to_string();
+        content.push('\n');
+        fs::write(&path, content.as_bytes())
+            .map_err(|e| format!("Failed writing temp SSH key: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(Self { path })
+    }
+}
+
+impl Drop for TempKeyFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn find_s3_profile<'a>(vault: &'a SyncedVaultPayload, args: &Value) -> Result<&'a SyncedS3Profile, String> {
+    let profile_ref = args
+        .get("profile")
+        .or_else(|| args.get("profile_id"))
+        .or_else(|| args.get("bucket"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let lower = profile_ref.trim().to_ascii_lowercase();
+    vault
+        .s3_profiles
+        .iter()
+        .find(|p| {
+            p.id == profile_ref
+                || p.label.to_ascii_lowercase() == lower
+                || p.bucket.to_ascii_lowercase() == lower
+        })
+        .ok_or_else(|| format!("S3 profile not found: {profile_ref}"))
+}
+
+fn check_policy(
+    policies: &std::collections::HashMap<String, ToolPolicy>,
+    policy_key: &str,
+    label: &str,
+    action_desc: &str,
+) -> Result<(), String> {
+    let policy = policies
+        .get(policy_key)
+        .copied()
+        .unwrap_or(ToolPolicy::Confirm);
+    match policy {
+        ToolPolicy::Auto => Ok(()),
+        ToolPolicy::Deny => Err(format!(
+            "Permission denied: policy for {policy_key} on {label} is DENY."
+        )),
+        ToolPolicy::Confirm => Err(format!(
+            "Approval required: policy for {policy_key} on {label} is CONFIRM. Approve on Noklyr mobile before running `{action_desc}`."
+        )),
+    }
+}
+
+/// Shared policy-enforced implementation used by both Code Mode (`boa_engine`)
+/// and `--classic-tools` MCP dispatch.
+pub fn execute_raw_tool(
+    name: &str,
+    args: &Value,
+    vault: &SyncedVaultPayload,
+) -> Result<String, String> {
     match name {
         "noklyr_list_profiles" => {
             let ssh: Vec<Value> = vault
@@ -158,7 +365,7 @@ fn execute_tool(name: &str, args: &Value, store: &NodeStore) -> Value {
                     })
                 })
                 .collect();
-            let s3: Vec<Value> = vault
+            let s3_list: Vec<Value> = vault
                 .s3_profiles
                 .iter()
                 .map(|p| {
@@ -173,69 +380,103 @@ fn execute_tool(name: &str, args: &Value, store: &NodeStore) -> Value {
                 })
                 .collect();
 
-            tool_text(&json!({ "ssh_profiles": ssh, "s3_profiles": s3 }).to_string())
+            Ok(json!({ "ssh_profiles": ssh, "s3_profiles": s3_list }).to_string())
         }
         "noklyr_ssh_exec_readonly" | "noklyr_ssh_exec" => {
-            let profile_id = args.get("profile_id").and_then(Value::as_str).unwrap_or("");
+            let profile_ref = args
+                .get("profile_id")
+                .or_else(|| args.get("profile"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
+            if command.trim().is_empty() {
+                return Err("command is required".to_string());
+            }
             let policy_key = if name == "noklyr_ssh_exec_readonly" {
                 "ssh.exec_readonly"
             } else {
                 "ssh.exec"
             };
 
-            let Some(profile) = vault
+            let profile = vault
                 .ssh_profiles
                 .iter()
-                .find(|p| p.id == profile_id || p.label == profile_id)
-            else {
-                return tool_error(&format!("SSH profile not found: {profile_id}"));
+                .find(|p| p.id == profile_ref || p.label == profile_ref)
+                .ok_or_else(|| format!("SSH profile not found: {profile_ref}"))?;
+
+            check_policy(&profile.policies, policy_key, &profile.label, command)?;
+
+            let _temp_key = match profile.private_key_pem.as_deref() {
+                Some(pem) if !pem.trim().is_empty() => Some(TempKeyFile::create(pem)?),
+                _ => None,
             };
 
-            let policy = profile
-                .policies
-                .get(policy_key)
-                .copied()
-                .unwrap_or(ToolPolicy::Confirm);
+            let mut cmd = Command::new("ssh");
+            cmd.arg("-o")
+                .arg("BatchMode=yes")
+                .arg("-o")
+                .arg("ConnectTimeout=5")
+                .arg("-p")
+                .arg(profile.port.to_string());
 
-            match policy {
-                ToolPolicy::Deny => tool_error(&format!(
-                    "Permission denied: policy for {policy_key} on {} is DENY.",
-                    profile.label
-                )),
-                ToolPolicy::Confirm => tool_error(&format!(
-                    "Approval required: policy for {policy_key} on {} is CONFIRM. Approve on Noklyr mobile before running `{command}`.",
-                    profile.label
-                )),
-                ToolPolicy::Auto => {
-                    let output = Command::new("ssh")
-                        .arg("-o")
-                        .arg("BatchMode=yes")
-                        .arg("-o")
-                        .arg("ConnectTimeout=5")
-                        .arg("-p")
-                        .arg(profile.port.to_string())
-                        .arg(format!("{}@{}", profile.username, profile.host))
-                        .arg(command)
-                        .output();
-
-                    match output {
-                        Ok(out) => {
-                            let stdout = String::from_utf8_lossy(&out.stdout);
-                            let stderr = String::from_utf8_lossy(&out.stderr);
-                            tool_text(&format!(
-                                "exit={}\n{}{}",
-                                out.status.code().unwrap_or(-1),
-                                stdout,
-                                stderr
-                            ))
-                        }
-                        Err(e) => tool_error(&format!("Failed to run ssh: {e}")),
-                    }
-                }
+            if let Some(ref key_file) = _temp_key {
+                cmd.arg("-i")
+                    .arg(&key_file.path)
+                    .arg("-o")
+                    .arg("IdentitiesOnly=yes");
             }
+
+            let output = cmd
+                .arg(format!("{}@{}", profile.username, profile.host))
+                .arg(command)
+                .output()
+                .map_err(|e| format!("Failed to run ssh: {e}"))?;
+
+            let stdout =
+                crate::compact::clean_plain_text(&String::from_utf8_lossy(&output.stdout));
+            let stderr =
+                crate::compact::clean_plain_text(&String::from_utf8_lossy(&output.stderr));
+            Ok(format!(
+                "exit={}\n{}{}",
+                output.status.code().unwrap_or(-1),
+                stdout,
+                stderr
+            ))
         }
-        _ => tool_error(&format!("Unknown tool: {name}")),
+        "noklyr_s3_list" => {
+            let profile = find_s3_profile(vault, args)?;
+            let prefix = args.get("prefix").and_then(Value::as_str).unwrap_or("");
+            let max_keys = args
+                .get("max_keys")
+                .and_then(Value::as_u64)
+                .map(|n| n as u32);
+            check_policy(&profile.policies, "s3.list", &profile.label, "s3.list")?;
+            let val = s3::s3_list(profile, prefix, max_keys)?;
+            Ok(val.to_string())
+        }
+        "noklyr_s3_get" => {
+            let profile = find_s3_profile(vault, args)?;
+            let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+            check_policy(&profile.policies, "s3.get", &profile.label, key)?;
+            s3::s3_get(profile, key)
+        }
+        "noklyr_s3_put" => {
+            let profile = find_s3_profile(vault, args)?;
+            let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+            let content = args.get("content").and_then(Value::as_str).unwrap_or("");
+            let ct = args.get("content_type").and_then(Value::as_str);
+            check_policy(&profile.policies, "s3.put", &profile.label, key)?;
+            let val = s3::s3_put(profile, key, content, ct)?;
+            Ok(val.to_string())
+        }
+        "noklyr_s3_delete" => {
+            let profile = find_s3_profile(vault, args)?;
+            let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+            check_policy(&profile.policies, "s3.delete", &profile.label, key)?;
+            let val = s3::s3_delete(profile, key)?;
+            Ok(val.to_string())
+        }
+        _ => Err(format!("Unknown tool: {name}")),
     }
 }
 
@@ -258,8 +499,7 @@ mod tests {
     use crate::config::{SyncedSshProfile, SyncedVaultPayload};
     use std::collections::HashMap;
 
-    #[test]
-    fn responds_to_initialize_tools_list_and_enforces_policies() {
+    fn make_store() -> (PathBuf, NodeStore) {
         let tmp = std::env::temp_dir().join(format!("noklyr-mcp-test-{}", rand::random::<u64>()));
         let store = NodeStore::new(&tmp).unwrap();
         store
@@ -282,10 +522,17 @@ mod tests {
                 s3_profiles: vec![],
             })
             .unwrap();
+        (tmp, store)
+    }
+
+    #[test]
+    fn code_mode_exposes_search_and_execute_and_runs_boa() {
+        let (tmp, store) = make_store();
 
         let init = handle_jsonrpc_message(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#,
             &store,
+            McpMode::Code,
         )
         .unwrap();
         assert!(init.contains("noklyr-mcp"));
@@ -293,16 +540,56 @@ mod tests {
         let list = handle_jsonrpc_message(
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
             &store,
+            McpMode::Code,
+        )
+        .unwrap();
+        let list_val: Value = serde_json::from_str(&list).unwrap();
+        let tools = list_val["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 2);
+        assert_eq!(tools[0]["name"], "search");
+        assert_eq!(tools[1]["name"], "execute");
+        assert!(tools[1]["description"].as_str().unwrap().contains("noklyr.s3.list"));
+
+        let search_res = handle_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search","arguments":{"namespace":"noklyr.ssh"}}}"#,
+            &store,
+            McpMode::Code,
+        )
+        .unwrap();
+        assert!(search_res.contains("noklyr.ssh.execReadonly"));
+
+        let exec_res = handle_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"execute","arguments":{"code":"const p = await noklyr.profiles.list(); return p.ssh_profiles[0].label;"}}}"#,
+            &store,
+            McpMode::Code,
+        )
+        .unwrap();
+        assert!(exec_res.contains("vps-prod"));
+        assert!(!exec_res.contains("\"isError\":true"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn classic_mode_responds_to_tools_list_and_enforces_policies() {
+        let (tmp, store) = make_store();
+
+        let list = handle_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            &store,
+            McpMode::Classic,
         )
         .unwrap();
         assert!(list.contains("noklyr_list_profiles"));
+        assert!(list.contains("noklyr_s3_list"));
 
         let confirm_call = handle_jsonrpc_message(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"noklyr_ssh_exec","arguments":{"profile_id":"vps-prod","command":"reboot"}}}"#,
             &store,
+            McpMode::Classic,
         )
         .unwrap();
         assert!(confirm_call.contains("Approval required"));
-        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
