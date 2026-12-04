@@ -18,6 +18,7 @@ import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
+import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_logo.dart';
@@ -119,6 +120,7 @@ Future<void> main() async {
   await vaultViewModel.initialize();
 
   final sessionManager = SshSessionManager();
+  final wakeWordService = WakeWordService()..attachChannelHandler();
 
   runApp(
     NoklyrApp(
@@ -136,6 +138,7 @@ Future<void> main() async {
       miniGamesRepository: miniGamesRepository,
       scriptRunnerService: scriptRunnerService,
       mlKitToolsService: mlKitToolsService,
+      wakeWordService: wakeWordService,
     ),
   );
 }
@@ -157,6 +160,7 @@ class NoklyrApp extends StatelessWidget {
     this.miniGamesRepository,
     this.scriptRunnerService,
     this.mlKitToolsService,
+    this.wakeWordService,
     this.skipSplash = false,
   });
 
@@ -174,6 +178,7 @@ class NoklyrApp extends StatelessWidget {
   final MiniGamesRepository? miniGamesRepository;
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
+  final WakeWordService? wakeWordService;
   final bool skipSplash;
 
   @override
@@ -209,6 +214,7 @@ class NoklyrApp extends StatelessWidget {
                 miniGamesRepository: miniGamesRepository,
                 scriptRunnerService: scriptRunnerService,
                 mlKitToolsService: mlKitToolsService,
+                wakeWordService: wakeWordService,
               ),
             ),
           ),

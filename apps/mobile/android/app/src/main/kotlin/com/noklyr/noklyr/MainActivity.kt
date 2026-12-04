@@ -68,6 +68,12 @@ class MainActivity : FlutterActivity() {
         private const val REQ_LOCATION_PERMISSION = 4104
         private const val REQ_CAMERA_LIVE_PERMISSION = 4105
         private const val REQ_CALENDAR_PERMISSION = 4106
+        private const val REQ_WAKE_WORD_MIC = 4107
+
+        const val ACTION_NOKLYR_ASSIST = "com.noklyr.app.ACTION_ASSIST"
+        const val ACTION_NOKLYR_WAKE = "com.noklyr.app.ACTION_WAKE"
+        const val EXTRA_TRAILING_COMMAND = "trailingCommand"
+        const val EXTRA_AUTO_LISTEN = "autoListen"
     }
 
     private val aiCoreChannelName = "com.noklyr.app/aicore"
@@ -78,6 +84,7 @@ class MainActivity : FlutterActivity() {
     private val mediaChannelName = "com.noklyr.app/media"
     private val agentBgChannelName = "com.noklyr.app/agent_bg"
     private val deviceHarnessChannelName = "com.noklyr.app/device_harness"
+    private val wakeWordChannelName = "com.noklyr.app/wake_word"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
@@ -105,6 +112,71 @@ class MainActivity : FlutterActivity() {
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
     private var pendingCalendarResult: MethodChannel.Result? = null
+    private var wakeWordChannel: MethodChannel? = null
+    private var pendingWakeEnableResult: MethodChannel.Result? = null
+    private var pendingAssistLaunch: Map<String, Any?>? = null
+    private var pausedWakeWordForVoice = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleAssistOrWakeIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAssistOrWakeIntent(intent)
+    }
+
+    private fun handleAssistOrWakeIntent(intent: Intent?) {
+        val action = intent?.action ?: return
+        val source = when (action) {
+            Intent.ACTION_ASSIST, ACTION_NOKLYR_ASSIST -> "assist"
+            Intent.ACTION_VOICE_COMMAND -> "voice_command"
+            ACTION_NOKLYR_WAKE -> "wake_word"
+            else -> return
+        }
+        val command = intent.getStringExtra(EXTRA_TRAILING_COMMAND)?.trim().orEmpty()
+        val autoListen = intent.getBooleanExtra(EXTRA_AUTO_LISTEN, command.isEmpty())
+        val payload = mapOf<String, Any?>(
+            "source" to source,
+            "command" to command,
+            "autoListen" to autoListen,
+        )
+        pendingAssistLaunch = payload
+        wakeWordChannel?.let { ch ->
+            mainHandler.post {
+                ch.invokeMethod(
+                    "onAssistTriggered",
+                    payload,
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (pendingAssistLaunch == payload) {
+                                pendingAssistLaunch = null
+                            }
+                        }
+
+                        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) = Unit
+                        override fun notImplemented() = Unit
+                    },
+                )
+            }
+        }
+    }
+
+    private fun pauseWakeWordIfNeeded() {
+        if (WakeWordService.isRunning && !WakeWordService.isPaused) {
+            WakeWordService.pause(applicationContext)
+            pausedWakeWordForVoice = true
+        }
+    }
+
+    private fun resumeWakeWordIfPaused() {
+        if (pausedWakeWordForVoice) {
+            pausedWakeWordForVoice = false
+            WakeWordService.resume(applicationContext)
+        }
+    }
 
     private fun compressImageBytes(
         bytes: ByteArray,
@@ -269,6 +341,57 @@ class MainActivity : FlutterActivity() {
                     deviceHarnessBridge.handle(call, result)
                 }
             }
+
+        val wakeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, wakeWordChannelName)
+        wakeWordChannel = wakeChannel
+        wakeChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getConfig" -> {
+                    result.success(WakeWordService.getConfig(applicationContext))
+                }
+
+                "setPhrase" -> {
+                    val phrase = call.argument<String>("phrase") ?: WakeWordService.DEFAULT_PHRASE
+                    WakeWordService.savePhrase(applicationContext, phrase)
+                    result.success(WakeWordService.getConfig(applicationContext))
+                }
+
+                "setEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    if (enabled) {
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!hasMic) {
+                            pendingWakeEnableResult?.success(WakeWordService.getConfig(applicationContext))
+                            pendingWakeEnableResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQ_WAKE_WORD_MIC,
+                            )
+                        } else {
+                            WakeWordService.saveEnabled(applicationContext, true)
+                            WakeWordService.start(applicationContext)
+                            result.success(WakeWordService.getConfig(applicationContext))
+                        }
+                    } else {
+                        WakeWordService.saveEnabled(applicationContext, false)
+                        WakeWordService.stop(applicationContext)
+                        result.success(WakeWordService.getConfig(applicationContext))
+                    }
+                }
+
+                "consumePendingLaunch" -> {
+                    val payload = pendingAssistLaunch
+                    pendingAssistLaunch = null
+                    result.success(payload)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
 
         val agentBgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, agentBgChannelName)
         AgentForegroundService.onStopRequested = {
@@ -575,6 +698,7 @@ class MainActivity : FlutterActivity() {
                                 REQ_AUDIO_PERMISSION,
                             )
                         } else {
+                            pauseWakeWordIfNeeded()
                             startSpeechRecognition(
                                 localeTag = locale,
                                 allowedLocales = pendingVoiceAllowedLocales,
@@ -624,6 +748,7 @@ class MainActivity : FlutterActivity() {
                             result.error("PERMISSION_DENIED", "Microphone permission required", null)
                             return@setMethodCallHandler
                         }
+                        pauseWakeWordIfNeeded()
                         scope.launch {
                             try {
                                 val out = dualSpeech.listenDual(a, b)
@@ -633,6 +758,8 @@ class MainActivity : FlutterActivity() {
                                 withContext(Dispatchers.Main) {
                                     result.error("STT_DUAL_ERROR", e.message ?: "Dual listen failed", null)
                                 }
+                            } finally {
+                                withContext(Dispatchers.Main) { resumeWakeWordIfPaused() }
                             }
                         }
                     }
@@ -699,6 +826,7 @@ class MainActivity : FlutterActivity() {
                             result.error("PERMISSION_DENIED", "Microphone permission required", null)
                             return@setMethodCallHandler
                         }
+                        pauseWakeWordIfNeeded()
                         scope.launch {
                             try {
                                 val out = whisper.listen { dualSpeech.recordUtterance() }
@@ -708,6 +836,8 @@ class MainActivity : FlutterActivity() {
                                 withContext(Dispatchers.Main) {
                                     result.error("WHISPER_ERROR", e.message ?: "Whisper failed", null)
                                 }
+                            } finally {
+                                withContext(Dispatchers.Main) { resumeWakeWordIfPaused() }
                             }
                         }
                     }
@@ -1131,12 +1261,14 @@ class MainActivity : FlutterActivity() {
         when (requestCode) {
             REQ_AUDIO_PERMISSION -> {
                 if (granted) {
+                    pauseWakeWordIfNeeded()
                     startSpeechRecognition(
                         localeTag = pendingVoiceLocale,
                         allowedLocales = pendingVoiceAllowedLocales,
                         retryOnDisconnect = true,
                     )
                 } else {
+                    resumeWakeWordIfPaused()
                     pendingVoiceResult?.error("PERMISSION_DENIED", "Microphone permission denied", null)
                     pendingVoiceResult = null
                 }
@@ -1177,11 +1309,23 @@ class MainActivity : FlutterActivity() {
                 pendingCalendarResult?.success(mapOf("read" to readOk, "write" to writeOk))
                 pendingCalendarResult = null
             }
+
+            REQ_WAKE_WORD_MIC -> {
+                if (granted) {
+                    WakeWordService.saveEnabled(applicationContext, true)
+                    WakeWordService.start(applicationContext)
+                } else {
+                    WakeWordService.saveEnabled(applicationContext, false)
+                }
+                pendingWakeEnableResult?.success(WakeWordService.getConfig(applicationContext))
+                pendingWakeEnableResult = null
+            }
         }
     }
 
     /** Completes the pending listenOnce call (plain text or detailed map). */
     private fun deliverVoice(text: String) {
+        resumeWakeWordIfPaused()
         val res = pendingVoiceResult ?: return
         pendingVoiceResult = null
         if (pendingVoiceDetailed) {
@@ -1258,6 +1402,7 @@ class MainActivity : FlutterActivity() {
         retryOnDisconnect: Boolean = true,
     ) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            resumeWakeWordIfPaused()
             pendingVoiceResult?.error("STT_UNAVAILABLE", "Speech recognition unavailable on this device", null)
             pendingVoiceResult = null
             return
@@ -1311,6 +1456,7 @@ class MainActivity : FlutterActivity() {
                             11 -> "Speech service reconnected — tap mic again"
                             else -> "Speech recognition error ($error)"
                         }
+                        resumeWakeWordIfPaused()
                         pendingVoiceResult?.error("STT_ERROR", msg, null)
                         pendingVoiceResult = null
                     }
@@ -1520,6 +1666,9 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         AgentForegroundService.onStopRequested = null
         AgentForegroundService.onApprovalDecision = null
+        WakeWordService.onWakeDetected = null
+        wakeWordChannel?.setMethodCallHandler(null)
+        wakeWordChannel = null
         localLlmBridge.unload()
         speechRecognizer?.destroy()
         tts?.shutdown()

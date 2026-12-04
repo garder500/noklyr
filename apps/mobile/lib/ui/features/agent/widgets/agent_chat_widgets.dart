@@ -948,6 +948,8 @@ class DockedAgentComposer extends StatelessWidget {
     required this.pendingAttachments,
     required this.onRemoveAttachment,
     required this.onPickAttachment,
+    this.isListening = false,
+    this.onToggleVoice,
     required this.onTapModel,
     required this.onCycleMode,
     this.onToggleToolMode,
@@ -966,6 +968,8 @@ class DockedAgentComposer extends StatelessWidget {
   final List<AgentAttachment> pendingAttachments;
   final void Function(int index) onRemoveAttachment;
   final VoidCallback onPickAttachment;
+  final bool isListening;
+  final VoidCallback? onToggleVoice;
   final VoidCallback? onTapModel;
   final VoidCallback? onCycleMode;
   final VoidCallback? onToggleToolMode;
@@ -1226,6 +1230,20 @@ class DockedAgentComposer extends StatelessWidget {
                       onPressed: onPickAttachment,
                     ),
                     const SizedBox(width: 6),
+
+                    if (onToggleVoice != null) ...[
+                      _ComposerIconButton(
+                        tooltip: isListening
+                            ? 'Arrêter la dictée'
+                            : 'Dictée vocale',
+                        icon: isListening
+                            ? Icons.mic_rounded
+                            : Icons.mic_none_rounded,
+                        highlighted: isListening,
+                        onPressed: onToggleVoice!,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
 
                     // Send or Stop button
                     _ComposerIconButton(

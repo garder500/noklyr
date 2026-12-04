@@ -6,6 +6,7 @@ import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
+import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
@@ -38,6 +39,7 @@ class NoklyrShell extends StatefulWidget {
     this.miniGamesRepository,
     this.scriptRunnerService,
     this.mlKitToolsService,
+    this.wakeWordService,
   });
 
   final ThemeController themeController;
@@ -54,6 +56,7 @@ class NoklyrShell extends StatefulWidget {
   final MiniGamesRepository? miniGamesRepository;
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
+  final WakeWordService? wakeWordService;
 
   @override
   State<NoklyrShell> createState() => _NoklyrShellState();
@@ -61,6 +64,38 @@ class NoklyrShell extends StatefulWidget {
 
 class _NoklyrShellState extends State<NoklyrShell> {
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.wakeWordService?.pendingTrigger.addListener(_onAssistTrigger);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.wakeWordService?.checkPendingLaunch();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant NoklyrShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wakeWordService != widget.wakeWordService) {
+      oldWidget.wakeWordService?.pendingTrigger.removeListener(_onAssistTrigger);
+      widget.wakeWordService?.pendingTrigger.addListener(_onAssistTrigger);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.wakeWordService?.pendingTrigger.removeListener(_onAssistTrigger);
+    super.dispose();
+  }
+
+  void _onAssistTrigger() {
+    if (!mounted) return;
+    if (widget.wakeWordService?.pendingTrigger.value != null &&
+        _selectedIndex != 3) {
+      setState(() => _selectedIndex = 3);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +116,11 @@ class _NoklyrShellState extends State<NoklyrShell> {
         sessionManager: widget.sessionManager,
       ),
       StorageView(viewModel: widget.storageViewModel),
-      AgentView(viewModel: widget.agentViewModel),
+      AgentView(
+        viewModel: widget.agentViewModel,
+        mlKitToolsService: widget.mlKitToolsService,
+        wakeWordService: widget.wakeWordService,
+      ),
       VaultView(
         themeController: widget.themeController,
         nodesViewModel: widget.nodesViewModel,
@@ -91,6 +130,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
         apiConnectorsRepository: widget.apiConnectorsRepository,
         dynamicToolsRepository: widget.dynamicToolsRepository,
         scriptRunnerService: widget.scriptRunnerService,
+        wakeWordService: widget.wakeWordService,
       ),
     ];
 

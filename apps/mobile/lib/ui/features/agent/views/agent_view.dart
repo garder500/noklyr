@@ -5,7 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
+import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -26,9 +28,16 @@ import 'package:noklyr/ui/features/agent/widgets/turn_timeline_grouper.dart';
 /// - Live Token & Prompt Cache hit % bar + Context Compaction
 /// - External MCP Servers & Assistant management
 class AgentView extends StatefulWidget {
-  const AgentView({super.key, required this.viewModel});
+  const AgentView({
+    super.key,
+    required this.viewModel,
+    this.mlKitToolsService,
+    this.wakeWordService,
+  });
 
   final AgentViewModel viewModel;
+  final MlKitToolsService? mlKitToolsService;
+  final WakeWordService? wakeWordService;
 
   @override
   State<AgentView> createState() => _AgentViewState();
@@ -38,12 +47,104 @@ class _AgentViewState extends State<AgentView> {
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final List<AgentAttachment> _pendingAttachments = [];
+  bool _isListening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.wakeWordService?.pendingTrigger.addListener(_onPendingTrigger);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleAssistTrigger());
+  }
+
+  @override
+  void didUpdateWidget(covariant AgentView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wakeWordService != widget.wakeWordService) {
+      oldWidget.wakeWordService?.pendingTrigger.removeListener(_onPendingTrigger);
+      widget.wakeWordService?.pendingTrigger.addListener(_onPendingTrigger);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handleAssistTrigger());
+    }
+  }
 
   @override
   void dispose() {
+    widget.wakeWordService?.pendingTrigger.removeListener(_onPendingTrigger);
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onPendingTrigger() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleAssistTrigger());
+  }
+
+  Future<void> _handleAssistTrigger() async {
+    if (!mounted) return;
+    final event = widget.wakeWordService?.takePendingTrigger();
+    if (event == null) return;
+    final command = event.command.trim();
+    if (command.isNotEmpty) {
+      _inputCtrl.value = TextEditingValue(
+        text: command,
+        selection: TextSelection.collapsed(offset: command.length),
+      );
+      if (widget.viewModel.selectedEndpoint != null &&
+          !widget.viewModel.isStreaming) {
+        await _send();
+      }
+      return;
+    }
+    if (event.autoListen) {
+      await _toggleVoiceInput(autoSend: true);
+    }
+  }
+
+  Future<void> _toggleVoiceInput({bool autoSend = false}) async {
+    final voice = widget.mlKitToolsService ?? MlKitToolsService();
+    if (_isListening) {
+      try {
+        await voice.stopListening();
+      } catch (_) {}
+      if (mounted) {
+        setState(() => _isListening = false);
+      }
+      return;
+    }
+
+    setState(() => _isListening = true);
+    try {
+      final transcript = (await voice.listenOnce(
+        locale: 'fr-FR',
+        allowedLocales: const ['fr-FR', 'en-US'],
+      )).trim();
+      if (!mounted) return;
+      setState(() => _isListening = false);
+      if (transcript.isEmpty) return;
+
+      final existing = _inputCtrl.text.trim();
+      final nextText = existing.isEmpty ? transcript : '$existing $transcript';
+      _inputCtrl.value = TextEditingValue(
+        text: nextText,
+        selection: TextSelection.collapsed(offset: nextText.length),
+      );
+      if (autoSend &&
+          widget.viewModel.selectedEndpoint != null &&
+          !widget.viewModel.isStreaming) {
+        await _send();
+      }
+    } on MissingPluginException {
+      if (mounted) setState(() => _isListening = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isListening = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Dictée vocale indisponible : $e'),
+          duration: const Duration(milliseconds: 2400),
+        ),
+      );
+    }
   }
 
   Future<void> _pickAttachment() async {
@@ -978,6 +1079,8 @@ class _AgentViewState extends State<AgentView> {
                       onRemoveAttachment: (i) =>
                           setState(() => _pendingAttachments.removeAt(i)),
                       onPickAttachment: _pickAttachment,
+                      isListening: _isListening,
+                      onToggleVoice: () => _toggleVoiceInput(),
                       onTapModel:
                           endpoint.kind == AgentBackendKind.remoteGateway
                           ? null

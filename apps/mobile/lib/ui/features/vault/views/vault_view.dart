@@ -4,6 +4,7 @@ import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
+import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
@@ -26,6 +27,7 @@ class VaultView extends StatelessWidget {
     required this.apiConnectorsRepository,
     this.dynamicToolsRepository,
     this.scriptRunnerService,
+    this.wakeWordService,
   });
 
   final ThemeController themeController;
@@ -36,6 +38,7 @@ class VaultView extends StatelessWidget {
   final ApiConnectorsRepository apiConnectorsRepository;
   final DynamicToolsRepository? dynamicToolsRepository;
   final ScriptRunnerService? scriptRunnerService;
+  final WakeWordService? wakeWordService;
 
   Future<void> _showImportKeyDialog(BuildContext context) async {
     final labelCtrl = TextEditingController();
@@ -219,9 +222,11 @@ class VaultView extends StatelessWidget {
           final sharedS3Count =
               storageViewModel.profiles.where((p) => p.shareWithMcp).length;
 
-          return ListView(
+          return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -264,7 +269,7 @@ class VaultView extends StatelessWidget {
               ),
 
               const SizedBox(height: 14),
-              const _PhoneHarnessCard(),
+              _PhoneHarnessCard(wakeWordService: wakeWordService),
 
               if (vaultViewModel.statusMessage != null) ...[
                 const SizedBox(height: 10),
@@ -483,7 +488,8 @@ class VaultView extends StatelessWidget {
                   ],
                 ),
               ),
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -492,7 +498,9 @@ class VaultView extends StatelessWidget {
 }
 
 class _PhoneHarnessCard extends StatefulWidget {
-  const _PhoneHarnessCard();
+  const _PhoneHarnessCard({this.wakeWordService});
+
+  final WakeWordService? wakeWordService;
 
   @override
   State<_PhoneHarnessCard> createState() => _PhoneHarnessCardState();
@@ -502,6 +510,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
     with WidgetsBindingObserver {
   final DeviceHarnessService _service = DeviceHarnessService();
   DevicePermissionsStatus? _status;
+  WakeWordConfig _wakeConfig = const WakeWordConfig();
+
+  WakeWordService get _wakeService =>
+      widget.wakeWordService ?? WakeWordService();
 
   @override
   void initState() {
@@ -526,9 +538,11 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
   Future<void> _refresh() async {
     try {
       final status = await _service.getPermissionsStatus();
+      final wake = await _wakeService.getConfig();
       if (!mounted) return;
       setState(() {
         _status = status;
+        _wakeConfig = wake;
       });
     } catch (_) {
       // Ignore in widget tests / non-Android runtimes.
@@ -554,6 +568,51 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
     } catch (_) {}
   }
 
+  Future<void> _toggleWakeWord() async {
+    try {
+      final next = await _wakeService.setEnabled(!_wakeConfig.enabled);
+      if (!mounted) return;
+      setState(() => _wakeConfig = next);
+    } catch (_) {}
+  }
+
+  Future<void> _editWakePhrase() async {
+    final ctrl = TextEditingController(text: _wakeConfig.phrase);
+    try {
+      final saved = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Mot-clé d’éveil (« Hey … »)'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Expression vocale',
+              hintText: 'Hey Noklyr',
+              helperText: 'Ex. « Hey Noklyr », « Hey Jarvis »',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      );
+      if (saved == null || saved.isEmpty) return;
+      final next = await _wakeService.setPhrase(saved);
+      if (!mounted) return;
+      setState(() => _wakeConfig = next);
+    } finally {
+      ctrl.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = _status;
@@ -561,6 +620,7 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
         status != null && status.calendarRead && status.calendarWrite;
     final storageGranted = status?.storageAllFiles ?? false;
     final assistantActive = status?.isDefaultAssistant ?? false;
+    final wakeActive = _wakeConfig.enabled || _wakeConfig.running;
 
     return NoklyrSurfaceCard(
       padding: const EdgeInsets.all(14),
@@ -618,6 +678,42 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
             granted: assistantActive,
             actionLabel: assistantActive ? 'Actif' : 'Configurer',
             onAction: _openAssistantSettings,
+          ),
+          const Divider(height: 16),
+          Row(
+            children: [
+              const Icon(Icons.record_voice_over_rounded, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Wake Word (« ${_wakeConfig.phrase} »)',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Service micro en arrière-plan (notification persistante Android)',
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                tooltip: 'Modifier le mot-clé',
+                visualDensity: VisualDensity.compact,
+                onPressed: _editWakePhrase,
+              ),
+              NoklyrStatusPill(
+                label: wakeActive ? 'Actif' : 'Inactif',
+                tone: wakeActive ? NoklyrTone.success : NoklyrTone.neutral,
+                showDot: true,
+                onTap: _toggleWakeWord,
+              ),
+            ],
           ),
         ],
       ),
