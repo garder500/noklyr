@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
+import 'package:noklyr/ui/features/vault/views/api_connectors_view.dart';
 import 'package:noklyr/ui/features/vault/views/automations_view.dart';
 
-/// Vault tab: encrypted storage status, SSH keys manager, paired MCP nodes & E2E sync, reminders/loops, and theme settings.
+/// Vault tab: encrypted storage status, SSH keys manager, paired MCP nodes & E2E sync, Business APIs, reminders/loops, and theme settings.
 class VaultView extends StatelessWidget {
   const VaultView({
     super.key,
@@ -15,6 +17,7 @@ class VaultView extends StatelessWidget {
     required this.storageViewModel,
     required this.vaultViewModel,
     required this.automationsViewModel,
+    required this.apiConnectorsRepository,
   });
 
   final ThemeController themeController;
@@ -22,6 +25,7 @@ class VaultView extends StatelessWidget {
   final StorageViewModel storageViewModel;
   final VaultViewModel vaultViewModel;
   final AutomationsViewModel automationsViewModel;
+  final ApiConnectorsRepository apiConnectorsRepository;
 
   Future<void> _showImportKeyDialog(BuildContext context) async {
     final labelCtrl = TextEditingController();
@@ -364,6 +368,25 @@ class VaultView extends StatelessWidget {
                         ),
                       ),
                     ],
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.api_outlined),
+                      title: const Text('Business & Dev APIs'),
+                      subtitle: Text(
+                        'GitHub CI/code, Stripe, PayPal, Custom REST',
+                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                      ),
+                      trailing: const Icon(Icons.chevron_right, size: 18),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ApiConnectorsView(
+                              repository: apiConnectorsRepository,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     const Divider(),
                     ListTile(
                       leading: const Icon(Icons.notifications_active_outlined),

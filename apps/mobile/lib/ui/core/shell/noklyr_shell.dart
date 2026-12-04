@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
+import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
+import 'package:noklyr/ui/features/cockpit/views/cockpit_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/nodes_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
@@ -12,27 +15,32 @@ import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 import 'package:noklyr/ui/features/vault/views/vault_view.dart';
 
-/// Main 4-tab cockpit navigation shell for Noklyr.
+/// Main 5-tab cockpit navigation shell for Noklyr:
+/// Cockpit (AI Panels & Projects), Nodes (SSH), Storage (S3), Agent (AI Harness), Vault.
 class NoklyrShell extends StatefulWidget {
   const NoklyrShell({
     super.key,
     required this.themeController,
+    required this.cockpitViewModel,
     required this.nodesRepository,
     required this.nodesViewModel,
     required this.storageViewModel,
     required this.agentViewModel,
     required this.vaultViewModel,
     required this.automationsViewModel,
+    required this.apiConnectorsRepository,
     required this.sessionManager,
   });
 
   final ThemeController themeController;
+  final CockpitViewModel cockpitViewModel;
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
   final AgentViewModel agentViewModel;
   final VaultViewModel vaultViewModel;
   final AutomationsViewModel automationsViewModel;
+  final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
 
   @override
@@ -47,6 +55,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
     final borderColor = Theme.of(context).colorScheme.outline;
 
     final pages = <Widget>[
+      CockpitView(viewModel: widget.cockpitViewModel),
       NodesView(
         viewModel: widget.nodesViewModel,
         repository: widget.nodesRepository,
@@ -60,6 +69,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
         storageViewModel: widget.storageViewModel,
         vaultViewModel: widget.vaultViewModel,
         automationsViewModel: widget.automationsViewModel,
+        apiConnectorsRepository: widget.apiConnectorsRepository,
       ),
     ];
 
@@ -80,6 +90,11 @@ class _NoklyrShellState extends State<NoklyrShell> {
             });
           },
           destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.insights_outlined),
+              selectedIcon: Icon(Icons.insights),
+              label: 'Cockpit',
+            ),
             NavigationDestination(
               icon: Icon(Icons.terminal_outlined),
               selectedIcon: Icon(Icons.terminal),

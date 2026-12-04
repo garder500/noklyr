@@ -6977,6 +6977,1369 @@ class AutomationsTableCompanion extends UpdateCompanion<AutomationsTableData> {
   }
 }
 
+class $ProjectsTableTable extends ProjectsTable
+    with TableInfo<$ProjectsTableTable, ProjectsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ProjectsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, description, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'projects_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ProjectsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ProjectsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ProjectsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ProjectsTableTable createAlias(String alias) {
+    return $ProjectsTableTable(attachedDatabase, alias);
+  }
+}
+
+class ProjectsTableData extends DataClass
+    implements Insertable<ProjectsTableData> {
+  final String id;
+  final String name;
+  final String? description;
+  final DateTime createdAt;
+  const ProjectsTableData({
+    required this.id,
+    required this.name,
+    this.description,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || description != null) {
+      map['description'] = Variable<String>(description);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ProjectsTableCompanion toCompanion(bool nullToAbsent) {
+    return ProjectsTableCompanion(
+      id: Value(id),
+      name: Value(name),
+      description: description == null && nullToAbsent
+          ? const Value.absent()
+          : Value(description),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ProjectsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ProjectsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      description: serializer.fromJson<String?>(json['description']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'description': serializer.toJson<String?>(description),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ProjectsTableData copyWith({
+    String? id,
+    String? name,
+    Value<String?> description = const Value.absent(),
+    DateTime? createdAt,
+  }) => ProjectsTableData(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description.present ? description.value : this.description,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ProjectsTableData copyWithCompanion(ProjectsTableCompanion data) {
+    return ProjectsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectsTableData(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, description, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ProjectsTableData &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.description == this.description &&
+          other.createdAt == this.createdAt);
+}
+
+class ProjectsTableCompanion extends UpdateCompanion<ProjectsTableData> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> description;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ProjectsTableCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.description = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ProjectsTableCompanion.insert({
+    required String id,
+    required String name,
+    this.description = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAt = Value(createdAt);
+  static Insertable<ProjectsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? description,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ProjectsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? description,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ProjectsTableCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ProjectsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DashboardPanelsTableTable extends DashboardPanelsTable
+    with TableInfo<$DashboardPanelsTableTable, DashboardPanelsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DashboardPanelsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subtitleMeta = const VerificationMeta(
+    'subtitle',
+  );
+  @override
+  late final GeneratedColumn<String> subtitle = GeneratedColumn<String>(
+    'subtitle',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _dataSourceJsonMeta = const VerificationMeta(
+    'dataSourceJson',
+  );
+  @override
+  late final GeneratedColumn<String> dataSourceJson = GeneratedColumn<String>(
+    'data_source_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    projectId,
+    title,
+    subtitle,
+    kind,
+    payloadJson,
+    dataSourceJson,
+    updatedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'dashboard_panels_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DashboardPanelsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('subtitle')) {
+      context.handle(
+        _subtitleMeta,
+        subtitle.isAcceptableOrUnknown(data['subtitle']!, _subtitleMeta),
+      );
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('data_source_json')) {
+      context.handle(
+        _dataSourceJsonMeta,
+        dataSourceJson.isAcceptableOrUnknown(
+          data['data_source_json']!,
+          _dataSourceJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DashboardPanelsTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DashboardPanelsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      ),
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      subtitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subtitle'],
+      ),
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      dataSourceJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data_source_json'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DashboardPanelsTableTable createAlias(String alias) {
+    return $DashboardPanelsTableTable(attachedDatabase, alias);
+  }
+}
+
+class DashboardPanelsTableData extends DataClass
+    implements Insertable<DashboardPanelsTableData> {
+  final String id;
+  final String? projectId;
+  final String title;
+  final String? subtitle;
+  final String kind;
+  final String payloadJson;
+  final String? dataSourceJson;
+  final DateTime updatedAt;
+  final DateTime createdAt;
+  const DashboardPanelsTableData({
+    required this.id,
+    this.projectId,
+    required this.title,
+    this.subtitle,
+    required this.kind,
+    required this.payloadJson,
+    this.dataSourceJson,
+    required this.updatedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || subtitle != null) {
+      map['subtitle'] = Variable<String>(subtitle);
+    }
+    map['kind'] = Variable<String>(kind);
+    map['payload_json'] = Variable<String>(payloadJson);
+    if (!nullToAbsent || dataSourceJson != null) {
+      map['data_source_json'] = Variable<String>(dataSourceJson);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  DashboardPanelsTableCompanion toCompanion(bool nullToAbsent) {
+    return DashboardPanelsTableCompanion(
+      id: Value(id),
+      projectId: projectId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(projectId),
+      title: Value(title),
+      subtitle: subtitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(subtitle),
+      kind: Value(kind),
+      payloadJson: Value(payloadJson),
+      dataSourceJson: dataSourceJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dataSourceJson),
+      updatedAt: Value(updatedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory DashboardPanelsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DashboardPanelsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
+      title: serializer.fromJson<String>(json['title']),
+      subtitle: serializer.fromJson<String?>(json['subtitle']),
+      kind: serializer.fromJson<String>(json['kind']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      dataSourceJson: serializer.fromJson<String?>(json['dataSourceJson']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'projectId': serializer.toJson<String?>(projectId),
+      'title': serializer.toJson<String>(title),
+      'subtitle': serializer.toJson<String?>(subtitle),
+      'kind': serializer.toJson<String>(kind),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'dataSourceJson': serializer.toJson<String?>(dataSourceJson),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  DashboardPanelsTableData copyWith({
+    String? id,
+    Value<String?> projectId = const Value.absent(),
+    String? title,
+    Value<String?> subtitle = const Value.absent(),
+    String? kind,
+    String? payloadJson,
+    Value<String?> dataSourceJson = const Value.absent(),
+    DateTime? updatedAt,
+    DateTime? createdAt,
+  }) => DashboardPanelsTableData(
+    id: id ?? this.id,
+    projectId: projectId.present ? projectId.value : this.projectId,
+    title: title ?? this.title,
+    subtitle: subtitle.present ? subtitle.value : this.subtitle,
+    kind: kind ?? this.kind,
+    payloadJson: payloadJson ?? this.payloadJson,
+    dataSourceJson: dataSourceJson.present
+        ? dataSourceJson.value
+        : this.dataSourceJson,
+    updatedAt: updatedAt ?? this.updatedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  DashboardPanelsTableData copyWithCompanion(
+    DashboardPanelsTableCompanion data,
+  ) {
+    return DashboardPanelsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      title: data.title.present ? data.title.value : this.title,
+      subtitle: data.subtitle.present ? data.subtitle.value : this.subtitle,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      dataSourceJson: data.dataSourceJson.present
+          ? data.dataSourceJson.value
+          : this.dataSourceJson,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DashboardPanelsTableData(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('subtitle: $subtitle, ')
+          ..write('kind: $kind, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('dataSourceJson: $dataSourceJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    projectId,
+    title,
+    subtitle,
+    kind,
+    payloadJson,
+    dataSourceJson,
+    updatedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DashboardPanelsTableData &&
+          other.id == this.id &&
+          other.projectId == this.projectId &&
+          other.title == this.title &&
+          other.subtitle == this.subtitle &&
+          other.kind == this.kind &&
+          other.payloadJson == this.payloadJson &&
+          other.dataSourceJson == this.dataSourceJson &&
+          other.updatedAt == this.updatedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class DashboardPanelsTableCompanion
+    extends UpdateCompanion<DashboardPanelsTableData> {
+  final Value<String> id;
+  final Value<String?> projectId;
+  final Value<String> title;
+  final Value<String?> subtitle;
+  final Value<String> kind;
+  final Value<String> payloadJson;
+  final Value<String?> dataSourceJson;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const DashboardPanelsTableCompanion({
+    this.id = const Value.absent(),
+    this.projectId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.subtitle = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.dataSourceJson = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DashboardPanelsTableCompanion.insert({
+    required String id,
+    this.projectId = const Value.absent(),
+    required String title,
+    this.subtitle = const Value.absent(),
+    required String kind,
+    required String payloadJson,
+    this.dataSourceJson = const Value.absent(),
+    required DateTime updatedAt,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       kind = Value(kind),
+       payloadJson = Value(payloadJson),
+       updatedAt = Value(updatedAt),
+       createdAt = Value(createdAt);
+  static Insertable<DashboardPanelsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? projectId,
+    Expression<String>? title,
+    Expression<String>? subtitle,
+    Expression<String>? kind,
+    Expression<String>? payloadJson,
+    Expression<String>? dataSourceJson,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (projectId != null) 'project_id': projectId,
+      if (title != null) 'title': title,
+      if (subtitle != null) 'subtitle': subtitle,
+      if (kind != null) 'kind': kind,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (dataSourceJson != null) 'data_source_json': dataSourceJson,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DashboardPanelsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? projectId,
+    Value<String>? title,
+    Value<String?>? subtitle,
+    Value<String>? kind,
+    Value<String>? payloadJson,
+    Value<String?>? dataSourceJson,
+    Value<DateTime>? updatedAt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return DashboardPanelsTableCompanion(
+      id: id ?? this.id,
+      projectId: projectId ?? this.projectId,
+      title: title ?? this.title,
+      subtitle: subtitle ?? this.subtitle,
+      kind: kind ?? this.kind,
+      payloadJson: payloadJson ?? this.payloadJson,
+      dataSourceJson: dataSourceJson ?? this.dataSourceJson,
+      updatedAt: updatedAt ?? this.updatedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (subtitle.present) {
+      map['subtitle'] = Variable<String>(subtitle.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (dataSourceJson.present) {
+      map['data_source_json'] = Variable<String>(dataSourceJson.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DashboardPanelsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('projectId: $projectId, ')
+          ..write('title: $title, ')
+          ..write('subtitle: $subtitle, ')
+          ..write('kind: $kind, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('dataSourceJson: $dataSourceJson, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ApiConnectorsTableTable extends ApiConnectorsTable
+    with TableInfo<$ApiConnectorsTableTable, ApiConnectorsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ApiConnectorsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _presetMeta = const VerificationMeta('preset');
+  @override
+  late final GeneratedColumn<String> preset = GeneratedColumn<String>(
+    'preset',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _baseUrlMeta = const VerificationMeta(
+    'baseUrl',
+  );
+  @override
+  late final GeneratedColumn<String> baseUrl = GeneratedColumn<String>(
+    'base_url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _secretTokenMeta = const VerificationMeta(
+    'secretToken',
+  );
+  @override
+  late final GeneratedColumn<String> secretToken = GeneratedColumn<String>(
+    'secret_token',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _defaultPolicyMeta = const VerificationMeta(
+    'defaultPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> defaultPolicy = GeneratedColumn<String>(
+    'default_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('confirm'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    label,
+    preset,
+    baseUrl,
+    secretToken,
+    defaultPolicy,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'api_connectors_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ApiConnectorsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('preset')) {
+      context.handle(
+        _presetMeta,
+        preset.isAcceptableOrUnknown(data['preset']!, _presetMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_presetMeta);
+    }
+    if (data.containsKey('base_url')) {
+      context.handle(
+        _baseUrlMeta,
+        baseUrl.isAcceptableOrUnknown(data['base_url']!, _baseUrlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_baseUrlMeta);
+    }
+    if (data.containsKey('secret_token')) {
+      context.handle(
+        _secretTokenMeta,
+        secretToken.isAcceptableOrUnknown(
+          data['secret_token']!,
+          _secretTokenMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_secretTokenMeta);
+    }
+    if (data.containsKey('default_policy')) {
+      context.handle(
+        _defaultPolicyMeta,
+        defaultPolicy.isAcceptableOrUnknown(
+          data['default_policy']!,
+          _defaultPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ApiConnectorsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ApiConnectorsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      preset: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}preset'],
+      )!,
+      baseUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}base_url'],
+      )!,
+      secretToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}secret_token'],
+      )!,
+      defaultPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}default_policy'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ApiConnectorsTableTable createAlias(String alias) {
+    return $ApiConnectorsTableTable(attachedDatabase, alias);
+  }
+}
+
+class ApiConnectorsTableData extends DataClass
+    implements Insertable<ApiConnectorsTableData> {
+  final String id;
+  final String label;
+  final String preset;
+  final String baseUrl;
+  final String secretToken;
+  final String defaultPolicy;
+  final DateTime createdAt;
+  const ApiConnectorsTableData({
+    required this.id,
+    required this.label,
+    required this.preset,
+    required this.baseUrl,
+    required this.secretToken,
+    required this.defaultPolicy,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['label'] = Variable<String>(label);
+    map['preset'] = Variable<String>(preset);
+    map['base_url'] = Variable<String>(baseUrl);
+    map['secret_token'] = Variable<String>(secretToken);
+    map['default_policy'] = Variable<String>(defaultPolicy);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ApiConnectorsTableCompanion toCompanion(bool nullToAbsent) {
+    return ApiConnectorsTableCompanion(
+      id: Value(id),
+      label: Value(label),
+      preset: Value(preset),
+      baseUrl: Value(baseUrl),
+      secretToken: Value(secretToken),
+      defaultPolicy: Value(defaultPolicy),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ApiConnectorsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ApiConnectorsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String>(json['label']),
+      preset: serializer.fromJson<String>(json['preset']),
+      baseUrl: serializer.fromJson<String>(json['baseUrl']),
+      secretToken: serializer.fromJson<String>(json['secretToken']),
+      defaultPolicy: serializer.fromJson<String>(json['defaultPolicy']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String>(label),
+      'preset': serializer.toJson<String>(preset),
+      'baseUrl': serializer.toJson<String>(baseUrl),
+      'secretToken': serializer.toJson<String>(secretToken),
+      'defaultPolicy': serializer.toJson<String>(defaultPolicy),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ApiConnectorsTableData copyWith({
+    String? id,
+    String? label,
+    String? preset,
+    String? baseUrl,
+    String? secretToken,
+    String? defaultPolicy,
+    DateTime? createdAt,
+  }) => ApiConnectorsTableData(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    preset: preset ?? this.preset,
+    baseUrl: baseUrl ?? this.baseUrl,
+    secretToken: secretToken ?? this.secretToken,
+    defaultPolicy: defaultPolicy ?? this.defaultPolicy,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ApiConnectorsTableData copyWithCompanion(ApiConnectorsTableCompanion data) {
+    return ApiConnectorsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      preset: data.preset.present ? data.preset.value : this.preset,
+      baseUrl: data.baseUrl.present ? data.baseUrl.value : this.baseUrl,
+      secretToken: data.secretToken.present
+          ? data.secretToken.value
+          : this.secretToken,
+      defaultPolicy: data.defaultPolicy.present
+          ? data.defaultPolicy.value
+          : this.defaultPolicy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ApiConnectorsTableData(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('preset: $preset, ')
+          ..write('baseUrl: $baseUrl, ')
+          ..write('secretToken: $secretToken, ')
+          ..write('defaultPolicy: $defaultPolicy, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    label,
+    preset,
+    baseUrl,
+    secretToken,
+    defaultPolicy,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ApiConnectorsTableData &&
+          other.id == this.id &&
+          other.label == this.label &&
+          other.preset == this.preset &&
+          other.baseUrl == this.baseUrl &&
+          other.secretToken == this.secretToken &&
+          other.defaultPolicy == this.defaultPolicy &&
+          other.createdAt == this.createdAt);
+}
+
+class ApiConnectorsTableCompanion
+    extends UpdateCompanion<ApiConnectorsTableData> {
+  final Value<String> id;
+  final Value<String> label;
+  final Value<String> preset;
+  final Value<String> baseUrl;
+  final Value<String> secretToken;
+  final Value<String> defaultPolicy;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ApiConnectorsTableCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.preset = const Value.absent(),
+    this.baseUrl = const Value.absent(),
+    this.secretToken = const Value.absent(),
+    this.defaultPolicy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ApiConnectorsTableCompanion.insert({
+    required String id,
+    required String label,
+    required String preset,
+    required String baseUrl,
+    required String secretToken,
+    this.defaultPolicy = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       label = Value(label),
+       preset = Value(preset),
+       baseUrl = Value(baseUrl),
+       secretToken = Value(secretToken),
+       createdAt = Value(createdAt);
+  static Insertable<ApiConnectorsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<String>? preset,
+    Expression<String>? baseUrl,
+    Expression<String>? secretToken,
+    Expression<String>? defaultPolicy,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (preset != null) 'preset': preset,
+      if (baseUrl != null) 'base_url': baseUrl,
+      if (secretToken != null) 'secret_token': secretToken,
+      if (defaultPolicy != null) 'default_policy': defaultPolicy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ApiConnectorsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? label,
+    Value<String>? preset,
+    Value<String>? baseUrl,
+    Value<String>? secretToken,
+    Value<String>? defaultPolicy,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ApiConnectorsTableCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      preset: preset ?? this.preset,
+      baseUrl: baseUrl ?? this.baseUrl,
+      secretToken: secretToken ?? this.secretToken,
+      defaultPolicy: defaultPolicy ?? this.defaultPolicy,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (preset.present) {
+      map['preset'] = Variable<String>(preset.value);
+    }
+    if (baseUrl.present) {
+      map['base_url'] = Variable<String>(baseUrl.value);
+    }
+    if (secretToken.present) {
+      map['secret_token'] = Variable<String>(secretToken.value);
+    }
+    if (defaultPolicy.present) {
+      map['default_policy'] = Variable<String>(defaultPolicy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ApiConnectorsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('preset: $preset, ')
+          ..write('baseUrl: $baseUrl, ')
+          ..write('secretToken: $secretToken, ')
+          ..write('defaultPolicy: $defaultPolicy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
@@ -7003,6 +8366,11 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   late final $AutomationsTableTable automationsTable = $AutomationsTableTable(
     this,
   );
+  late final $ProjectsTableTable projectsTable = $ProjectsTableTable(this);
+  late final $DashboardPanelsTableTable dashboardPanelsTable =
+      $DashboardPanelsTableTable(this);
+  late final $ApiConnectorsTableTable apiConnectorsTable =
+      $ApiConnectorsTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7019,6 +8387,9 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     agentMemoryTable,
     mcpPeersTable,
     automationsTable,
+    projectsTable,
+    dashboardPanelsTable,
+    apiConnectorsTable,
   ];
 }
 
@@ -10631,6 +12002,782 @@ typedef $$AutomationsTableTableProcessedTableManager =
       AutomationsTableData,
       PrefetchHooks Function()
     >;
+typedef $$ProjectsTableTableCreateCompanionBuilder =
+    ProjectsTableCompanion Function({
+      required String id,
+      required String name,
+      Value<String?> description,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$ProjectsTableTableUpdateCompanionBuilder =
+    ProjectsTableCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String?> description,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$ProjectsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $ProjectsTableTable> {
+  $$ProjectsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ProjectsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $ProjectsTableTable> {
+  $$ProjectsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ProjectsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $ProjectsTableTable> {
+  $$ProjectsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ProjectsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $ProjectsTableTable,
+          ProjectsTableData,
+          $$ProjectsTableTableFilterComposer,
+          $$ProjectsTableTableOrderingComposer,
+          $$ProjectsTableTableAnnotationComposer,
+          $$ProjectsTableTableCreateCompanionBuilder,
+          $$ProjectsTableTableUpdateCompanionBuilder,
+          (
+            ProjectsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $ProjectsTableTable,
+              ProjectsTableData
+            >,
+          ),
+          ProjectsTableData,
+          PrefetchHooks Function()
+        > {
+  $$ProjectsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $ProjectsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ProjectsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ProjectsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ProjectsTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> description = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ProjectsTableCompanion(
+                id: id,
+                name: name,
+                description: description,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String?> description = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ProjectsTableCompanion.insert(
+                id: id,
+                name: name,
+                description: description,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ProjectsTableTable, ProjectsTableData>(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $ProjectsTableTable,
+                    ProjectsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ProjectsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $ProjectsTableTable,
+      ProjectsTableData,
+      $$ProjectsTableTableFilterComposer,
+      $$ProjectsTableTableOrderingComposer,
+      $$ProjectsTableTableAnnotationComposer,
+      $$ProjectsTableTableCreateCompanionBuilder,
+      $$ProjectsTableTableUpdateCompanionBuilder,
+      (
+        ProjectsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $ProjectsTableTable,
+          ProjectsTableData
+        >,
+      ),
+      ProjectsTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$DashboardPanelsTableTableCreateCompanionBuilder =
+    DashboardPanelsTableCompanion Function({
+      required String id,
+      Value<String?> projectId,
+      required String title,
+      Value<String?> subtitle,
+      required String kind,
+      required String payloadJson,
+      Value<String?> dataSourceJson,
+      required DateTime updatedAt,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$DashboardPanelsTableTableUpdateCompanionBuilder =
+    DashboardPanelsTableCompanion Function({
+      Value<String> id,
+      Value<String?> projectId,
+      Value<String> title,
+      Value<String?> subtitle,
+      Value<String> kind,
+      Value<String> payloadJson,
+      Value<String?> dataSourceJson,
+      Value<DateTime> updatedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$DashboardPanelsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $DashboardPanelsTableTable> {
+  $$DashboardPanelsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get subtitle => $composableBuilder(
+    column: $table.subtitle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get dataSourceJson => $composableBuilder(
+    column: $table.dataSourceJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DashboardPanelsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $DashboardPanelsTableTable> {
+  $$DashboardPanelsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get subtitle => $composableBuilder(
+    column: $table.subtitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get dataSourceJson => $composableBuilder(
+    column: $table.dataSourceJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DashboardPanelsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $DashboardPanelsTableTable> {
+  $$DashboardPanelsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get subtitle =>
+      $composableBuilder(column: $table.subtitle, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get dataSourceJson => $composableBuilder(
+    column: $table.dataSourceJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$DashboardPanelsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $DashboardPanelsTableTable,
+          DashboardPanelsTableData,
+          $$DashboardPanelsTableTableFilterComposer,
+          $$DashboardPanelsTableTableOrderingComposer,
+          $$DashboardPanelsTableTableAnnotationComposer,
+          $$DashboardPanelsTableTableCreateCompanionBuilder,
+          $$DashboardPanelsTableTableUpdateCompanionBuilder,
+          (
+            DashboardPanelsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $DashboardPanelsTableTable,
+              DashboardPanelsTableData
+            >,
+          ),
+          DashboardPanelsTableData,
+          PrefetchHooks Function()
+        > {
+  $$DashboardPanelsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $DashboardPanelsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DashboardPanelsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DashboardPanelsTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$DashboardPanelsTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> subtitle = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<String?> dataSourceJson = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DashboardPanelsTableCompanion(
+                id: id,
+                projectId: projectId,
+                title: title,
+                subtitle: subtitle,
+                kind: kind,
+                payloadJson: payloadJson,
+                dataSourceJson: dataSourceJson,
+                updatedAt: updatedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String?> projectId = const Value.absent(),
+                required String title,
+                Value<String?> subtitle = const Value.absent(),
+                required String kind,
+                required String payloadJson,
+                Value<String?> dataSourceJson = const Value.absent(),
+                required DateTime updatedAt,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => DashboardPanelsTableCompanion.insert(
+                id: id,
+                projectId: projectId,
+                title: title,
+                subtitle: subtitle,
+                kind: kind,
+                payloadJson: payloadJson,
+                dataSourceJson: dataSourceJson,
+                updatedAt: updatedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $DashboardPanelsTableTable,
+                    DashboardPanelsTableData
+                  >(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $DashboardPanelsTableTable,
+                    DashboardPanelsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DashboardPanelsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $DashboardPanelsTableTable,
+      DashboardPanelsTableData,
+      $$DashboardPanelsTableTableFilterComposer,
+      $$DashboardPanelsTableTableOrderingComposer,
+      $$DashboardPanelsTableTableAnnotationComposer,
+      $$DashboardPanelsTableTableCreateCompanionBuilder,
+      $$DashboardPanelsTableTableUpdateCompanionBuilder,
+      (
+        DashboardPanelsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $DashboardPanelsTableTable,
+          DashboardPanelsTableData
+        >,
+      ),
+      DashboardPanelsTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$ApiConnectorsTableTableCreateCompanionBuilder =
+    ApiConnectorsTableCompanion Function({
+      required String id,
+      required String label,
+      required String preset,
+      required String baseUrl,
+      required String secretToken,
+      Value<String> defaultPolicy,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$ApiConnectorsTableTableUpdateCompanionBuilder =
+    ApiConnectorsTableCompanion Function({
+      Value<String> id,
+      Value<String> label,
+      Value<String> preset,
+      Value<String> baseUrl,
+      Value<String> secretToken,
+      Value<String> defaultPolicy,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$ApiConnectorsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $ApiConnectorsTableTable> {
+  $$ApiConnectorsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get preset => $composableBuilder(
+    column: $table.preset,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get baseUrl => $composableBuilder(
+    column: $table.baseUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get secretToken => $composableBuilder(
+    column: $table.secretToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get defaultPolicy => $composableBuilder(
+    column: $table.defaultPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ApiConnectorsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $ApiConnectorsTableTable> {
+  $$ApiConnectorsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get preset => $composableBuilder(
+    column: $table.preset,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get baseUrl => $composableBuilder(
+    column: $table.baseUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get secretToken => $composableBuilder(
+    column: $table.secretToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get defaultPolicy => $composableBuilder(
+    column: $table.defaultPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ApiConnectorsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $ApiConnectorsTableTable> {
+  $$ApiConnectorsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<String> get preset =>
+      $composableBuilder(column: $table.preset, builder: (column) => column);
+
+  GeneratedColumn<String> get baseUrl =>
+      $composableBuilder(column: $table.baseUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get secretToken => $composableBuilder(
+    column: $table.secretToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get defaultPolicy => $composableBuilder(
+    column: $table.defaultPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ApiConnectorsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $ApiConnectorsTableTable,
+          ApiConnectorsTableData,
+          $$ApiConnectorsTableTableFilterComposer,
+          $$ApiConnectorsTableTableOrderingComposer,
+          $$ApiConnectorsTableTableAnnotationComposer,
+          $$ApiConnectorsTableTableCreateCompanionBuilder,
+          $$ApiConnectorsTableTableUpdateCompanionBuilder,
+          (
+            ApiConnectorsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $ApiConnectorsTableTable,
+              ApiConnectorsTableData
+            >,
+          ),
+          ApiConnectorsTableData,
+          PrefetchHooks Function()
+        > {
+  $$ApiConnectorsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $ApiConnectorsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ApiConnectorsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ApiConnectorsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ApiConnectorsTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<String> preset = const Value.absent(),
+                Value<String> baseUrl = const Value.absent(),
+                Value<String> secretToken = const Value.absent(),
+                Value<String> defaultPolicy = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ApiConnectorsTableCompanion(
+                id: id,
+                label: label,
+                preset: preset,
+                baseUrl: baseUrl,
+                secretToken: secretToken,
+                defaultPolicy: defaultPolicy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String label,
+                required String preset,
+                required String baseUrl,
+                required String secretToken,
+                Value<String> defaultPolicy = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ApiConnectorsTableCompanion.insert(
+                id: id,
+                label: label,
+                preset: preset,
+                baseUrl: baseUrl,
+                secretToken: secretToken,
+                defaultPolicy: defaultPolicy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ApiConnectorsTableTable, ApiConnectorsTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $ApiConnectorsTableTable,
+                    ApiConnectorsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ApiConnectorsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $ApiConnectorsTableTable,
+      ApiConnectorsTableData,
+      $$ApiConnectorsTableTableFilterComposer,
+      $$ApiConnectorsTableTableOrderingComposer,
+      $$ApiConnectorsTableTableAnnotationComposer,
+      $$ApiConnectorsTableTableCreateCompanionBuilder,
+      $$ApiConnectorsTableTableUpdateCompanionBuilder,
+      (
+        ApiConnectorsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $ApiConnectorsTableTable,
+          ApiConnectorsTableData
+        >,
+      ),
+      ApiConnectorsTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -10663,4 +12810,10 @@ class $NoklyrDatabaseManager {
       $$McpPeersTableTableTableManager(_db, _db.mcpPeersTable);
   $$AutomationsTableTableTableManager get automationsTable =>
       $$AutomationsTableTableTableManager(_db, _db.automationsTable);
+  $$ProjectsTableTableTableManager get projectsTable =>
+      $$ProjectsTableTableTableManager(_db, _db.projectsTable);
+  $$DashboardPanelsTableTableTableManager get dashboardPanelsTable =>
+      $$DashboardPanelsTableTableTableManager(_db, _db.dashboardPanelsTable);
+  $$ApiConnectorsTableTableTableManager get apiConnectorsTable =>
+      $$ApiConnectorsTableTableTableManager(_db, _db.apiConnectorsTable);
 }

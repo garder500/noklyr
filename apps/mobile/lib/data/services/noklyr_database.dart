@@ -199,6 +199,45 @@ class AutomationsTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+class ProjectsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get description => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class DashboardPanelsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get projectId => text().nullable()();
+  TextColumn get title => text()();
+  TextColumn get subtitle => text().nullable()();
+  TextColumn get kind => text()();
+  TextColumn get payloadJson => text()();
+  TextColumn get dataSourceJson => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class ApiConnectorsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get preset => text()();
+  TextColumn get baseUrl => text()();
+  TextColumn get secretToken => text()();
+  TextColumn get defaultPolicy =>
+      text().withDefault(const Constant('confirm'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SshNodesTable,
@@ -212,6 +251,9 @@ class AutomationsTable extends Table {
     AgentMemoryTable,
     McpPeersTable,
     AutomationsTable,
+    ProjectsTable,
+    DashboardPanelsTable,
+    ApiConnectorsTable,
   ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
@@ -244,7 +286,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -299,6 +341,13 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           }
           if (from < 6) {
             await m.createTable(automationsTable);
+          }
+          if (from < 7) {
+            await m.createTable(projectsTable);
+            await m.createTable(dashboardPanelsTable);
+          }
+          if (from < 8) {
+            await m.createTable(apiConnectorsTable);
           }
         },
       );

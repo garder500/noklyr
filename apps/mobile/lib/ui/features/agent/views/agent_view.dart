@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -26,12 +30,48 @@ class AgentView extends StatefulWidget {
 class _AgentViewState extends State<AgentView> {
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final List<AgentAttachment> _pendingAttachments = [];
 
   @override
   void dispose() {
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickAttachment() async {
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty) return;
+    final file = picked.first;
+    final path = file.path;
+    if (path == null) return;
+    final bytes = await File(path).readAsBytes();
+    final lower = file.name.toLowerCase();
+    final isImg = lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif');
+    final mime = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+            ? 'image/webp'
+            : lower.endsWith('.gif')
+                ? 'image/gif'
+                : isImg
+                    ? 'image/jpeg'
+                    : 'text/plain';
+
+    setState(() {
+      _pendingAttachments.add(
+        AgentAttachment(
+          name: file.name,
+          mimeType: mime,
+          base64Data: base64Encode(bytes),
+          isImage: isImg,
+        ),
+      );
+    });
   }
 
   void _openAddEndpoint() {
@@ -136,9 +176,11 @@ class _AgentViewState extends State<AgentView> {
 
   Future<void> _send() async {
     final text = _inputCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && _pendingAttachments.isEmpty) return;
+    final attachments = List<AgentAttachment>.from(_pendingAttachments);
     _inputCtrl.clear();
-    await widget.viewModel.sendPrompt(text);
+    setState(() => _pendingAttachments.clear());
+    await widget.viewModel.sendPrompt(text, attachments: attachments);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollCtrl.hasClients) {
         _scrollCtrl.animateTo(
@@ -420,36 +462,83 @@ class _AgentViewState extends State<AgentView> {
                                 top: BorderSide(color: cs.outline),
                               ),
                             ),
-                            child: Row(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _inputCtrl,
-                                    textInputAction: TextInputAction.send,
-                                    onSubmitted: (_) => _send(),
-                                    decoration: InputDecoration(
-                                      hintText: 'Message ${endpoint.label}...',
-                                      isDense: true,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(10),
+                                if (_pendingAttachments.isNotEmpty) ...[
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      for (var i = 0;
+                                          i < _pendingAttachments.length;
+                                          i++)
+                                        InputChip(
+                                          avatar: Icon(
+                                            _pendingAttachments[i].isImage
+                                                ? Icons.image_outlined
+                                                : Icons.description_outlined,
+                                            size: 14,
+                                          ),
+                                          label: Text(
+                                            _pendingAttachments[i].name,
+                                            style: NoklyrTheme.monoStyle(
+                                              context,
+                                              fontSize: 10,
+                                            ).copyWith(color: cs.onSurface),
+                                          ),
+                                          onDeleted: () => setState(
+                                            () => _pendingAttachments.removeAt(i),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                ],
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Attach image or file',
+                                      onPressed: _pickAttachment,
+                                      icon: const Icon(
+                                        Icons.attach_file,
+                                        size: 20,
                                       ),
                                     ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                if (widget.viewModel.isStreaming)
-                                  OutlinedButton(
-                                    onPressed: widget.viewModel.stopStreaming,
-                                    child: const Text('Stop'),
-                                  )
-                                else
-                                  FilledButton(
-                                    onPressed: _send,
-                                    child: const Icon(
-                                      Icons.arrow_upward,
-                                      size: 18,
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _inputCtrl,
+                                        textInputAction: TextInputAction.send,
+                                        onSubmitted: (_) => _send(),
+                                        decoration: InputDecoration(
+                                          hintText:
+                                              'Message ${endpoint.label}...',
+                                          isDense: true,
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    const SizedBox(width: 8),
+                                    if (widget.viewModel.isStreaming)
+                                      OutlinedButton(
+                                        onPressed:
+                                            widget.viewModel.stopStreaming,
+                                        child: const Text('Stop'),
+                                      )
+                                    else
+                                      FilledButton(
+                                        onPressed: _send,
+                                        child: const Icon(
+                                          Icons.arrow_upward,
+                                          size: 18,
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),

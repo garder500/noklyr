@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
+import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
@@ -8,10 +10,12 @@ import 'package:noklyr/data/services/background_loop_service.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/notification_service.dart';
+import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
@@ -35,6 +39,16 @@ Future<void> main() async {
 
   final agentRepository = AgentRepository(database: database);
   final automationsRepository = AutomationsRepository(database: database);
+  final cockpitRepository = CockpitRepository(database: database);
+  final apiConnectorsRepository = ApiConnectorsRepository(database: database);
+
+  final onDeviceAi = OnDeviceAiService(agentRepository: agentRepository);
+  final cockpitViewModel = CockpitViewModel(
+    repository: cockpitRepository,
+    onDeviceAi: onDeviceAi,
+  );
+  await cockpitViewModel.initialize();
+
   final backgroundLoopService = BackgroundLoopService(
     automationsRepository: automationsRepository,
     nodesRepository: nodesRepository,
@@ -53,6 +67,8 @@ Future<void> main() async {
     storageRepository: storageRepository,
     agentRepository: agentRepository,
     automationsRepository: automationsRepository,
+    cockpitRepository: cockpitRepository,
+    apiConnectorsRepository: apiConnectorsRepository,
     notificationService: notificationService,
   );
   final agentViewModel = AgentViewModel(
@@ -70,12 +86,14 @@ Future<void> main() async {
   runApp(
     NoklyrApp(
       themeController: ThemeController(),
+      cockpitViewModel: cockpitViewModel,
       nodesRepository: nodesRepository,
       nodesViewModel: nodesViewModel,
       storageViewModel: storageViewModel,
       agentViewModel: agentViewModel,
       vaultViewModel: vaultViewModel,
       automationsViewModel: automationsViewModel,
+      apiConnectorsRepository: apiConnectorsRepository,
       sessionManager: sessionManager,
     ),
   );
@@ -85,22 +103,26 @@ class NoklyrApp extends StatelessWidget {
   const NoklyrApp({
     super.key,
     required this.themeController,
+    required this.cockpitViewModel,
     required this.nodesRepository,
     required this.nodesViewModel,
     required this.storageViewModel,
     required this.agentViewModel,
     required this.vaultViewModel,
     required this.automationsViewModel,
+    required this.apiConnectorsRepository,
     required this.sessionManager,
   });
 
   final ThemeController themeController;
+  final CockpitViewModel cockpitViewModel;
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
   final AgentViewModel agentViewModel;
   final VaultViewModel vaultViewModel;
   final AutomationsViewModel automationsViewModel;
+  final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
 
   @override
@@ -116,12 +138,14 @@ class NoklyrApp extends StatelessWidget {
           themeMode: themeController.mode,
           home: NoklyrShell(
             themeController: themeController,
+            cockpitViewModel: cockpitViewModel,
             nodesRepository: nodesRepository,
             nodesViewModel: nodesViewModel,
             storageViewModel: storageViewModel,
             agentViewModel: agentViewModel,
             vaultViewModel: vaultViewModel,
             automationsViewModel: automationsViewModel,
+            apiConnectorsRepository: apiConnectorsRepository,
             sessionManager: sessionManager,
           ),
         );

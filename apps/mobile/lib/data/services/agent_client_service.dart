@@ -94,6 +94,7 @@ class AgentClientService {
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
+    List<AgentAttachment> latestAttachments = const [],
     int maxTokens = 4096,
   }) {
     final systemText = (endpoint.systemPrompt != null &&
@@ -164,6 +165,36 @@ class AgentClientService {
       }
     }
 
+    // Attach multimodal images/files to the latest user message if provided.
+    if (latestAttachments.isNotEmpty && messages.isNotEmpty) {
+      final lastUserIdx =
+          messages.lastIndexWhere((m) => m['role'] == 'user');
+      if (lastUserIdx != -1) {
+        final blocks = messages[lastUserIdx]['content'] as List<dynamic>;
+        for (final att in latestAttachments) {
+          if (att.isImage) {
+            blocks.insert(0, <String, dynamic>{
+              'type': 'image',
+              'source': {
+                'type': 'base64',
+                'media_type': att.mimeType,
+                'data': att.base64Data,
+              },
+            });
+          } else {
+            final decoded = utf8.decode(
+              base64Decode(att.base64Data),
+              allowMalformed: true,
+            );
+            blocks.insert(0, <String, dynamic>{
+              'type': 'text',
+              'text': '[Attached file: ${att.name}]\n$decoded',
+            });
+          }
+        }
+      }
+    }
+
     // Breakpoint #3: mark the penultimate message block for ephemeral prefix caching.
     if (messages.length >= 2) {
       final targetMsg = messages[messages.length - 2];
@@ -197,6 +228,7 @@ class AgentClientService {
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
+    List<AgentAttachment> latestAttachments = const [],
   }) async* {
     final uri = _resolveAnthropicUri(endpoint.baseUrl);
     final request = http.Request('POST', uri)
@@ -213,6 +245,7 @@ class AgentClientService {
         endpoint: endpoint,
         history: history,
         tools: tools,
+        latestAttachments: latestAttachments,
       ),
     );
 
@@ -322,6 +355,7 @@ class AgentClientService {
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
+    List<AgentAttachment> latestAttachments = const [],
   }) async* {
     final uri = _resolveOpenAiUri(endpoint.baseUrl);
     final messages = <Map<String, dynamic>>[
@@ -356,6 +390,31 @@ class AgentClientService {
             },
         ],
     ];
+
+    if (latestAttachments.isNotEmpty) {
+      final lastUserIdx = messages.lastIndexWhere((m) => m['role'] == 'user');
+      if (lastUserIdx != -1) {
+        final textContent = messages[lastUserIdx]['content']?.toString() ?? '';
+        final parts = <Map<String, dynamic>>[
+          for (final att in latestAttachments)
+            if (att.isImage)
+              {
+                'type': 'image_url',
+                'image_url': {
+                  'url': 'data:${att.mimeType};base64,${att.base64Data}',
+                },
+              }
+            else
+              {
+                'type': 'text',
+                'text':
+                    '[Attached file: ${att.name}]\n${utf8.decode(base64Decode(att.base64Data), allowMalformed: true)}',
+              },
+          {'type': 'text', 'text': textContent},
+        ];
+        messages[lastUserIdx] = {'role': 'user', 'content': parts};
+      }
+    }
 
     final request = http.Request('POST', uri)
       ..headers['Content-Type'] = 'application/json'

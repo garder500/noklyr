@@ -377,20 +377,31 @@ class AgentViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> sendPrompt(String rawPrompt) async {
+  Future<void> sendPrompt(
+    String rawPrompt, {
+    List<AgentAttachment> attachments = const [],
+  }) async {
     final ep = selectedEndpoint;
     final conv = selectedConversation;
     final prompt = rawPrompt.trim();
-    if (ep == null || conv == null || prompt.isEmpty || _isStreaming) return;
+    if (ep == null || conv == null || (prompt.isEmpty && attachments.isEmpty) || _isStreaming) {
+      return;
+    }
 
     _error = null;
     _stopRequested = false;
     _pendingLocalApproval = null;
 
+    final displayPrompt = attachments.isEmpty
+        ? prompt
+        : '${attachments.map((a) => '[${a.isImage ? 'Image' : 'File'}: ${a.name}]').join(' ')}\n$prompt'
+            .trim();
+
     // Auto-title conversation from first user prompt.
     if (_messages.isEmpty && conv.title == 'New conversation') {
-      final title =
-          prompt.length > 42 ? '${prompt.substring(0, 42)}...' : prompt;
+      final title = displayPrompt.length > 42
+          ? '${displayPrompt.substring(0, 42)}...'
+          : displayPrompt;
       await _repository.updateConversation(
         conv.copyWith(title: title, updatedAt: DateTime.now()),
       );
@@ -401,16 +412,21 @@ class AgentViewModel extends ChangeNotifier {
       endpointId: ep.id,
       conversationId: conv.id,
       role: AgentMessageRole.user,
-      content: prompt,
+      content: displayPrompt,
     );
     _messages = [..._messages, userMsg];
     notifyListeners();
 
     if (ep.kind == AgentBackendKind.remoteGateway) {
-      await _runGatewayTurn(ep, conv, prompt);
+      await _runGatewayTurn(ep, conv, displayPrompt);
     } else {
       _activeTools = await _toolsRegistry.buildToolCatalog(ep);
-      await _runHarnessLoop(ep, conv, remainingSteps: ep.maxSteps);
+      await _runHarnessLoop(
+        ep,
+        conv,
+        remainingSteps: ep.maxSteps,
+        latestAttachments: attachments,
+      );
     }
   }
 
@@ -420,6 +436,7 @@ class AgentViewModel extends ChangeNotifier {
     AgentEndpoint ep,
     AgentConversation conv, {
     required int remainingSteps,
+    List<AgentAttachment> latestAttachments = const [],
   }) async {
     if (remainingSteps <= 0 || _stopRequested) {
       _isStreaming = false;
@@ -435,11 +452,13 @@ class AgentViewModel extends ChangeNotifier {
             endpoint: ep,
             history: _messages,
             tools: _activeTools,
+            latestAttachments: latestAttachments,
           )
         : _client.streamOpenAiCompatible(
             endpoint: ep,
             history: _messages,
             tools: _activeTools,
+            latestAttachments: latestAttachments,
           );
 
     AgentMessage? streamingAssistant;
