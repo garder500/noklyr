@@ -463,9 +463,14 @@ class AgentClientService {
         final usage = decoded['usage'];
         if (usage is Map<String, dynamic>) {
           final details = usage['prompt_tokens_details'];
-          final cached = details is Map<String, dynamic>
+          final openAiCached = details is Map<String, dynamic>
               ? (details['cached_tokens'] as num?)?.toInt() ?? 0
               : 0;
+          // DeepSeek reports cache hits via `prompt_cache_hit_tokens`.
+          final deepSeekCached =
+              (usage['prompt_cache_hit_tokens'] as num?)?.toInt() ?? 0;
+          final cached =
+              openAiCached > 0 ? openAiCached : deepSeekCached;
           yield AgentUsageEvent(
             inputTokens: (usage['prompt_tokens'] as num?)?.toInt() ?? 0,
             outputTokens: (usage['completion_tokens'] as num?)?.toInt() ?? 0,

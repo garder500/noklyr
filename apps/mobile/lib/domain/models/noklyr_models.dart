@@ -43,14 +43,14 @@ enum AgentBackendKind {
   remoteGateway;
 
   String get label => switch (this) {
-        AgentBackendKind.anthropic => 'Anthropic Claude API',
+        AgentBackendKind.anthropic => 'Anthropic-Compatible API',
         AgentBackendKind.openAiCompatible => 'OpenAI-Compatible API',
         AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
       };
 
   String get shortTag => switch (this) {
-        AgentBackendKind.anthropic => 'CLAUDE',
-        AgentBackendKind.openAiCompatible => 'OPENAI',
+        AgentBackendKind.anthropic => 'ANTHROPIC',
+        AgentBackendKind.openAiCompatible => 'OPENAI-API',
         AgentBackendKind.remoteGateway => 'WS',
       };
 

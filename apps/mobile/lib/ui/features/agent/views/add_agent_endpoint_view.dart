@@ -36,7 +36,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   @override
   void initState() {
     super.initState();
-    _applyPreset('claude');
+    _applyPreset('deepseek');
   }
 
   @override
@@ -52,9 +52,14 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   void _applyPreset(String preset) {
     setState(() {
       switch (preset) {
+        case 'deepseek':
+          _kind = AgentBackendKind.openAiCompatible;
+          _labelCtrl.text = 'DeepSeek';
+          _urlCtrl.text = 'https://api.deepseek.com';
+          _modelCtrl.text = 'deepseek-chat';
         case 'claude':
           _kind = AgentBackendKind.anthropic;
-          _labelCtrl.text = 'Claude Assistant';
+          _labelCtrl.text = 'Anthropic / Claude';
           _urlCtrl.text = 'https://api.anthropic.com';
           _modelCtrl.text = 'claude-sonnet-4-6';
         case 'ollama':
@@ -66,7 +71,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
           _kind = AgentBackendKind.openAiCompatible;
           _labelCtrl.text = 'OpenRouter';
           _urlCtrl.text = 'https://openrouter.ai/api/v1';
-          _modelCtrl.text = 'anthropic/claude-sonnet-4';
+          _modelCtrl.text = 'deepseek/deepseek-chat';
         case 'zeroclaw':
           _kind = AgentBackendKind.remoteGateway;
           _labelCtrl.text = 'ZeroClaw · VPS';
@@ -133,7 +138,15 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
               children: [
                 ActionChip(
                   label: Text(
-                    'Claude (Anthropic)',
+                    'DeepSeek',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                        .copyWith(color: cs.onSurface),
+                  ),
+                  onPressed: () => _applyPreset('deepseek'),
+                ),
+                ActionChip(
+                  label: Text(
+                    'Anthropic',
                     style: NoklyrTheme.monoStyle(context, fontSize: 11)
                         .copyWith(color: cs.onSurface),
                   ),
@@ -175,12 +188,12 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     SegmentedButton<AgentBackendKind>(
                       segments: const [
                         ButtonSegment(
-                          value: AgentBackendKind.anthropic,
-                          label: Text('Claude'),
+                          value: AgentBackendKind.openAiCompatible,
+                          label: Text('OpenAI-API'),
                         ),
                         ButtonSegment(
-                          value: AgentBackendKind.openAiCompatible,
-                          label: Text('OpenAI'),
+                          value: AgentBackendKind.anthropic,
+                          label: Text('Anthropic'),
                         ),
                         ButtonSegment(
                           value: AgentBackendKind.remoteGateway,
