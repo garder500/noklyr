@@ -18,7 +18,9 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.util.Log
@@ -88,6 +90,7 @@ class MainActivity : FlutterActivity() {
     private val agentBgChannelName = "com.noklyr.app/agent_bg"
     private val deviceHarnessChannelName = "com.noklyr.app/device_harness"
     private val wakeWordChannelName = "com.noklyr.app/wake_word"
+    private val shareIntakeChannelName = "com.noklyr.app/share_intake"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
@@ -122,16 +125,20 @@ class MainActivity : FlutterActivity() {
     private var pendingWakeEnableResult: MethodChannel.Result? = null
     private var pendingAssistLaunch: Map<String, Any?>? = null
     private var pausedWakeWordForVoice = false
+    private var shareIntakeChannel: MethodChannel? = null
+    private var pendingSharePayload: Map<String, Any?>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleAssistOrWakeIntent(intent)
+        handleShareIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAssistOrWakeIntent(intent)
+        handleShareIntent(intent)
     }
 
     private fun handleAssistOrWakeIntent(intent: Intent?) {
@@ -167,6 +174,138 @@ class MainActivity : FlutterActivity() {
                     },
                 )
             }
+        }
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        val streamUris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val single = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            }
+            if (single != null) streamUris.add(single)
+        } else {
+            val multi = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            }
+            if (multi != null) streamUris.addAll(multi.filterNotNull())
+        }
+
+        if (subject.isEmpty() && text.isEmpty() && streamUris.isEmpty()) return
+
+        scope.launch(Dispatchers.IO) {
+            val maxBytes = 12 * 1024 * 1024
+            val sharedDir = File(cacheDir, "shared").apply { mkdirs() }
+            val filesList = mutableListOf<Map<String, Any?>>()
+
+            for ((idx, uri) in streamUris.take(10).withIndex()) {
+                try {
+                    val mimeRaw = contentResolver.getType(uri) ?: "application/octet-stream"
+                    val displayName = resolveSharedDisplayName(uri, idx, mimeRaw)
+                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
+                    val rawBytes = readUriCappedBytes(uri, maxBytes) ?: continue
+                    var finalBytes = rawBytes
+                    var finalMime = mimeRaw
+                    val isImage = mimeRaw.startsWith("image/", ignoreCase = true) ||
+                        safeName.lowercase().let {
+                            it.endsWith(".jpg") || it.endsWith(".jpeg") ||
+                                it.endsWith(".png") || it.endsWith(".webp") || it.endsWith(".gif")
+                        }
+
+                    if (isImage && !mimeRaw.contains("gif", ignoreCase = true)) {
+                        val (compressed, outMime) = compressImageBytes(rawBytes, 1280, 82)
+                        finalBytes = compressed
+                        if (!outMime.isNullOrEmpty()) finalMime = outMime
+                    }
+
+                    val outFile = File(sharedDir, "share_${System.currentTimeMillis()}_${idx}_$safeName")
+                    outFile.writeBytes(finalBytes)
+                    filesList.add(
+                        mapOf(
+                            "name" to displayName,
+                            "mimeType" to finalMime,
+                            "path" to outFile.absolutePath,
+                            "isImage" to isImage,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    Log.w("NoklyrShare", "Failed copying shared URI $uri: ${e.message}")
+                }
+            }
+
+            if (subject.isEmpty() && text.isEmpty() && filesList.isEmpty()) return@launch
+            val payload = mapOf<String, Any?>(
+                "subject" to subject,
+                "text" to text,
+                "files" to filesList,
+            )
+            mainHandler.post {
+                pendingSharePayload = payload
+                shareIntakeChannel?.invokeMethod(
+                    "onShareReceived",
+                    payload,
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) {
+                            if (pendingSharePayload == payload) {
+                                pendingSharePayload = null
+                            }
+                        }
+
+                        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) = Unit
+                        override fun notImplemented() = Unit
+                    },
+                )
+            }
+        }
+    }
+
+    private fun resolveSharedDisplayName(uri: Uri, idx: Int, mime: String): String {
+        try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val name = c.getString(0)?.trim()
+                    if (!name.isNullOrEmpty()) return name
+                }
+            }
+        } catch (_: Exception) {}
+        val seg = uri.lastPathSegment?.substringAfterLast('/')?.trim()
+        if (!seg.isNullOrEmpty() && seg.contains('.')) return seg
+        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+        return "shared_$idx.$ext"
+    }
+
+    private fun readUriCappedBytes(uri: Uri, maxBytes: Int): ByteArray? {
+        return contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16384)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
         }
     }
 
@@ -465,6 +604,20 @@ class MainActivity : FlutterActivity() {
                 "consumePendingLaunch" -> {
                     val payload = pendingAssistLaunch
                     pendingAssistLaunch = null
+                    result.success(payload)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+
+        val shareCh = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, shareIntakeChannelName)
+        shareIntakeChannel = shareCh
+        shareCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "consumePendingShare" -> {
+                    val payload = pendingSharePayload
+                    pendingSharePayload = null
                     result.success(payload)
                 }
 
@@ -1784,6 +1937,8 @@ class MainActivity : FlutterActivity() {
         WakeWordService.onWakeDetected = null
         wakeWordChannel?.setMethodCallHandler(null)
         wakeWordChannel = null
+        shareIntakeChannel?.setMethodCallHandler(null)
+        shareIntakeChannel = null
         localLlmBridge.unload()
         speechRecognizer?.destroy()
         tts?.shutdown()

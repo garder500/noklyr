@@ -5,6 +5,7 @@ import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
+import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -40,6 +41,7 @@ class NoklyrShell extends StatefulWidget {
     this.scriptRunnerService,
     this.mlKitToolsService,
     this.wakeWordService,
+    this.shareIntakeService,
   });
 
   final ThemeController themeController;
@@ -57,6 +59,7 @@ class NoklyrShell extends StatefulWidget {
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
+  final ShareIntakeService? shareIntakeService;
 
   @override
   State<NoklyrShell> createState() => _NoklyrShellState();
@@ -69,8 +72,10 @@ class _NoklyrShellState extends State<NoklyrShell> {
   void initState() {
     super.initState();
     widget.wakeWordService?.pendingTrigger.addListener(_onAssistTrigger);
+    widget.shareIntakeService?.pendingShare.addListener(_onShareReceived);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.wakeWordService?.checkPendingLaunch();
+      widget.shareIntakeService?.checkPendingShare();
     });
   }
 
@@ -81,17 +86,30 @@ class _NoklyrShellState extends State<NoklyrShell> {
       oldWidget.wakeWordService?.pendingTrigger.removeListener(_onAssistTrigger);
       widget.wakeWordService?.pendingTrigger.addListener(_onAssistTrigger);
     }
+    if (oldWidget.shareIntakeService != widget.shareIntakeService) {
+      oldWidget.shareIntakeService?.pendingShare.removeListener(_onShareReceived);
+      widget.shareIntakeService?.pendingShare.addListener(_onShareReceived);
+    }
   }
 
   @override
   void dispose() {
     widget.wakeWordService?.pendingTrigger.removeListener(_onAssistTrigger);
+    widget.shareIntakeService?.pendingShare.removeListener(_onShareReceived);
     super.dispose();
   }
 
   void _onAssistTrigger() {
     if (!mounted) return;
     if (widget.wakeWordService?.pendingTrigger.value != null &&
+        _selectedIndex != 3) {
+      setState(() => _selectedIndex = 3);
+    }
+  }
+
+  void _onShareReceived() {
+    if (!mounted) return;
+    if (widget.shareIntakeService?.pendingShare.value != null &&
         _selectedIndex != 3) {
       setState(() => _selectedIndex = 3);
     }
@@ -120,6 +138,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
         viewModel: widget.agentViewModel,
         mlKitToolsService: widget.mlKitToolsService,
         wakeWordService: widget.wakeWordService,
+        shareIntakeService: widget.shareIntakeService,
       ),
       VaultView(
         themeController: widget.themeController,

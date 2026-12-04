@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/domain/context_meter.dart';
@@ -33,11 +34,13 @@ class AgentView extends StatefulWidget {
     required this.viewModel,
     this.mlKitToolsService,
     this.wakeWordService,
+    this.shareIntakeService,
   });
 
   final AgentViewModel viewModel;
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
+  final ShareIntakeService? shareIntakeService;
 
   @override
   State<AgentView> createState() => _AgentViewState();
@@ -53,7 +56,11 @@ class _AgentViewState extends State<AgentView> {
   void initState() {
     super.initState();
     widget.wakeWordService?.pendingTrigger.addListener(_onPendingTrigger);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _handleAssistTrigger());
+    widget.shareIntakeService?.pendingShare.addListener(_onPendingShare);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _handleAssistTrigger();
+      _handleShareTrigger();
+    });
   }
 
   @override
@@ -64,11 +71,17 @@ class _AgentViewState extends State<AgentView> {
       widget.wakeWordService?.pendingTrigger.addListener(_onPendingTrigger);
       WidgetsBinding.instance.addPostFrameCallback((_) => _handleAssistTrigger());
     }
+    if (oldWidget.shareIntakeService != widget.shareIntakeService) {
+      oldWidget.shareIntakeService?.pendingShare.removeListener(_onPendingShare);
+      widget.shareIntakeService?.pendingShare.addListener(_onPendingShare);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handleShareTrigger());
+    }
   }
 
   @override
   void dispose() {
     widget.wakeWordService?.pendingTrigger.removeListener(_onPendingTrigger);
+    widget.shareIntakeService?.pendingShare.removeListener(_onPendingShare);
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -77,6 +90,63 @@ class _AgentViewState extends State<AgentView> {
   void _onPendingTrigger() {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _handleAssistTrigger());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _onPendingShare() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleShareTrigger());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _handleShareTrigger() {
+    if (!mounted) return;
+    final payload = widget.shareIntakeService?.takePendingShare();
+    if (payload == null || payload.isEmpty) return;
+
+    final sharedText = payload.composedText.trim();
+    if (sharedText.isNotEmpty) {
+      final existing = _inputCtrl.text.trim();
+      final next = existing.isEmpty ? sharedText : '$existing\n$sharedText';
+      _inputCtrl.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    }
+
+    final added = <AgentAttachment>[];
+    for (final sf in payload.files) {
+      try {
+        if (sf.path.isEmpty) continue;
+        final file = File(sf.path);
+        if (!file.existsSync()) continue;
+        var bytes = file.readAsBytesSync();
+        if (!sf.isImage) {
+          final text = utf8.decode(bytes, allowMalformed: true);
+          if (text.length > 32000) {
+            bytes = utf8.encode(ToolResultFormatter.headTailTruncate(text, 32000));
+          }
+        }
+        added.add(
+          AgentAttachment(
+            name: sf.name,
+            mimeType: sf.mimeType,
+            base64Data: base64Encode(bytes),
+            isImage: sf.isImage,
+          ),
+        );
+        if (sf.path.contains('${Platform.pathSeparator}shared${Platform.pathSeparator}')) {
+          try {
+            file.deleteSync();
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    if (added.isNotEmpty) {
+      setState(() => _pendingAttachments.addAll(added));
+    }
   }
 
   Future<void> _handleAssistTrigger() async {

@@ -17,6 +17,7 @@ import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
+import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
@@ -121,6 +122,7 @@ Future<void> main() async {
 
   final sessionManager = SshSessionManager();
   final wakeWordService = WakeWordService()..attachChannelHandler();
+  final shareIntakeService = ShareIntakeService()..attachChannelHandler();
 
   runApp(
     NoklyrApp(
@@ -139,6 +141,7 @@ Future<void> main() async {
       scriptRunnerService: scriptRunnerService,
       mlKitToolsService: mlKitToolsService,
       wakeWordService: wakeWordService,
+      shareIntakeService: shareIntakeService,
     ),
   );
 }
@@ -161,6 +164,7 @@ class NoklyrApp extends StatelessWidget {
     this.scriptRunnerService,
     this.mlKitToolsService,
     this.wakeWordService,
+    this.shareIntakeService,
     this.skipSplash = false,
   });
 
@@ -179,6 +183,7 @@ class NoklyrApp extends StatelessWidget {
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
+  final ShareIntakeService? shareIntakeService;
   final bool skipSplash;
 
   @override
@@ -215,6 +220,7 @@ class NoklyrApp extends StatelessWidget {
                 scriptRunnerService: scriptRunnerService,
                 mlKitToolsService: mlKitToolsService,
                 wakeWordService: wakeWordService,
+                shareIntakeService: shareIntakeService,
               ),
             ),
           ),
