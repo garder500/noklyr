@@ -14,6 +14,7 @@ import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_logo.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
@@ -118,6 +119,7 @@ class NoklyrApp extends StatelessWidget {
     required this.automationsViewModel,
     required this.apiConnectorsRepository,
     required this.sessionManager,
+    this.skipSplash = false,
   });
 
   final ThemeController themeController;
@@ -130,6 +132,7 @@ class NoklyrApp extends StatelessWidget {
   final AutomationsViewModel automationsViewModel;
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
+  final bool skipSplash;
 
   @override
   Widget build(BuildContext context) {
@@ -142,17 +145,20 @@ class NoklyrApp extends StatelessWidget {
           theme: NoklyrTheme.light(),
           darkTheme: NoklyrTheme.dark(),
           themeMode: themeController.mode,
-          home: NoklyrShell(
-            themeController: themeController,
-            cockpitViewModel: cockpitViewModel,
-            nodesRepository: nodesRepository,
-            nodesViewModel: nodesViewModel,
-            storageViewModel: storageViewModel,
-            agentViewModel: agentViewModel,
-            vaultViewModel: vaultViewModel,
-            automationsViewModel: automationsViewModel,
-            apiConnectorsRepository: apiConnectorsRepository,
-            sessionManager: sessionManager,
+          home: NoklyrSplashGate(
+            skipSplash: skipSplash,
+            child: NoklyrShell(
+              themeController: themeController,
+              cockpitViewModel: cockpitViewModel,
+              nodesRepository: nodesRepository,
+              nodesViewModel: nodesViewModel,
+              storageViewModel: storageViewModel,
+              agentViewModel: agentViewModel,
+              vaultViewModel: vaultViewModel,
+              automationsViewModel: automationsViewModel,
+              apiConnectorsRepository: apiConnectorsRepository,
+              sessionManager: sessionManager,
+            ),
           ),
         );
       },

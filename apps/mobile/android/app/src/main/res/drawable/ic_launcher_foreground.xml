@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Precision N link geometry (Nodes + Link) -->
+    <path
+        android:strokeColor="#F3F5F7"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,74 L34,34 L74,74 L74,34" />
+    <!-- Subtle orbital cross-link -->
+    <path
+        android:strokeColor="#5D6675"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M34,74 L74,34" />
+    <!-- 4 Node vertices -->
+    <path
+        android:fillColor="#F3F5F7"
+        android:pathData="M34,34 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+    <path
+        android:fillColor="#F3F5F7"
+        android:pathData="M34,74 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+    <path
+        android:fillColor="#F3F5F7"
+        android:pathData="M74,74 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+    <path
+        android:fillColor="#4ADE80"
+        android:pathData="M74,34 m-4.8,0 a4.8,4.8 0 1,0 9.6,0 a4.8,4.8 0 1,0 -9.6,0" />
+</vector>

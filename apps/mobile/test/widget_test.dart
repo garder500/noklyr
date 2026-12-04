@@ -99,6 +99,7 @@ void main() {
           automationsViewModel: automationsVm,
           apiConnectorsRepository: apiConnectorsRepo,
           sessionManager: sessionManager,
+          skipSplash: true,
         ),
       );
       await tester.pumpAndSettle();
