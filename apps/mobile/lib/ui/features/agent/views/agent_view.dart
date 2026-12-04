@@ -420,7 +420,7 @@ class _AgentViewState extends State<AgentView> {
               : endpoint == null
                   ? NoklyrEmptyState(
                       icon: Icons.hub_outlined,
-                      badge: 'OpenAI / Anthropic / Local Gemma / WS',
+                      badge: 'OpenAI · Anthropic · Local · WS',
                       title: 'No assistant configured',
                       subtitle:
                           'Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.',

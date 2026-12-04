@@ -46,19 +46,27 @@ class NoklyrEmptyState extends StatelessWidget {
                       child: Icon(icon, size: 22, color: colorScheme.onSurface),
                     ),
                     if (badge != null) ...[
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: colorScheme.outline),
-                        ),
-                        child: Text(
-                          badge!,
-                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: colorScheme.outline),
+                            ),
+                            child: Text(
+                              badge!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                            ),
+                          ),
                         ),
                       ),
                     ],
