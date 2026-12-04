@@ -59,6 +59,7 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
     'Korean',
     'Arabic',
     'Russian',
+    'Vietnamese',
   ];
 
   StreamSubscription<dynamic>? _sub;
