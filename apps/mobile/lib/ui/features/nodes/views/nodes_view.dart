@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -300,6 +301,36 @@ class _NodeCard extends StatelessWidget {
                                   ?.copyWith(fontWeight: FontWeight.w600),
                             ),
                           ),
+                          if (node.accessMode != SshAccessMode.direct ||
+                              SshService.isPrivateOrOverlayHost(node.host))
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: NoklyrTheme.semantic(context)
+                                      .accent
+                                      .withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Text(
+                                switch (node.accessMode) {
+                                  SshAccessMode.bastion => 'BASTION',
+                                  SshAccessMode.reverseTunnel => 'TUNNEL',
+                                  SshAccessMode.direct => 'VPN',
+                                },
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 9,
+                                ).copyWith(
+                                  color: NoklyrTheme.semantic(context).accent,
+                                ),
+                              ),
+                            ),
                           if (node.shareWithMcp)
                             Container(
                               margin: const EdgeInsets.only(right: 8),

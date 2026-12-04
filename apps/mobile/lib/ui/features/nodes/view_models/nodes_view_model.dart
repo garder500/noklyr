@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
@@ -81,15 +82,29 @@ class NodesViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Runs a lightweight parallel TCP ping on each node's SSH port.
+  /// Runs a lightweight parallel TCP ping on each node's reachable entry port.
   Future<void> pingAllNodes() async {
     if (_nodes.isEmpty || _isPinging) return;
     _isPinging = true;
     notifyListeners();
     try {
+      final byId = {for (final n in _nodes) n.id: n};
       await Future.wait(
         _nodes.map((node) async {
-          final ms = await _sshService.pingTcp(node.host, node.port);
+          var host = node.host;
+          var port = node.accessMode == SshAccessMode.reverseTunnel
+              ? (node.tunnelRemotePort ?? node.port)
+              : node.port;
+          if ((node.accessMode == SshAccessMode.bastion ||
+                  node.accessMode == SshAccessMode.reverseTunnel) &&
+              node.jumpHostNodeId != null) {
+            final jump = byId[node.jumpHostNodeId];
+            if (jump != null) {
+              host = jump.host;
+              port = jump.port;
+            }
+          }
+          final ms = await _sshService.pingTcp(host, port);
           _latenciesMs[node.id] = ms;
         }),
       );
@@ -97,6 +112,25 @@ class NodesViewModel extends ChangeNotifier {
       _isPinging = false;
       notifyListeners();
     }
+  }
+
+  /// Runs a full step-by-step connection diagnostic without saving changes.
+  Future<SshConnectionDiagnosticResult> testNodeConnection(
+    SshNode node, {
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
+  }) {
+    return _sshService.testConnection(
+      node,
+      key: key,
+      trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
+    );
   }
 
   Future<SshNode> addNode({
@@ -108,6 +142,9 @@ class NodesViewModel extends ChangeNotifier {
     String? sshKeyId,
     String? password,
     List<String> tags = const [],
+    SshAccessMode accessMode = SshAccessMode.direct,
+    String? jumpHostNodeId,
+    int? tunnelRemotePort,
   }) async {
     final created = await _repository.createNode(
       label: label,
@@ -118,9 +155,46 @@ class NodesViewModel extends ChangeNotifier {
       sshKeyId: sshKeyId,
       password: password,
       tags: tags,
+      accessMode: accessMode,
+      jumpHostNodeId: jumpHostNodeId,
+      tunnelRemotePort: tunnelRemotePort,
     );
     await reload();
     return created;
+  }
+
+  /// Generates an Ed25519 keypair inline and saves it to the Vault.
+  Future<SshKeyRecord> generateEd25519Key({
+    required String label,
+    String comment = 'noklyr-mobile',
+  }) async {
+    final generated = SshKeyGenerator.generateEd25519(comment: comment);
+    return addKey(
+      label: label,
+      algorithm: generated.algorithm,
+      privateKeyPem: generated.privateKeyPem,
+      publicKeyOpenSsh: generated.publicKeyOpenSsh,
+      fingerprint: generated.fingerprint,
+    );
+  }
+
+  /// Validates and imports a pasted private key PEM into the Vault.
+  Future<SshKeyRecord> importPrivateKey({
+    required String label,
+    required String privateKeyPem,
+    String? passphrase,
+  }) async {
+    final inspected = SshKeyGenerator.inspectPem(
+      privateKeyPem,
+      passphrase: passphrase,
+    );
+    return addKey(
+      label: label,
+      algorithm: inspected.algorithm,
+      privateKeyPem: privateKeyPem.trim(),
+      publicKeyOpenSsh: inspected.publicKeyOpenSsh,
+      fingerprint: inspected.fingerprint,
+    );
   }
 
   Future<void> updateNode(SshNode node) async {

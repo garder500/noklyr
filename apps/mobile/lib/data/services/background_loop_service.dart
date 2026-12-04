@@ -107,13 +107,13 @@ class BackgroundLoopService {
             shouldNotify = true;
             notifyBody = status;
           } else {
-            final key = node.sshKeyId == null
-                ? null
-                : await nodesRepository.getKey(node.sshKeyId!);
+            final ctx = await nodesRepository.resolveConnectionContext(node);
             final res = await _sshService.execOneShot(
-              node,
+              ctx.node,
               task.commandOrPrompt,
-              key: key,
+              key: ctx.key,
+              jumpNode: ctx.jumpNode,
+              jumpKey: ctx.jumpKey,
             );
             final failed = res.exitCode != 0;
             status = 'exit=${res.exitCode} (${res.durationMs}ms)';

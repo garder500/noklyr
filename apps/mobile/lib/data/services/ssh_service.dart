@@ -14,11 +14,15 @@ class HostKeyFirstSeenException implements Exception {
     required this.host,
     required this.keyType,
     required this.fingerprint,
+    this.nodeId,
+    this.isJumpHost = false,
   });
 
   final String host;
   final String keyType;
   final String fingerprint;
+  final String? nodeId;
+  final bool isJumpHost;
 
   @override
   String toString() => 'Unverified host key ($keyType) for $host: $fingerprint';
@@ -30,15 +34,124 @@ class HostKeyMismatchException implements Exception {
     required this.host,
     required this.expectedFingerprint,
     required this.actualFingerprint,
+    this.nodeId,
+    this.isJumpHost = false,
   });
 
   final String host;
   final String expectedFingerprint;
   final String actualFingerprint;
+  final String? nodeId;
+  final bool isJumpHost;
 
   @override
   String toString() =>
       'HOST KEY MISMATCH for $host! Expected $expectedFingerprint, got $actualFingerprint';
+}
+
+/// Stage identifiers returned by [SshService.testConnection].
+enum SshDiagStage {
+  reachability,
+  bastion,
+  hostKey,
+  authentication,
+  shellProbe,
+}
+
+/// Single step outcome from [SshService.testConnection].
+class SshConnectionDiagnosticStep {
+  const SshConnectionDiagnosticStep({
+    required this.stage,
+    required this.label,
+    required this.passed,
+    required this.detail,
+    this.latencyMs,
+  });
+
+  final SshDiagStage stage;
+  final String label;
+  final bool passed;
+  final String detail;
+  final int? latencyMs;
+}
+
+/// Progressive multi-step result from [SshService.testConnection].
+class SshConnectionDiagnosticResult {
+  const SshConnectionDiagnosticResult({
+    required this.ok,
+    required this.steps,
+    required this.isPrivateNetwork,
+    this.error,
+    this.observedTargetFingerprint,
+    this.observedJumpFingerprint,
+    this.pendingTofuTarget,
+    this.pendingTofuJump,
+    this.mismatchTarget,
+    this.mismatchJump,
+    this.detectedOs,
+  });
+
+  final bool ok;
+  final List<SshConnectionDiagnosticStep> steps;
+  final bool isPrivateNetwork;
+  final String? error;
+  final String? observedTargetFingerprint;
+  final String? observedJumpFingerprint;
+  final HostKeyFirstSeenException? pendingTofuTarget;
+  final HostKeyFirstSeenException? pendingTofuJump;
+  final HostKeyMismatchException? mismatchTarget;
+  final HostKeyMismatchException? mismatchJump;
+  final String? detectedOs;
+}
+
+/// Generates ready-to-copy reverse tunnel commands to expose an isolated
+/// machine behind NAT/CGNAT/firewall via a reachable SSH relay node.
+class SshReverseTunnelHelper {
+  const SshReverseTunnelHelper._();
+
+  static ({String forwardCmd, String autosshCmd, String systemdUnit})
+      buildCommands({
+    required SshNode relayNode,
+    int remotePort = 2222,
+    String localTargetHost = '127.0.0.1',
+    int localTargetPort = 22,
+    String serviceName = 'noklyr-reverse-tunnel',
+  }) {
+    final portFlag = relayNode.port == 22 ? '' : ' -p ${relayNode.port}';
+    final target = '${relayNode.username}@${relayNode.host}';
+    final forwardSpec =
+        '127.0.0.1:$remotePort:$localTargetHost:$localTargetPort';
+    const sshOpts =
+        '-N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3';
+
+    final forwardCmd = 'ssh $sshOpts -R $forwardSpec$portFlag $target';
+    final autosshCmd =
+        'AUTOSSH_GATETIME=0 autossh -M 0 $sshOpts -R $forwardSpec$portFlag $target';
+
+    final execStart = '/usr/bin/$autosshCmd';
+    final systemdUnit = '''
+[Unit]
+Description=Noklyr Reverse SSH Tunnel ($remotePort -> $localTargetHost:$localTargetPort)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+Environment=AUTOSSH_GATETIME=0
+ExecStart=$execStart
+
+[Install]
+WantedBy=multi-user.target
+'''.trim();
+
+    return (
+      forwardCmd: forwardCmd,
+      autosshCmd: autosshCmd,
+      systemdUnit: systemdUnit,
+    );
+  }
 }
 
 /// Live interactive SSH PTY session bound to an [xterm.Terminal].
@@ -49,6 +162,7 @@ class SshTerminalSession {
     required this.shell,
     required this.terminal,
     required this._onClosed,
+    this.jumpClient,
   }) {
     _stdoutSub = shell.stdout
         .cast<List<int>>()
@@ -71,12 +185,14 @@ class SshTerminalSession {
     shell.done.then((_) {
       isClosed = true;
       terminal.write('\r\n[Session closed]\r\n');
+      jumpClient?.close();
       _onClosed();
     });
   }
 
   final SshNode node;
   final SSHClient client;
+  final SSHClient? jumpClient;
   final SSHSession shell;
   final Terminal terminal;
   final VoidCallback _onClosed;
@@ -102,14 +218,59 @@ class SshTerminalSession {
     await _stderrSub.cancel();
     shell.close();
     client.close();
+    jumpClient?.close();
   }
 }
 
 typedef VoidCallback = void Function();
 
-/// Stateless SSH transport service powered by `dartssh2`.
+/// Stateless SSH transport service powered by `dartssh2`, supporting direct
+/// overlay VPN links, native Bastion jump hosts (`forwardLocal`), and outbound
+/// reverse tunnels.
 class SshService {
   const SshService();
+
+  /// Returns true for RFC1918, Tailscale/CGNAT (`100.64.0.0/10`), loopback,
+  /// IPv6 ULA, or internal DNS names.
+  static bool isPrivateOrOverlayHost(String rawHost) {
+    final host = rawHost.trim().toLowerCase();
+    if (host.isEmpty) return false;
+    if (host == 'localhost' || host == '::1') return true;
+    if (host.endsWith('.ts.net') ||
+        host.endsWith('.tailscale.net') ||
+        host.endsWith('.internal') ||
+        host.endsWith('.local') ||
+        host.endsWith('.lan') ||
+        host.endsWith('.home') ||
+        host.endsWith('.wg')) {
+      return true;
+    }
+
+    final parsedIp = InternetAddress.tryParse(host);
+    if (parsedIp == null) {
+      return !host.contains('.');
+    }
+
+    if (parsedIp.type == InternetAddressType.IPv6) {
+      final addr = parsedIp.address.toLowerCase();
+      return parsedIp.isLoopback ||
+          addr.startsWith('fc') ||
+          addr.startsWith('fd') ||
+          addr.startsWith('fe80');
+    }
+
+    final octets = parsedIp.rawAddress;
+    if (octets.length != 4) return false;
+    final a = octets[0];
+    final b = octets[1];
+    if (a == 10 || a == 127) return true;
+    if (a == 192 && b == 168) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    // RFC 6598 CGNAT & Tailscale 100.64.0.0/10
+    if (a == 100 && b >= 64 && b <= 127) return true;
+    if (a == 169 && b == 254) return true;
+    return false;
+  }
 
   /// Lightweight TCP reachability + latency check on the SSH port.
   Future<int?> pingTcp(
@@ -128,20 +289,158 @@ class SshService {
     }
   }
 
-  /// Connects an [SSHClient] enforcing TOFU host-key verification.
-  /// Set [trustFingerprint] to accept a newly seen or reset fingerprint.
-  Future<({SSHClient client, String fingerprint})> connect(
+  /// Connects an [SSHClient] enforcing TOFU host-key verification across
+  /// Direct / Overlay VPN, Bastion Jump Host, or Reverse Tunnel modes.
+  /// Set [trustFingerprint] (or [jumpTrustFingerprint]) to accept a newly seen
+  /// or reset fingerprint.
+  Future<
+      ({
+        SSHClient client,
+        String fingerprint,
+        SSHClient? jumpClient,
+        String? jumpFingerprint,
+      })> connect(
     SshNode node, {
     SshKeyRecord? key,
     String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
     Duration timeout = const Duration(seconds: 8),
   }) async {
+    if (node.accessMode == SshAccessMode.bastion) {
+      if (jumpNode == null) {
+        throw StateError(
+          'Node "${node.label}" uses Bastion mode but no jump host is configured.',
+        );
+      }
+      return _connectViaJump(
+        node: node,
+        forwardHost: node.host,
+        forwardPort: node.port,
+        key: key,
+        trustFingerprint: trustFingerprint,
+        jumpNode: jumpNode,
+        jumpKey: jumpKey,
+        jumpTrustFingerprint: jumpTrustFingerprint,
+        timeout: timeout,
+      );
+    }
+
+    if (node.accessMode == SshAccessMode.reverseTunnel && jumpNode != null) {
+      return _connectViaJump(
+        node: node,
+        forwardHost: '127.0.0.1',
+        forwardPort: node.tunnelRemotePort ?? node.port,
+        key: key,
+        trustFingerprint: trustFingerprint,
+        jumpNode: jumpNode,
+        jumpKey: jumpKey,
+        jumpTrustFingerprint: jumpTrustFingerprint,
+        timeout: timeout,
+      );
+    }
+
+    final targetHost = node.host;
+    final targetPort = node.accessMode == SshAccessMode.reverseTunnel
+        ? (node.tunnelRemotePort ?? node.port)
+        : node.port;
+    final direct = await _connectSingleClient(
+      node: node,
+      hostOverride: targetHost,
+      portOverride: targetPort,
+      key: key,
+      trustFingerprint: trustFingerprint,
+      timeout: timeout,
+      isJumpHost: false,
+    );
+    return (
+      client: direct.client,
+      fingerprint: direct.fingerprint,
+      jumpClient: null,
+      jumpFingerprint: null,
+    );
+  }
+
+  Future<
+      ({
+        SSHClient client,
+        String fingerprint,
+        SSHClient? jumpClient,
+        String? jumpFingerprint,
+      })> _connectViaJump({
+    required SshNode node,
+    required String forwardHost,
+    required int forwardPort,
+    required SshKeyRecord? key,
+    required String? trustFingerprint,
+    required SshNode jumpNode,
+    required SshKeyRecord? jumpKey,
+    required String? jumpTrustFingerprint,
+    required Duration timeout,
+  }) async {
+    final jumpConn = await _connectSingleClient(
+      node: jumpNode,
+      key: jumpKey,
+      trustFingerprint: jumpTrustFingerprint,
+      timeout: timeout,
+      isJumpHost: true,
+    );
+    try {
+      final forwardSocket = await jumpConn.client
+          .forwardLocal(forwardHost, forwardPort)
+          .timeout(timeout);
+      final targetConn = await _connectWithSocket(
+        socket: forwardSocket,
+        node: node,
+        key: key,
+        trustFingerprint: trustFingerprint,
+        isJumpHost: false,
+      );
+      return (
+        client: targetConn.client,
+        fingerprint: targetConn.fingerprint,
+        jumpClient: jumpConn.client,
+        jumpFingerprint: jumpConn.fingerprint,
+      );
+    } catch (_) {
+      jumpConn.client.close();
+      rethrow;
+    }
+  }
+
+  Future<({SSHClient client, String fingerprint})> _connectSingleClient({
+    required SshNode node,
+    String? hostOverride,
+    int? portOverride,
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    required Duration timeout,
+    required bool isJumpHost,
+  }) async {
     final socket = await SSHSocket.connect(
-      node.host,
-      node.port,
+      hostOverride ?? node.host,
+      portOverride ?? node.port,
       timeout: timeout,
     );
+    return _connectWithSocket(
+      socket: socket,
+      node: node,
+      hostLabelOverride: hostOverride,
+      key: key,
+      trustFingerprint: trustFingerprint,
+      isJumpHost: isJumpHost,
+    );
+  }
 
+  Future<({SSHClient client, String fingerprint})> _connectWithSocket({
+    required SSHSocket socket,
+    required SshNode node,
+    String? hostLabelOverride,
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    required bool isJumpHost,
+  }) async {
     String? verifiedFingerprint;
     Object? tofuError;
 
@@ -150,6 +449,7 @@ class SshService {
       identities = SSHKeyPair.fromPem(key.privateKeyPem);
     }
 
+    final hostLabel = hostLabelOverride ?? node.host;
     final client = SSHClient(
       socket,
       username: node.username,
@@ -164,17 +464,21 @@ class SshService {
         final expected = trustFingerprint ?? node.hostKeyFingerprint;
         if (expected == null || expected.isEmpty) {
           tofuError = HostKeyFirstSeenException(
-            host: node.host,
+            host: isJumpHost ? 'Bastion $hostLabel' : hostLabel,
             keyType: type,
             fingerprint: fp,
+            nodeId: node.id,
+            isJumpHost: isJumpHost,
           );
           return false;
         }
         if (expected != fp) {
           tofuError = HostKeyMismatchException(
-            host: node.host,
+            host: isJumpHost ? 'Bastion $hostLabel' : hostLabel,
             expectedFingerprint: expected,
             actualFingerprint: fp,
+            nodeId: node.id,
+            isJumpHost: isJumpHost,
           );
           return false;
         }
@@ -198,18 +502,272 @@ class SshService {
     );
   }
 
+  /// Runs progressive SSH connection diagnostics (reachability -> optional
+  /// Bastion -> TOFU -> authentication -> `uname -sr` shell check) without
+  /// mutating saved host records.
+  Future<SshConnectionDiagnosticResult> testConnection(
+    SshNode node, {
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    final steps = <SshConnectionDiagnosticStep>[];
+    final viaJump = jumpNode != null &&
+        (node.accessMode == SshAccessMode.bastion ||
+            node.accessMode == SshAccessMode.reverseTunnel);
+    final entryHost = viaJump ? jumpNode.host : node.host;
+    final entryPort = viaJump
+        ? jumpNode.port
+        : (node.accessMode == SshAccessMode.reverseTunnel
+            ? (node.tunnelRemotePort ?? node.port)
+            : node.port);
+    final isPrivate = isPrivateOrOverlayHost(entryHost) ||
+        isPrivateOrOverlayHost(node.host);
+
+    final latency = await pingTcp(entryHost, entryPort, timeout: timeout);
+    if (latency == null) {
+      final hint = isPrivate
+          ? '$entryHost:$entryPort injoignable. Active Tailscale/WireGuard ou configure un Bastion / Tunnel.'
+          : '$entryHost:$entryPort injoignable (timeout ou port fermé).';
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: SshDiagStage.reachability,
+          label: 'Réseau ($entryHost:$entryPort)',
+          passed: false,
+          detail: hint,
+        ),
+      );
+      return SshConnectionDiagnosticResult(
+        ok: false,
+        steps: steps,
+        isPrivateNetwork: isPrivate,
+        error: hint,
+      );
+    }
+
+    steps.add(
+      SshConnectionDiagnosticStep(
+        stage: SshDiagStage.reachability,
+        label: 'Réseau ($entryHost:$entryPort)',
+        passed: true,
+        latencyMs: latency,
+        detail: 'Port ouvert (${latency}ms)',
+      ),
+    );
+
+    SSHClient? targetClient;
+    SSHClient? jumpClient;
+    String? observedJumpFp;
+    String? observedTargetFp;
+
+    try {
+      if (viaJump) {
+        final jumpConn = await _connectSingleClient(
+          node: jumpNode,
+          key: jumpKey,
+          trustFingerprint: jumpTrustFingerprint,
+          timeout: timeout,
+          isJumpHost: true,
+        );
+        jumpClient = jumpConn.client;
+        observedJumpFp = jumpConn.fingerprint;
+        steps.add(
+          SshConnectionDiagnosticStep(
+            stage: SshDiagStage.bastion,
+            label: 'Bastion (${jumpNode.endpointDisplay})',
+            passed: true,
+            detail: 'Relay connecté · TOFU vérifié',
+          ),
+        );
+
+        final forwardHost = node.accessMode == SshAccessMode.reverseTunnel
+            ? '127.0.0.1'
+            : node.host;
+        final forwardPort = node.accessMode == SshAccessMode.reverseTunnel
+            ? (node.tunnelRemotePort ?? node.port)
+            : node.port;
+        final forwardSocket = await jumpClient
+            .forwardLocal(forwardHost, forwardPort)
+            .timeout(timeout);
+        final targetConn = await _connectWithSocket(
+          socket: forwardSocket,
+          node: node,
+          key: key,
+          trustFingerprint: trustFingerprint,
+          isJumpHost: false,
+        );
+        targetClient = targetConn.client;
+        observedTargetFp = targetConn.fingerprint;
+      } else {
+        final targetConn = await _connectSingleClient(
+          node: node,
+          hostOverride: node.host,
+          portOverride: node.accessMode == SshAccessMode.reverseTunnel
+              ? (node.tunnelRemotePort ?? node.port)
+              : node.port,
+          key: key,
+          trustFingerprint: trustFingerprint,
+          timeout: timeout,
+          isJumpHost: false,
+        );
+        targetClient = targetConn.client;
+        observedTargetFp = targetConn.fingerprint;
+      }
+
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: SshDiagStage.hostKey,
+          label: 'Identité SSH (TOFU)',
+          passed: true,
+          detail: observedTargetFp.isEmpty
+              ? 'Empreinte vérifiée'
+              : observedTargetFp,
+        ),
+      );
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: SshDiagStage.authentication,
+          label: 'Authentification (${node.authKind.label})',
+          passed: true,
+          detail: 'Session authentifiée pour ${node.username}',
+        ),
+      );
+
+      final probeSession = await targetClient
+          .execute('uname -sr 2>/dev/null || echo ok')
+          .timeout(timeout);
+      final stdoutBytes = await probeSession.stdout.fold<List<int>>(
+        <int>[],
+        (acc, chunk) => acc..addAll(chunk),
+      );
+      await probeSession.done.timeout(timeout);
+      final osLine = utf8.decode(stdoutBytes, allowMalformed: true).trim();
+
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: SshDiagStage.shellProbe,
+          label: 'Exécution distante',
+          passed: true,
+          detail: osLine.isEmpty ? 'Shell prêt' : osLine,
+        ),
+      );
+
+      return SshConnectionDiagnosticResult(
+        ok: true,
+        steps: steps,
+        isPrivateNetwork: isPrivate,
+        observedTargetFingerprint: observedTargetFp,
+        observedJumpFingerprint: observedJumpFp,
+        detectedOs: osLine.isEmpty ? null : osLine,
+      );
+    } on HostKeyFirstSeenException catch (e) {
+      if (e.isJumpHost && viaJump) {
+        steps.add(
+          SshConnectionDiagnosticStep(
+            stage: SshDiagStage.bastion,
+            label: 'Bastion (${jumpNode.endpointDisplay})',
+            passed: false,
+            detail: 'Empreinte Bastion non approuvée (${e.fingerprint})',
+          ),
+        );
+        return SshConnectionDiagnosticResult(
+          ok: false,
+          steps: steps,
+          isPrivateNetwork: isPrivate,
+          observedJumpFingerprint: e.fingerprint,
+          pendingTofuJump: e,
+          error: 'Empreinte SSH du Bastion à confirmer (TOFU).',
+        );
+      }
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: SshDiagStage.hostKey,
+          label: 'Identité SSH (TOFU)',
+          passed: false,
+          detail: 'Nouvelle empreinte détectée : ${e.fingerprint}',
+        ),
+      );
+      return SshConnectionDiagnosticResult(
+        ok: false,
+        steps: steps,
+        isPrivateNetwork: isPrivate,
+        observedJumpFingerprint: observedJumpFp,
+        observedTargetFingerprint: e.fingerprint,
+        pendingTofuTarget: e,
+        error: 'Empreinte SSH à approuver (TOFU).',
+      );
+    } on HostKeyMismatchException catch (e) {
+      final isJump = e.isJumpHost && viaJump;
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: isJump ? SshDiagStage.bastion : SshDiagStage.hostKey,
+          label: isJump
+              ? 'Bastion (${jumpNode.endpointDisplay})'
+              : 'Identité SSH (TOFU)',
+          passed: false,
+          detail: 'Empreinte modifiée ! Reçu ${e.actualFingerprint}',
+        ),
+      );
+      return SshConnectionDiagnosticResult(
+        ok: false,
+        steps: steps,
+        isPrivateNetwork: isPrivate,
+        observedJumpFingerprint: isJump ? e.actualFingerprint : observedJumpFp,
+        observedTargetFingerprint: isJump ? observedTargetFp : e.actualFingerprint,
+        mismatchJump: isJump ? e : null,
+        mismatchTarget: isJump ? null : e,
+        error: e.toString(),
+      );
+    } catch (e) {
+      final raw = e.toString();
+      final isAuthFail = raw.contains('Auth') || raw.contains('SSHAuthFail');
+      steps.add(
+        SshConnectionDiagnosticStep(
+          stage: isAuthFail
+              ? SshDiagStage.authentication
+              : SshDiagStage.shellProbe,
+          label: isAuthFail ? 'Authentification' : 'Connexion SSH',
+          passed: false,
+          detail: isAuthFail
+              ? 'Clé refusée ou identifiant/mot de passe invalide.'
+              : raw,
+        ),
+      );
+      return SshConnectionDiagnosticResult(
+        ok: false,
+        steps: steps,
+        isPrivateNetwork: isPrivate,
+        observedJumpFingerprint: observedJumpFp,
+        observedTargetFingerprint: observedTargetFp,
+        error: raw,
+      );
+    } finally {
+      targetClient?.close();
+      jumpClient?.close();
+    }
+  }
+
   /// Executes a single one-shot command over SSH without allocating a PTY.
   Future<SnippetExecutionResult> execOneShot(
     SshNode node,
     String command, {
     SshKeyRecord? key,
     String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
   }) async {
     final sw = Stopwatch()..start();
     final conn = await connect(
       node,
       key: key,
       trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
     );
     try {
       final session = await conn.client.execute(command);
@@ -233,6 +791,7 @@ class SshService {
       );
     } finally {
       conn.client.close();
+      conn.jumpClient?.close();
     }
   }
 
@@ -241,6 +800,9 @@ class SshService {
     SshNode node, {
     SshKeyRecord? key,
     String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
   }) async {
     const probeCmd =
         r'echo "---UPTIME---"; uptime -p 2>/dev/null || uptime; '
@@ -253,6 +815,9 @@ class SshService {
       probeCmd,
       key: key,
       trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
     );
 
     return parseMetricsOutput(res.stdout);
@@ -295,21 +860,33 @@ class SshService {
   }
 
   /// Opens a full interactive PTY session bound to an [xterm.Terminal].
-  Future<({SshTerminalSession session, String fingerprint})> openShellSession(
+  Future<
+      ({
+        SshTerminalSession session,
+        String fingerprint,
+        String? jumpFingerprint,
+      })> openShellSession(
     SshNode node, {
     SshKeyRecord? key,
     String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
     required VoidCallback onClosed,
   }) async {
     final conn = await connect(
       node,
       key: key,
       trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
     );
 
     final terminal = Terminal(maxLines: 5000);
+    final viaLabel = jumpNode != null ? ' via ${jumpNode.label}' : '';
     terminal.write(
-      'Connected to ${node.endpointDisplay} (${node.authKind.label} · TOFU verified)\r\n',
+      'Connected to ${node.endpointDisplay}$viaLabel (${node.authKind.label} · TOFU verified)\r\n',
     );
 
     final shell = await conn.client.shell(
@@ -323,11 +900,16 @@ class SshService {
     final session = SshTerminalSession(
       node: node,
       client: conn.client,
+      jumpClient: conn.jumpClient,
       shell: shell,
       terminal: terminal,
       onClosed: onClosed,
     );
 
-    return (session: session, fingerprint: conn.fingerprint);
+    return (
+      session: session,
+      fingerprint: conn.fingerprint,
+      jumpFingerprint: conn.jumpFingerprint,
+    );
   }
 }

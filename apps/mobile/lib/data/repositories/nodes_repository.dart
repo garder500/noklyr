@@ -5,6 +5,22 @@ import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:uuid/uuid.dart';
 
+/// Resolved credentials and optional Bastion/Relay jump host for connecting
+/// to an [SshNode].
+class SshResolvedContext {
+  const SshResolvedContext({
+    required this.node,
+    this.key,
+    this.jumpNode,
+    this.jumpKey,
+  });
+
+  final SshNode node;
+  final SshKeyRecord? key;
+  final SshNode? jumpNode;
+  final SshKeyRecord? jumpKey;
+}
+
 /// Single source of truth for SSH Nodes, Vault SSH Keys, and Snippets.
 class NodesRepository {
   NodesRepository({
@@ -32,6 +48,45 @@ class NodesRepository {
           ..where((t) => t.id.equals(id)))
         .getSingleOrNull();
     return row == null ? null : _mapNode(row);
+  }
+
+  /// Resolves the private key and optional Bastion/Relay jump host (with
+  /// cycle detection) needed to connect to [node].
+  Future<SshResolvedContext> resolveConnectionContext(SshNode node) async {
+    final key =
+        node.sshKeyId == null ? null : await getKey(node.sshKeyId!);
+
+    final needsJump = node.accessMode == SshAccessMode.bastion ||
+        node.accessMode == SshAccessMode.reverseTunnel;
+    if (!needsJump ||
+        node.jumpHostNodeId == null ||
+        node.jumpHostNodeId!.isEmpty) {
+      return SshResolvedContext(node: node, key: key);
+    }
+
+    if (node.jumpHostNodeId == node.id) {
+      throw StateError('SSH jump host cannot reference the same node.');
+    }
+
+    final jumpNode = await getNode(node.jumpHostNodeId!);
+    if (jumpNode == null) {
+      throw StateError(
+        'Configured SSH jump host (${node.jumpHostNodeId}) no longer exists.',
+      );
+    }
+    if (jumpNode.jumpHostNodeId == node.id) {
+      throw StateError('Circular SSH jump host configuration detected.');
+    }
+
+    final jumpKey =
+        jumpNode.sshKeyId == null ? null : await getKey(jumpNode.sshKeyId!);
+
+    return SshResolvedContext(
+      node: node,
+      key: key,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+    );
   }
 
   Future<SshNode> createNode({

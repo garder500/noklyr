@@ -422,9 +422,13 @@ class LocalToolsRegistry {
   Future<String> _execSshProbe(Map<String, dynamic> args) async {
     final node = await _findNode(args['node']?.toString() ?? '');
     if (node == null) return 'Error: SSH node not found.';
-    final key =
-        node.sshKeyId == null ? null : await nodesRepository.getKey(node.sshKeyId!);
-    final m = await _sshService.fetchAgentlessMetrics(node, key: key);
+    final ctx = await nodesRepository.resolveConnectionContext(node);
+    final m = await _sshService.fetchAgentlessMetrics(
+      ctx.node,
+      key: ctx.key,
+      jumpNode: ctx.jumpNode,
+      jumpKey: ctx.jumpKey,
+    );
     return jsonEncode({
       'node': node.label,
       'uptime': m.uptime,
@@ -439,9 +443,14 @@ class LocalToolsRegistry {
     if (node == null) return 'Error: SSH node not found.';
     final command = args['command']?.toString() ?? '';
     if (command.isEmpty) return 'Error: command is required.';
-    final key =
-        node.sshKeyId == null ? null : await nodesRepository.getKey(node.sshKeyId!);
-    final res = await _sshService.execOneShot(node, command, key: key);
+    final ctx = await nodesRepository.resolveConnectionContext(node);
+    final res = await _sshService.execOneShot(
+      ctx.node,
+      command,
+      key: ctx.key,
+      jumpNode: ctx.jumpNode,
+      jumpKey: ctx.jumpKey,
+    );
     return 'exit=${res.exitCode} (${res.durationMs}ms)\n${res.combinedOutput}';
   }
 
@@ -453,9 +462,14 @@ class LocalToolsRegistry {
     final snippet =
         snippets.where((s) => s.name.toLowerCase() == name).firstOrNull;
     if (snippet == null) return 'Error: Snippet "$name" not found.';
-    final key =
-        node.sshKeyId == null ? null : await nodesRepository.getKey(node.sshKeyId!);
-    final res = await _sshService.execOneShot(node, snippet.command, key: key);
+    final ctx = await nodesRepository.resolveConnectionContext(node);
+    final res = await _sshService.execOneShot(
+      ctx.node,
+      snippet.command,
+      key: ctx.key,
+      jumpNode: ctx.jumpNode,
+      jumpKey: ctx.jumpKey,
+    );
     return 'exit=${res.exitCode}\n${res.combinedOutput}';
   }
 

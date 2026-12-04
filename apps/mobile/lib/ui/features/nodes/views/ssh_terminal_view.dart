@@ -54,6 +54,7 @@ class _SshTerminalViewState extends State<SshTerminalView> {
   Future<void> _ensureConnected(
     SshNode node, {
     String? trustFingerprint,
+    String? jumpTrustFingerprint,
   }) async {
     if (widget.sessionManager.hasSession(node.id)) return;
 
@@ -63,12 +64,25 @@ class _SshTerminalViewState extends State<SshTerminalView> {
     });
 
     try {
-      final key = await widget.nodesViewModel.getKeyForNode(node);
+      final ctx = await widget.repository.resolveConnectionContext(node);
       final result = await widget.sessionManager.openOrReuse(
-        node,
-        key: key,
+        ctx.node,
+        key: ctx.key,
         trustFingerprint: trustFingerprint,
+        jumpNode: ctx.jumpNode,
+        jumpKey: ctx.jumpKey,
+        jumpTrustFingerprint: jumpTrustFingerprint,
       );
+
+      if (result.verifiedJumpFingerprint != null &&
+          result.verifiedJumpFingerprint!.isNotEmpty &&
+          ctx.jumpNode != null &&
+          result.verifiedJumpFingerprint != ctx.jumpNode!.hostKeyFingerprint) {
+        await widget.nodesViewModel.updateNode(
+          ctx.jumpNode!
+              .copyWith(hostKeyFingerprint: result.verifiedJumpFingerprint),
+        );
+      }
 
       if (result.verifiedFingerprint != null &&
           result.verifiedFingerprint!.isNotEmpty &&
@@ -81,7 +95,12 @@ class _SshTerminalViewState extends State<SshTerminalView> {
       if (!mounted) return;
       final trusted = await showTofuFirstSeenDialog(context, e);
       if (trusted && mounted) {
-        await _ensureConnected(node, trustFingerprint: e.fingerprint);
+        await _ensureConnected(
+          node,
+          trustFingerprint: e.isJumpHost ? trustFingerprint : e.fingerprint,
+          jumpTrustFingerprint:
+              e.isJumpHost ? e.fingerprint : jumpTrustFingerprint,
+        );
         return;
       }
       setState(() => _error = 'Connection cancelled (host key not trusted).');
@@ -89,7 +108,13 @@ class _SshTerminalViewState extends State<SshTerminalView> {
       if (!mounted) return;
       final accept = await showTofuMismatchDialog(context, e);
       if (accept && mounted) {
-        await _ensureConnected(node, trustFingerprint: e.actualFingerprint);
+        await _ensureConnected(
+          node,
+          trustFingerprint:
+              e.isJumpHost ? trustFingerprint : e.actualFingerprint,
+          jumpTrustFingerprint:
+              e.isJumpHost ? e.actualFingerprint : jumpTrustFingerprint,
+        );
         return;
       }
       setState(() => _error = 'Connection blocked: SSH host key mismatch.');

@@ -6,6 +6,7 @@ import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/nodes/views/add_node_view.dart';
 import 'package:noklyr/ui/features/nodes/views/ssh_terminal_view.dart';
 import 'package:noklyr/ui/features/nodes/views/tofu_dialog.dart';
 
@@ -73,7 +74,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
     if (mounted) setState(() => _snippets = list);
   }
 
-  Future<void> _probeMetrics({String? trustFingerprint}) async {
+  Future<void> _probeMetrics({
+    String? trustFingerprint,
+    String? jumpTrustFingerprint,
+  }) async {
     final node = _node;
     if (node == null || _probing) return;
     setState(() {
@@ -81,12 +85,22 @@ class _NodeDetailViewState extends State<NodeDetailView> {
       _probeError = null;
     });
     try {
-      final key = await widget.nodesViewModel.getKeyForNode(node);
+      final ctx = await widget.repository.resolveConnectionContext(node);
       final metrics = await widget.sshService.fetchAgentlessMetrics(
-        node,
-        key: key,
+        ctx.node,
+        key: ctx.key,
         trustFingerprint: trustFingerprint,
+        jumpNode: ctx.jumpNode,
+        jumpKey: ctx.jumpKey,
+        jumpTrustFingerprint: jumpTrustFingerprint,
       );
+      if (jumpTrustFingerprint != null &&
+          ctx.jumpNode != null &&
+          jumpTrustFingerprint != ctx.jumpNode!.hostKeyFingerprint) {
+        await widget.nodesViewModel.updateNode(
+          ctx.jumpNode!.copyWith(hostKeyFingerprint: jumpTrustFingerprint),
+        );
+      }
       if (trustFingerprint != null && trustFingerprint != node.hostKeyFingerprint) {
         await widget.nodesViewModel
             .updateNode(node.copyWith(hostKeyFingerprint: trustFingerprint));
@@ -96,7 +110,12 @@ class _NodeDetailViewState extends State<NodeDetailView> {
       if (!mounted) return;
       final ok = await showTofuFirstSeenDialog(context, e);
       if (ok && mounted) {
-        await _probeMetrics(trustFingerprint: e.fingerprint);
+        setState(() => _probing = false);
+        await _probeMetrics(
+          trustFingerprint: e.isJumpHost ? trustFingerprint : e.fingerprint,
+          jumpTrustFingerprint:
+              e.isJumpHost ? e.fingerprint : jumpTrustFingerprint,
+        );
         return;
       }
       setState(() => _probeError = 'Host key not trusted.');
@@ -104,7 +123,13 @@ class _NodeDetailViewState extends State<NodeDetailView> {
       if (!mounted) return;
       final ok = await showTofuMismatchDialog(context, e);
       if (ok && mounted) {
-        await _probeMetrics(trustFingerprint: e.actualFingerprint);
+        setState(() => _probing = false);
+        await _probeMetrics(
+          trustFingerprint:
+              e.isJumpHost ? trustFingerprint : e.actualFingerprint,
+          jumpTrustFingerprint:
+              e.isJumpHost ? e.actualFingerprint : jumpTrustFingerprint,
+        );
         return;
       }
       setState(() => _probeError = 'Blocked: host key mismatch.');
@@ -141,6 +166,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
     SshSnippet snippet, {
     bool confirmed = false,
     String? trustFingerprint,
+    String? jumpTrustFingerprint,
   }) async {
     final node = _node;
     if (node == null) return;
@@ -157,13 +183,23 @@ class _NodeDetailViewState extends State<NodeDetailView> {
     });
 
     try {
-      final key = await widget.nodesViewModel.getKeyForNode(node);
+      final ctx = await widget.repository.resolveConnectionContext(node);
       final res = await widget.sshService.execOneShot(
-        node,
+        ctx.node,
         snippet.command,
-        key: key,
+        key: ctx.key,
         trustFingerprint: trustFingerprint,
+        jumpNode: ctx.jumpNode,
+        jumpKey: ctx.jumpKey,
+        jumpTrustFingerprint: jumpTrustFingerprint,
       );
+      if (jumpTrustFingerprint != null &&
+          ctx.jumpNode != null &&
+          jumpTrustFingerprint != ctx.jumpNode!.hostKeyFingerprint) {
+        await widget.nodesViewModel.updateNode(
+          ctx.jumpNode!.copyWith(hostKeyFingerprint: jumpTrustFingerprint),
+        );
+      }
       if (trustFingerprint != null && trustFingerprint != node.hostKeyFingerprint) {
         await widget.nodesViewModel
             .updateNode(node.copyWith(hostKeyFingerprint: trustFingerprint));
@@ -176,7 +212,9 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         await _runSnippet(
           snippet,
           confirmed: true,
-          trustFingerprint: e.fingerprint,
+          trustFingerprint: e.isJumpHost ? trustFingerprint : e.fingerprint,
+          jumpTrustFingerprint:
+              e.isJumpHost ? e.fingerprint : jumpTrustFingerprint,
         );
         return;
       }
@@ -188,7 +226,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         await _runSnippet(
           snippet,
           confirmed: true,
-          trustFingerprint: e.actualFingerprint,
+          trustFingerprint:
+              e.isJumpHost ? trustFingerprint : e.actualFingerprint,
+          jumpTrustFingerprint:
+              e.isJumpHost ? e.actualFingerprint : jumpTrustFingerprint,
         );
         return;
       }
@@ -247,6 +288,20 @@ class _NodeDetailViewState extends State<NodeDetailView> {
               ],
             ),
             actions: [
+              IconButton(
+                tooltip: 'Modifier le nœud',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AddNodeView(
+                        viewModel: widget.nodesViewModel,
+                        initialNode: node,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.edit_outlined, size: 20),
+              ),
               IconButton(
                 tooltip: 'Delete node',
                 onPressed: () async {

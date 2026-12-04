@@ -36,16 +36,18 @@ class NoklyrSurfaceCard extends StatelessWidget {
         borderRadius: radius,
         border: Border.all(color: borderColor ?? cs.outline, width: 1),
       ),
-      child: onTap == null
-          ? inner
-          : Material(
-              type: MaterialType.transparency,
-              child: InkWell(
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null
+            ? inner
+            : InkWell(
                 borderRadius: radius,
                 onTap: onTap,
                 child: inner,
               ),
-            ),
+      ),
     );
   }
 }

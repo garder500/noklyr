@@ -110,22 +110,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Weekly Revenue'), findsOneWidget);
 
-      // 2. Nodes tab: add a node via Quick Import & add a snippet
+      // 2. Nodes tab: add a node via Quick Import sheet + Ed25519 generator & add a snippet
       await tester.tap(find.text('Nodes'));
       await tester.pumpAndSettle();
       expect(find.text('No SSH nodes yet'), findsOneWidget);
 
       await tester.tap(find.text('+ Node'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Importer'));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(
           TextField,
-          'Paste: ssh deploy@100.64.0.12 -p 2222',
+          'ssh deploy@100.64.0.12 -p 2222',
         ),
         'ssh deploy@100.64.0.12 -p 2222',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save'));
+      await tester.tap(find.text('Appliquer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Générer Ed25519'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();
       expect(find.text('deploy@100.64.0.12:2222'), findsOneWidget);
 

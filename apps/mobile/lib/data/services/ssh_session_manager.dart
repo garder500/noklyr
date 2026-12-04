@@ -17,21 +17,35 @@ class SshSessionManager extends ChangeNotifier {
   bool hasSession(String nodeId) => _sessions.containsKey(nodeId);
 
   /// Opens a new SSH PTY session for [node] or returns the existing live one.
-  Future<({SshTerminalSession session, String? verifiedFingerprint})>
-      openOrReuse(
+  Future<
+      ({
+        SshTerminalSession session,
+        String? verifiedFingerprint,
+        String? verifiedJumpFingerprint,
+      })> openOrReuse(
     SshNode node, {
     SshKeyRecord? key,
     String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
   }) async {
     final existing = _sessions[node.id];
     if (existing != null && !existing.isClosed) {
-      return (session: existing, verifiedFingerprint: null);
+      return (
+        session: existing,
+        verifiedFingerprint: null,
+        verifiedJumpFingerprint: null,
+      );
     }
 
     final result = await _sshService.openShellSession(
       node,
       key: key,
       trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
       onClosed: () {
         notifyListeners();
       },
@@ -42,6 +56,7 @@ class SshSessionManager extends ChangeNotifier {
     return (
       session: result.session,
       verifiedFingerprint: result.fingerprint,
+      verifiedJumpFingerprint: result.jumpFingerprint,
     );
   }
 

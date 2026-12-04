@@ -1,18 +1,25 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 
-/// Screen to create a new SSH node manually or via Quick Import (`ssh user@host -p 2222` / `~/.ssh/config`).
+/// Guided SSH Node creator & editor with minimal essential fields, inline
+/// Ed25519 key generation/PEM import, step-by-step connection diagnostics with
+/// 1-tap TOFU trust, and a collapsed-by-default Private Network / VPN section.
 class AddNodeView extends StatefulWidget {
   const AddNodeView({
     super.key,
     required this.viewModel,
+    this.initialNode,
   });
 
   final NodesViewModel viewModel;
+  final SshNode? initialNode;
 
   @override
   State<AddNodeView> createState() => _AddNodeViewState();
@@ -25,21 +32,55 @@ class _AddNodeViewState extends State<AddNodeView> {
   final _hostCtrl = TextEditingController();
   final _portCtrl = TextEditingController(text: '22');
   final _userCtrl = TextEditingController(text: 'root');
-  final _tagsCtrl = TextEditingController(text: 'Prod');
   final _passwordCtrl = TextEditingController();
+  final _pemCtrl = TextEditingController();
+  final _pemPassphraseCtrl = TextEditingController();
+  final _tunnelPortCtrl = TextEditingController(text: '2222');
+  final _tagsCtrl = TextEditingController();
 
-  SshAuthKind _authKind = SshAuthKind.ed25519Key;
+  bool _usePrivateKey = true;
   String? _selectedKeyId;
+  bool _obscurePassword = true;
+  bool _showPastePem = false;
+  bool _importingPem = false;
+  bool _generatingKey = false;
+  String? _keyActionError;
+  String? _newlyGeneratedPubKey;
+
+  SshAccessMode _accessMode = SshAccessMode.direct;
+  String? _jumpHostNodeId;
+  bool _showAdvancedNetwork = false;
+  int _tunnelCmdTab = 0;
+
+  bool _testing = false;
+  SshConnectionDiagnosticResult? _diagResult;
+  String? _trustedTargetFp;
+  String? _trustedJumpFp;
   bool _saving = false;
+
+  bool get _isEdit => widget.initialNode != null;
 
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialNode;
     final keys = widget.viewModel.keys;
-    if (keys.isNotEmpty) {
+    if (initial != null) {
+      _labelCtrl.text = initial.label;
+      _hostCtrl.text = initial.host;
+      _portCtrl.text = initial.port.toString();
+      _userCtrl.text = initial.username;
+      _usePrivateKey = initial.authKind != SshAuthKind.password;
+      _selectedKeyId = initial.sshKeyId ?? (keys.isNotEmpty ? keys.first.id : null);
+      _passwordCtrl.text = initial.password ?? '';
+      _accessMode = initial.accessMode;
+      _jumpHostNodeId = initial.jumpHostNodeId;
+      _tunnelPortCtrl.text = (initial.tunnelRemotePort ?? 2222).toString();
+      _tagsCtrl.text = initial.tags.join(', ');
+      _trustedTargetFp = initial.hostKeyFingerprint;
+      _showAdvancedNetwork = initial.accessMode != SshAccessMode.direct;
+    } else if (keys.isNotEmpty) {
       _selectedKeyId = keys.first.id;
-    } else {
-      _authKind = SshAuthKind.password;
     }
   }
 
@@ -50,9 +91,65 @@ class _AddNodeViewState extends State<AddNodeView> {
     _hostCtrl.dispose();
     _portCtrl.dispose();
     _userCtrl.dispose();
-    _tagsCtrl.dispose();
     _passwordCtrl.dispose();
+    _pemCtrl.dispose();
+    _pemPassphraseCtrl.dispose();
+    _tunnelPortCtrl.dispose();
+    _tagsCtrl.dispose();
     super.dispose();
+  }
+
+  String _deriveLabel() {
+    final explicit = _labelCtrl.text.trim();
+    if (explicit.isNotEmpty) return explicit;
+    final host = _hostCtrl.text.trim();
+    final user = _userCtrl.text.trim();
+    if (user.isNotEmpty && host.isNotEmpty) return '$user@$host';
+    return host.isNotEmpty ? host : 'ssh-node';
+  }
+
+  SshAuthKind _resolvedAuthKind(List<SshKeyRecord> keys) {
+    if (!_usePrivateKey) return SshAuthKind.password;
+    final key = keys.where((k) => k.id == _selectedKeyId).firstOrNull;
+    if (key != null && key.algorithm.toLowerCase().contains('ed25519')) {
+      return SshAuthKind.ed25519Key;
+    }
+    return SshAuthKind.rsaKey;
+  }
+
+  SshNode _buildDraftNode(List<SshKeyRecord> keys) {
+    final existing = widget.initialNode;
+    final port = int.tryParse(_portCtrl.text.trim()) ?? 22;
+    final tunnelPort = _accessMode == SshAccessMode.reverseTunnel
+        ? (int.tryParse(_tunnelPortCtrl.text.trim()) ?? 2222)
+        : null;
+    final tags = _tagsCtrl.text
+        .split(',')
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final authKind = _resolvedAuthKind(keys);
+
+    return SshNode(
+      id: existing?.id ?? 'draft',
+      label: _deriveLabel(),
+      host: _hostCtrl.text.trim(),
+      port: port,
+      username: _userCtrl.text.trim(),
+      authKind: authKind,
+      sshKeyId: _usePrivateKey ? _selectedKeyId : null,
+      password: _usePrivateKey ? null : _passwordCtrl.text,
+      tags: tags,
+      hostKeyFingerprint: _trustedTargetFp ?? existing?.hostKeyFingerprint,
+      shareWithMcp: existing?.shareWithMcp ?? false,
+      mcpReadonlyPolicy: existing?.mcpReadonlyPolicy ?? ToolPolicy.auto,
+      mcpExecPolicy: existing?.mcpExecPolicy ?? ToolPolicy.confirm,
+      accessMode: _accessMode,
+      jumpHostNodeId:
+          _accessMode == SshAccessMode.direct ? null : _jumpHostNodeId,
+      tunnelRemotePort: tunnelPort,
+      createdAt: existing?.createdAt ?? DateTime.now(),
+    );
   }
 
   void _applyQuickImport(String raw) {
@@ -71,296 +168,1069 @@ class _AddNodeViewState extends State<AddNodeView> {
       if (parsed.username != null && parsed.username!.isNotEmpty) {
         _userCtrl.text = parsed.username!;
       }
+      _diagResult = null;
     });
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
-    try {
-      final tags = _tagsCtrl.text
-          .split(',')
-          .map((t) => t.trim())
-          .where((t) => t.isNotEmpty)
-          .toList();
+  Future<void> _openQuickImportSheet() async {
+    await showNoklyrSheet<void>(
+      context: context,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final cs = Theme.of(sheetCtx).colorScheme;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const NoklyrSectionHeader(
+                title: 'Importer une commande SSH ou QR',
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Collez ssh user@host -p 2222 ou un bloc ~/.ssh/config',
+                style: Theme.of(sheetCtx)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _quickImportCtrl,
+                maxLines: 3,
+                autofocus: true,
+                style: NoklyrTheme.monoStyle(sheetCtx, fontSize: 12)
+                    .copyWith(color: cs.onSurface),
+                decoration: const InputDecoration(
+                  hintText: 'ssh deploy@100.64.0.12 -p 2222',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final mlKit = MlKitToolsService();
+                        try {
+                          final path = await mlKit.capturePhoto();
+                          if (path == null) return;
+                          final codes = await mlKit.scanBarcodeFromFile(path);
+                          String extracted =
+                              codes.isNotEmpty ? codes.first.rawValue : '';
+                          if (extracted.trim().isEmpty) {
+                            final ocr = await mlKit.ocrFromFile(path);
+                            extracted = ocr.text;
+                          }
+                          if (extracted.trim().isNotEmpty && mounted) {
+                            _quickImportCtrl.text = extracted.trim();
+                            setSheetState(() {});
+                          }
+                        } catch (_) {}
+                      },
+                      icon: const Icon(Icons.qr_code_scanner, size: 16),
+                      label: const Text('Scanner QR / Photo'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        _applyQuickImport(_quickImportCtrl.text);
+                        Navigator.of(sheetCtx).pop();
+                      },
+                      child: const Text('Appliquer'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
-      final created = await widget.viewModel.addNode(
-        label: _labelCtrl.text.trim(),
-        host: _hostCtrl.text.trim(),
-        port: int.tryParse(_portCtrl.text.trim()) ?? 22,
-        username: _userCtrl.text.trim(),
-        authKind: _authKind,
-        sshKeyId: _authKind == SshAuthKind.password ? null : _selectedKeyId,
-        password:
-            _authKind == SshAuthKind.password ? _passwordCtrl.text : null,
-        tags: tags,
+  Future<void> _generateEd25519Key() async {
+    if (_generatingKey) return;
+    setState(() {
+      _generatingKey = true;
+      _keyActionError = null;
+    });
+    try {
+      final hostPart =
+          _hostCtrl.text.trim().isEmpty ? 'server' : _hostCtrl.text.trim();
+      final key = await widget.viewModel.generateEd25519Key(
+        label: '$hostPart-ed25519',
+        comment: 'noklyr-$hostPart',
+      );
+      if (mounted) {
+        setState(() {
+          _selectedKeyId = key.id;
+          _showPastePem = false;
+          _newlyGeneratedPubKey = key.publicKeyOpenSsh;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _keyActionError = e.toString());
+    } finally {
+      if (mounted) setState(() => _generatingKey = false);
+    }
+  }
+
+  Future<void> _importPastedPem() async {
+    if (_importingPem) return;
+    setState(() {
+      _importingPem = true;
+      _keyActionError = null;
+    });
+    try {
+      final hostPart =
+          _hostCtrl.text.trim().isEmpty ? 'imported' : _hostCtrl.text.trim();
+      final pass = _pemPassphraseCtrl.text.trim();
+      final key = await widget.viewModel.importPrivateKey(
+        label: '$hostPart-key',
+        privateKeyPem: _pemCtrl.text,
+        passphrase: pass.isEmpty ? null : pass,
+      );
+      if (mounted) {
+        setState(() {
+          _selectedKeyId = key.id;
+          _showPastePem = false;
+          _pemCtrl.clear();
+          _pemPassphraseCtrl.clear();
+          _newlyGeneratedPubKey = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _keyActionError = 'Clé PEM invalide ou protégée : $e');
+      }
+    } finally {
+      if (mounted) setState(() => _importingPem = false);
+    }
+  }
+
+  Future<void> _copyText(String text, String toast) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(toast),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  bool _validateBeforeAction() {
+    if (!_formKey.currentState!.validate()) return false;
+    if (_usePrivateKey && (_selectedKeyId == null || _selectedKeyId!.isEmpty)) {
+      setState(() {
+        _keyActionError =
+            'Sélectionnez, générez ou collez une clé privée SSH.';
+      });
+      return false;
+    }
+    if (_accessMode == SshAccessMode.bastion &&
+        (_jumpHostNodeId == null || _jumpHostNodeId!.isEmpty)) {
+      setState(() {
+        _showAdvancedNetwork = true;
+        _keyActionError = 'Choisissez un serveur Bastion dans Réseau privé.';
+      });
+      return false;
+    }
+    setState(() => _keyActionError = null);
+    return true;
+  }
+
+  Future<void> _testConnection() async {
+    if (_testing || !_validateBeforeAction()) return;
+    setState(() {
+      _testing = true;
+      _diagResult = null;
+    });
+
+    try {
+      final keys = widget.viewModel.keys;
+      final draft = _buildDraftNode(keys);
+      final targetKey =
+          draft.sshKeyId == null ? null : await widget.viewModel.getKeyForNode(draft);
+
+      SshNode? jumpNode;
+      SshKeyRecord? jumpKey;
+      if (draft.jumpHostNodeId != null) {
+        jumpNode = widget.viewModel.allNodes
+            .where((n) => n.id == draft.jumpHostNodeId)
+            .firstOrNull;
+        if (jumpNode != null) {
+          jumpKey = await widget.viewModel.getKeyForNode(jumpNode);
+        }
+      }
+
+      final res = await widget.viewModel.testNodeConnection(
+        draft,
+        key: targetKey,
+        trustFingerprint: _trustedTargetFp,
+        jumpNode: jumpNode,
+        jumpKey: jumpKey,
+        jumpTrustFingerprint: _trustedJumpFp ?? jumpNode?.hostKeyFingerprint,
       );
 
       if (mounted) {
-        Navigator.of(context).pop(created);
+        setState(() {
+          _diagResult = res;
+          if (res.ok && res.observedTargetFingerprint != null) {
+            _trustedTargetFp = res.observedTargetFingerprint;
+          }
+          if (res.ok && res.observedJumpFingerprint != null) {
+            _trustedJumpFp = res.observedJumpFingerprint;
+          }
+        });
       }
     } finally {
-      if (mounted) {
-        setState(() => _saving = false);
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Future<void> _trustDiagnosticFingerprint(SshConnectionDiagnosticResult diag) async {
+    final jumpFp =
+        diag.pendingTofuJump?.fingerprint ?? diag.mismatchJump?.actualFingerprint;
+    final targetFp = diag.pendingTofuTarget?.fingerprint ??
+        diag.mismatchTarget?.actualFingerprint;
+
+    if (jumpFp != null && _jumpHostNodeId != null) {
+      _trustedJumpFp = jumpFp;
+      final jumpNode = widget.viewModel.allNodes
+          .where((n) => n.id == _jumpHostNodeId)
+          .firstOrNull;
+      if (jumpNode != null) {
+        await widget.viewModel.updateNode(
+          jumpNode.copyWith(hostKeyFingerprint: jumpFp),
+        );
       }
+    }
+    if (targetFp != null) {
+      _trustedTargetFp = targetFp;
+    }
+
+    await _testConnection();
+  }
+
+  Future<void> _submit() async {
+    if (_saving || !_validateBeforeAction()) return;
+    setState(() => _saving = true);
+    try {
+      final keys = widget.viewModel.keys;
+      final draft = _buildDraftNode(keys);
+
+      if (_isEdit) {
+        await widget.viewModel.updateNode(draft);
+        if (mounted) Navigator.of(context).pop(draft);
+      } else {
+        final created = await widget.viewModel.addNode(
+          label: draft.label,
+          host: draft.host,
+          port: draft.port,
+          username: draft.username,
+          authKind: draft.authKind,
+          sshKeyId: draft.sshKeyId,
+          password: draft.password,
+          tags: draft.tags,
+          accessMode: draft.accessMode,
+          jumpHostNodeId: draft.jumpHostNodeId,
+          tunnelRemotePort: draft.tunnelRemotePort,
+        );
+        final finalNode = _trustedTargetFp != null &&
+                _trustedTargetFp!.isNotEmpty
+            ? created.copyWith(hostKeyFingerprint: _trustedTargetFp)
+            : created;
+        if (_trustedTargetFp != null && _trustedTargetFp!.isNotEmpty) {
+          await widget.viewModel.updateNode(finalNode);
+        }
+        if (mounted) Navigator.of(context).pop(finalNode);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final sem = NoklyrTheme.semantic(context);
     final cs = Theme.of(context).colorScheme;
-    final keys = widget.viewModel.keys;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('New SSH Node'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _saving ? null : _submit,
-              child: const Text('Save'),
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        final keys = widget.viewModel.keys;
+        if (_usePrivateKey &&
+            _selectedKeyId != null &&
+            keys.every((k) => k.id != _selectedKeyId)) {
+          _selectedKeyId = keys.isNotEmpty ? keys.first.id : null;
+        }
+        final selectedKey =
+            keys.where((k) => k.id == _selectedKeyId).firstOrNull;
+        final otherNodes = widget.viewModel.allNodes
+            .where((n) => n.id != widget.initialNode?.id)
+            .toList();
+        final isPrivateHost = SshService.isPrivateOrOverlayHost(_hostCtrl.text);
+
+        return Scaffold(
+          resizeToAvoidBottomInset: true,
+          appBar: AppBar(
+            title: Text(_isEdit ? 'Modifier le serveur' : 'Nouveau serveur SSH'),
+            actions: [
+              TextButton.icon(
+                onPressed: _openQuickImportSheet,
+                icon: const Icon(Icons.qr_code_scanner, size: 17),
+                label: const Text('Importer'),
+              ),
+            ],
+          ),
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(top: BorderSide(color: sem.borderSubtle)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _testing ? null : _testConnection,
+                      icon: _testing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.network_check, size: 17),
+                      label: Text(_testing ? 'Test...' : 'Tester'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: _saving ? null : _submit,
+                      icon: const Icon(Icons.check, size: 17),
+                      label: Text(
+                        _isEdit ? 'Enregistrer les modifs' : 'Enregistrer',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            children: [
-            // Quick Import Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
+          body: SafeArea(
+            top: false,
+            child: Form(
+              key: _formKey,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
+                  NoklyrSurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Quick Import',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        const Spacer(),
-                        Text(
-                          'ssh CLI / ~/.ssh/config',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _quickImportCtrl,
-                      maxLines: 2,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: InputDecoration(
-                        hintText: 'Paste: ssh deploy@100.64.0.12 -p 2222',
-                        hintStyle: NoklyrTheme.monoStyle(context, fontSize: 11),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        isDense: true,
-                      ),
-                      onChanged: _applyQuickImport,
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final mlKit = MlKitToolsService();
-                          try {
-                            final path = await mlKit.capturePhoto();
-                            if (path == null) return;
-                            final codes = await mlKit.scanBarcodeFromFile(path);
-                            String extracted =
-                                codes.isNotEmpty ? codes.first.rawValue : '';
-                            if (extracted.trim().isEmpty) {
-                              final ocr = await mlKit.ocrFromFile(path);
-                              extracted = ocr.text;
-                            }
-                            if (extracted.trim().isNotEmpty && mounted) {
-                              _quickImportCtrl.text = extracted.trim();
-                              _applyQuickImport(extracted.trim());
-                            }
-                          } catch (_) {}
-                        },
-                        icon: const Icon(
-                          Icons.document_scanner_outlined,
-                          size: 15,
-                        ),
-                        label: const Text('Scan Terminal Photo / QR (ML Kit)'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Connection Details Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFormField(
-                      controller: _labelCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Label',
-                        hintText: 'vps-prod-eu',
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextFormField(
-                            controller: _hostCtrl,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 13)
-                                .copyWith(color: cs.onSurface),
-                            decoration: const InputDecoration(
-                              labelText: 'Host / IP',
-                              hintText: '100.64.0.12',
+                        const NoklyrSectionHeader(title: 'Connexion'),
+                        const SizedBox(height: 10),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                controller: _hostCtrl,
+                                keyboardType: TextInputType.url,
+                                style: NoklyrTheme.monoStyle(context, fontSize: 13)
+                                    .copyWith(color: cs.onSurface),
+                                decoration: const InputDecoration(
+                                  labelText: 'Hôte / IP',
+                                  hintText: '100.64.0.12 ou api.exemple.com',
+                                ),
+                                onChanged: (_) => setState(() => _diagResult = null),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
+                                        ? 'Requis'
+                                        : null,
+                              ),
                             ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Required'
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _portCtrl,
-                            keyboardType: TextInputType.number,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 13)
-                                .copyWith(color: cs.onSurface),
-                            decoration: const InputDecoration(
-                              labelText: 'Port',
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _portCtrl,
+                                keyboardType: TextInputType.number,
+                                style: NoklyrTheme.monoStyle(context, fontSize: 13)
+                                    .copyWith(color: cs.onSurface),
+                                decoration: const InputDecoration(labelText: 'Port'),
+                                validator: (v) {
+                                  final p = int.tryParse((v ?? '').trim());
+                                  if (p == null || p < 1 || p > 65535) {
+                                    return 'Invalide';
+                                  }
+                                  return null;
+                                },
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _userCtrl,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 13)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Username',
-                        hintText: 'deploy',
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _tagsCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Tags (comma-separated)',
-                        hintText: 'Prod, Tailscale',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Authentication Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Authentication',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<SshAuthKind>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: SshAuthKind.ed25519Key,
-                            label: Text('Ed25519', maxLines: 1, softWrap: false),
-                          ),
-                          ButtonSegment(
-                            value: SshAuthKind.rsaKey,
-                            label: Text('RSA', maxLines: 1, softWrap: false),
-                          ),
-                          ButtonSegment(
-                            value: SshAuthKind.password,
-                            label: Text('Password', maxLines: 1, softWrap: false),
+                        if (isPrivateHost) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: sem.accentMuted,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: sem.accent.withValues(alpha: 0.3),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.vpn_lock, size: 15, color: sem.accent),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'IP privée / Overlay VPN détectée : connexion directe possible si Tailscale/WireGuard est actif, sinon utilisez Réseau privé ci-dessous.',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(color: cs.onSurface),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
-                        selected: {_authKind},
-                        onSelectionChanged: (set) {
-                          setState(() => _authKind = set.first);
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (_authKind == SshAuthKind.password)
-                      TextFormField(
-                        controller: _passwordCtrl,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Password (encrypted in SQLCipher)',
-                        ),
-                      )
-                    else if (keys.isEmpty)
-                      Text(
-                        'No SSH keys in Vault yet. Add a PEM key in Vault → SSH Keys, or switch to Password.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _userCtrl,
+                                style: NoklyrTheme.monoStyle(context, fontSize: 13)
+                                    .copyWith(color: cs.onSurface),
+                                decoration: const InputDecoration(
+                                  labelText: 'Utilisateur',
+                                  hintText: 'root / ubuntu / deploy',
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
+                                        ? 'Requis'
+                                        : null,
+                              ),
                             ),
-                      )
-                    else
-                      DropdownButtonFormField<String>(
-                        initialValue: _selectedKeyId ?? keys.first.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Vault SSH Key',
-                        ),
-                        items: keys
-                            .map(
-                              (k) => DropdownMenuItem(
-                                value: k.id,
-                                child: Text(
-                                  '${k.label} (${k.algorithm})',
-                                  overflow: TextOverflow.ellipsis,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _labelCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Alias (optionnel)',
+                                  hintText: 'Auto si vide',
                                 ),
                               ),
-                            )
-                            .toList(),
-                        onChanged: (v) => setState(() => _selectedKeyId = v),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildAuthSection(context, keys, selectedKey),
+                  if (_keyActionError != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: sem.dangerBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: sem.danger.withValues(alpha: 0.4),
+                        ),
                       ),
+                      child: Text(
+                        _keyActionError!,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: sem.danger),
+                      ),
+                    ),
                   ],
+                  if (_diagResult != null) ...[
+                    const SizedBox(height: 12),
+                    _buildDiagnosticCard(context, _diagResult!),
+                  ],
+                  const SizedBox(height: 12),
+                  _buildAdvancedNetworkCard(context, otherNodes),
+                ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAuthSection(
+    BuildContext context,
+    List<SshKeyRecord> keys,
+    SshKeyRecord? selectedKey,
+  ) {
+    final sem = NoklyrTheme.semantic(context);
+    final cs = Theme.of(context).colorScheme;
+    final pubKeyPreview = _newlyGeneratedPubKey ?? selectedKey?.publicKeyOpenSsh;
+
+    return NoklyrSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const NoklyrSectionHeader(title: 'Authentification'),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: true,
+                  icon: Icon(Icons.vpn_key_outlined, size: 16),
+                  label: Text('Clé privée'),
+                ),
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: Icon(Icons.password, size: 16),
+                  label: Text('Mot de passe'),
+                ),
+              ],
+              selected: {_usePrivateKey},
+              onSelectionChanged: (sel) {
+                setState(() {
+                  _usePrivateKey = sel.first;
+                  _keyActionError = null;
+                });
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_usePrivateKey) ...[
+            if (keys.isNotEmpty)
+              DropdownButtonFormField<String>(
+                initialValue: _selectedKeyId ?? keys.first.id,
+                decoration: const InputDecoration(
+                  labelText: 'Clé du Vault',
+                ),
+                items: [
+                  for (final k in keys)
+                    DropdownMenuItem(
+                      value: k.id,
+                      child: Text(
+                        '${k.label} (${k.algorithm})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) {
+                  setState(() {
+                    _selectedKeyId = v;
+                    _newlyGeneratedPubKey = null;
+                    _keyActionError = null;
+                  });
+                },
+              )
+            else
+              Text(
+                'Aucune clé SSH enregistrée : générez une Ed25519 en 1 tap ou collez votre clé PEM.',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _generatingKey ? null : _generateEd25519Key,
+                  icon: _generatingKey
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_fix_high, size: 15),
+                  label: const Text('Générer Ed25519'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      setState(() => _showPastePem = !_showPastePem),
+                  icon: const Icon(Icons.content_paste, size: 15),
+                  label: Text(
+                    _showPastePem ? 'Fermer import PEM' : 'Coller PEM',
+                  ),
+                ),
+              ],
+            ),
+            if (pubKeyPreview != null && pubKeyPreview.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: sem.surfaceElevated,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: sem.borderSubtle),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Clé publique à autoriser sur le serveur',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () => _copyText(
+                            pubKeyPreview,
+                            'Clé publique copiée (~/.ssh/authorized_keys)',
+                          ),
+                          icon: const Icon(Icons.copy, size: 14),
+                          label: const Text('Copier'),
+                        ),
+                      ],
+                    ),
+                    SelectableText(
+                      pubKeyPreview,
+                      maxLines: 2,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                          .copyWith(color: cs.onSurface),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (_showPastePem) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _pemCtrl,
+                maxLines: 4,
+                style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                    .copyWith(color: cs.onSurface),
+                decoration: const InputDecoration(
+                  labelText: 'Clé privée PEM (OpenSSH / RSA / ECDSA)',
+                  hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _pemPassphraseCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Passphrase (optionnel)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _importingPem ? null : _importPastedPem,
+                    child: Text(_importingPem ? '...' : 'Importer clé'),
+                  ),
+                ],
+              ),
+            ],
+          ] else ...[
+            TextFormField(
+              controller: _passwordCtrl,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                labelText: 'Mot de passe SSH',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+              validator: (v) {
+                if (!_usePrivateKey && (v == null || v.isEmpty)) {
+                  return 'Requis pour connexion par mot de passe';
+                }
+                return null;
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiagnosticCard(
+    BuildContext context,
+    SshConnectionDiagnosticResult diag,
+  ) {
+    final sem = NoklyrTheme.semantic(context);
+    final hasTofuPrompt = diag.pendingTofuTarget != null ||
+        diag.pendingTofuJump != null ||
+        diag.mismatchTarget != null ||
+        diag.mismatchJump != null;
+
+    return NoklyrSurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              NoklyrStatusPill(
+                label: diag.ok ? 'Connexion validée' : 'Échec diagnostic',
+                tone: diag.ok ? NoklyrTone.success : NoklyrTone.danger,
+              ),
+              const Spacer(),
+              if (diag.detectedOs != null)
+                Text(
+                  diag.detectedOs!,
+                  style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final step in diag.steps)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    step.passed
+                        ? Icons.check_circle_outline
+                        : Icons.error_outline,
+                    size: 16,
+                    color: step.passed ? sem.success : sem.danger,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          step.label,
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          step.detail,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (hasTofuPrompt) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _testing
+                    ? null
+                    : () => _trustDiagnosticFingerprint(diag),
+                icon: const Icon(Icons.verified_user_outlined, size: 16),
+                label: Text(
+                  (diag.mismatchTarget != null || diag.mismatchJump != null)
+                      ? 'Accepter la nouvelle empreinte et re-tester'
+                      : 'Faire confiance à cette empreinte et re-tester',
                 ),
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdvancedNetworkCard(
+    BuildContext context,
+    List<SshNode> otherNodes,
+  ) {
+    final sem = NoklyrTheme.semantic(context);
+    final selectedRelay = otherNodes
+        .where((n) => n.id == _jumpHostNodeId)
+        .firstOrNull;
+    final parsedTunnelPort =
+        int.tryParse(_tunnelPortCtrl.text.trim()) ?? 2222;
+
+    return NoklyrSurfaceCard(
+      padding: EdgeInsets.zero,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          initiallyExpanded: _showAdvancedNetwork,
+          onExpansionChanged: (v) => setState(() => _showAdvancedNetwork = v),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Réseau privé / VPN (Avancé)',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              NoklyrStatusPill(
+                label: _accessMode.label,
+                tone: _accessMode == SshAccessMode.direct
+                    ? NoklyrTone.neutral
+                    : NoklyrTone.accent,
+              ),
+            ],
+          ),
+          subtitle: Text(
+            'Tailscale / WireGuard, Bastion / Jump Host ou Tunnel sortant NAT',
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+          children: [
+            RadioGroup<SshAccessMode>(
+              groupValue: _accessMode,
+              onChanged: (v) {
+                if (v == null) return;
+                setState(() {
+                  _accessMode = v;
+                  _diagResult = null;
+                });
+              },
+              child: Column(
+                children: [
+                  for (final mode in SshAccessMode.values)
+                    RadioListTile<SshAccessMode>(
+                      value: mode,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        mode.label,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        switch (mode) {
+                          SshAccessMode.direct =>
+                            'Connexion directe ou via VPN actif sur le téléphone (Tailscale, WireGuard, ZeroTier).',
+                          SshAccessMode.bastion =>
+                            'Passe par un nœud Bastion SSH existant via forwardLocal natif.',
+                          SshAccessMode.reverseTunnel =>
+                            'Le serveur privé ouvre un tunnel sortant ssh -R vers un port relai.',
+                        },
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (_accessMode == SshAccessMode.bastion) ...[
+              const SizedBox(height: 8),
+              if (otherNodes.isEmpty)
+                Text(
+                  'Ajoutez d’abord un premier serveur public/VPN qui servira de Bastion.',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: sem.warning),
+                )
+              else
+                DropdownButtonFormField<String>(
+                  initialValue: otherNodes.any((n) => n.id == _jumpHostNodeId)
+                      ? _jumpHostNodeId
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'Nœud Bastion / Jump Host',
+                  ),
+                  items: [
+                    for (final n in otherNodes)
+                      DropdownMenuItem(
+                        value: n.id,
+                        child: Text('${n.label} (${n.endpointDisplay})'),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _jumpHostNodeId = v;
+                    _trustedJumpFp = null;
+                    _diagResult = null;
+                  }),
+                ),
+            ],
+            if (_accessMode == SshAccessMode.reverseTunnel) ...[
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _tunnelPortCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Port du tunnel sur le relai',
+                  hintText: '2222',
+                ),
+                onChanged: (_) => setState(() {}),
+                validator: (v) {
+                  if (_accessMode != SshAccessMode.reverseTunnel) return null;
+                  final p = int.tryParse((v ?? '').trim());
+                  if (p == null || p < 1 || p > 65535) return 'Port invalide';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String?>(
+                initialValue: otherNodes.any((n) => n.id == _jumpHostNodeId)
+                    ? _jumpHostNodeId
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Passer par un nœud Relai SSH (recommandé)',
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Connexion directe à Hôte:PortTunnel'),
+                  ),
+                  for (final n in otherNodes)
+                    DropdownMenuItem<String?>(
+                      value: n.id,
+                      child: Text('${n.label} (${n.endpointDisplay})'),
+                    ),
+                ],
+                onChanged: (v) => setState(() {
+                  _jumpHostNodeId = v;
+                  _trustedJumpFp = null;
+                  _diagResult = null;
+                }),
+              ),
+              if (selectedRelay != null) ...[
+                const SizedBox(height: 10),
+                _buildReverseTunnelGuide(
+                  context,
+                  relayNode: selectedRelay,
+                  remotePort: parsedTunnelPort,
+                ),
+              ],
+            ],
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _tagsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Tags (optionnel, séparés par virgule)',
+                hintText: 'homelab, eu-west',
+              ),
+            ),
+          ],
         ),
-        ),
+      ),
+    );
+  }
+
+  Widget _buildReverseTunnelGuide(
+    BuildContext context, {
+    required SshNode relayNode,
+    required int remotePort,
+  }) {
+    final sem = NoklyrTheme.semantic(context);
+    final cmds = SshReverseTunnelHelper.buildCommands(
+      relayNode: relayNode,
+      remotePort: remotePort,
+      localTargetPort: int.tryParse(_portCtrl.text.trim()) ?? 22,
+    );
+    final selectedText = switch (_tunnelCmdTab) {
+      1 => cmds.autosshCmd,
+      2 => cmds.systemdUnit,
+      _ => cmds.forwardCmd,
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: sem.surfaceElevated,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: sem.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'À lancer sur la machine isolée :',
+                style: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () =>
+                    _copyText(selectedText, 'Commande tunnel copiée'),
+                icon: const Icon(Icons.copy, size: 14),
+                label: const Text('Copier'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('ssh -R'),
+                selected: _tunnelCmdTab == 0,
+                onSelected: (_) => setState(() => _tunnelCmdTab = 0),
+              ),
+              ChoiceChip(
+                label: const Text('autossh'),
+                selected: _tunnelCmdTab == 1,
+                onSelected: (_) => setState(() => _tunnelCmdTab = 1),
+              ),
+              ChoiceChip(
+                label: const Text('systemd'),
+                selected: _tunnelCmdTab == 2,
+                onSelected: (_) => setState(() => _tunnelCmdTab = 2),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            selectedText,
+            style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                .copyWith(color: Theme.of(context).colorScheme.onSurface),
+          ),
+        ],
       ),
     );
   }

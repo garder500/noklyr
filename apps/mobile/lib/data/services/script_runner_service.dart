@@ -130,11 +130,7 @@ class ScriptRunnerService {
       throw Exception('SSH execution denied by node policy on ${node.label}.');
     }
 
-    SshKeyRecord? key;
-    if (node.sshKeyId != null && node.sshKeyId!.isNotEmpty) {
-      final keys = await nodesRepository.listKeys();
-      key = keys.where((k) => k.id == node.sshKeyId).firstOrNull;
-    }
+    final ctx = await nodesRepository.resolveConnectionContext(node);
 
     final b64Script = base64Encode(utf8.encode(script));
     final b64Args = base64Encode(utf8.encode(jsonEncode(args)));
@@ -142,7 +138,13 @@ class ScriptRunnerService {
         'NOKLYR_ARGS=\$(echo "$b64Args" | base64 -d) sh -c "\$(echo "$b64Script" | base64 -d)"';
 
     final out = await _sshService
-        .execOneShot(node, remoteCmd, key: key)
+        .execOneShot(
+          ctx.node,
+          remoteCmd,
+          key: ctx.key,
+          jumpNode: ctx.jumpNode,
+          jumpKey: ctx.jumpKey,
+        )
         .timeout(Duration(seconds: timeoutSeconds));
 
     return {
