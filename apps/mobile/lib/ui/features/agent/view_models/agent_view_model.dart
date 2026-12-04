@@ -331,21 +331,48 @@ class AgentViewModel extends ChangeNotifier {
   // External MCP Servers
   // ---------------------------------------------------------------------------
 
+  Future<McpProbeResult> probeExternalMcpServer({
+    required String url,
+    String? authHeader,
+  }) {
+    return _mcpClient.probeServer(url: url, authHeader: authHeader);
+  }
+
   Future<ExternalMcpServer> addExternalMcpServer({
     required String label,
     required String url,
     String? authHeader,
     ToolPolicy defaultPolicy = ToolPolicy.confirm,
+    List<Map<String, dynamic>>? discoveredTools,
   }) async {
-    final created = await _repository.createExternalMcpServer(
+    var created = await _repository.createExternalMcpServer(
       label: label,
       url: url,
       authHeader: authHeader,
       defaultPolicy: defaultPolicy,
     );
+    if (discoveredTools != null && discoveredTools.isNotEmpty) {
+      created = created.copyWith(
+        cachedToolsJson: jsonEncode(discoveredTools),
+        lastSyncedAt: DateTime.now(),
+      );
+      await _repository.updateExternalMcpServer(created);
+    }
     _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
     notifyListeners();
     return created;
+  }
+
+  Future<void> updateExternalMcpServer(ExternalMcpServer server) async {
+    await _repository.updateExternalMcpServer(server);
+    _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
+    notifyListeners();
   }
 
   Future<int> syncExternalMcpServerTools(ExternalMcpServer server) async {
