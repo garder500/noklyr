@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/services/tool_router.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Unified streaming event emitted by Anthropic, OpenAI-compatible, and Gateway WS backends.
@@ -663,6 +664,8 @@ class AgentClientService {
       sysBuf.write(
         '\n\nTo use any Noklyr tool (ssh, storage, web, memory, reminders, games...), output ONLY:\n'
         '<tool_call>{"name":"run_tool","arguments":{"query":"keywords","task":"what to do"}}</tool_call>\n'
+        'For an MCP tool, put the MCP server name + tool keywords in "query".'
+        '${ToolRouter.mcpLabels(tools).isEmpty ? '' : '\nConnected MCP servers: ${ToolRouter.mcpLabels(tools).join(', ')}.'}\n'
         'Otherwise answer normally.',
       );
     }

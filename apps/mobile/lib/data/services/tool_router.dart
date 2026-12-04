@@ -30,11 +30,25 @@ class ToolRouter {
     source: HarnessToolSource.localMemory,
   );
 
-  static List<String> _tokens(String s) => RegExp(r'[a-z0-9]+')
-      .allMatches(s.toLowerCase().replaceAll('_', ' '))
-      .map((m) => m.group(0)!)
-      .where((t) => t.length > 1)
-      .toList();
+  static const _stop = {
+    'get', 'set', 'list', 'run', 'tool', 'tools', 'mcp', 'the', 'and', 'for',
+    'status', 'state', 'info', 'do', 'to', 'of', 'me', 'my', 'un', 'une',
+    'le', 'la', 'les', 'de', 'des', 'du', 'etat', 'donne', 'give',
+  };
+
+  static List<String> _tokens(String s, {bool filter = true}) =>
+      RegExp(r'[a-z0-9]+')
+          .allMatches(s.toLowerCase().replaceAll('_', ' '))
+          .map((m) => m.group(0)!)
+          .where((t) => t.length > 1 && (!filter || !_stop.contains(t)))
+          .toList();
+
+  /// Labels of connected MCP servers (shown to the model so it can name them).
+  static List<String> mcpLabels(List<HarnessToolDefinition> tools) => {
+        for (final t in tools)
+          if (t.source == HarnessToolSource.externalMcp)
+            RegExp(r'^\[MCP ([^\]]+)\]').firstMatch(t.description)?.group(1) ?? '',
+      }.where((l) => l.isNotEmpty).toList();
 
   /// Returns tools sorted by BM25 relevance (best first, score > 0 only).
   static List<HarnessToolDefinition> rank(
@@ -42,7 +56,8 @@ class ToolRouter {
     List<HarnessToolDefinition> tools, {
     int limit = 3,
   }) {
-    final q = _tokens(query);
+    var q = _tokens(query);
+    if (q.isEmpty) q = _tokens(query, filter: false);
     if (q.isEmpty || tools.isEmpty) return const [];
     final docs = <List<String>>[
       for (final t in tools)
