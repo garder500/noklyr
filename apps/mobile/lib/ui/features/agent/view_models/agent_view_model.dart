@@ -375,6 +375,16 @@ class AgentViewModel extends ChangeNotifier {
     return created;
   }
 
+  /// Globally enable / disable an MCP server (all assistants) and rebuild tools.
+  Future<void> setMcpEnabled(ExternalMcpServer server, bool enabled) async {
+    await _repository.updateExternalMcpServer(server.copyWith(enabled: enabled));
+    _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
+    notifyListeners();
+  }
+
   Future<void> updateExternalMcpServer(ExternalMcpServer server) async {
     await _repository.updateExternalMcpServer(server);
     _mcpServers = await _repository.listExternalMcpServers();
@@ -741,7 +751,59 @@ class AgentViewModel extends ChangeNotifier {
     } catch (_) {}
     final query = '${meta['query'] ?? ''} ${meta['task'] ?? ''}';
     final task = (meta['task'] ?? meta['query'] ?? '').toString();
-    final best = ToolRouter.rank(query, _activeTools).firstOrNull;
+    // If the query names a connected MCP server, only search that server's tools.
+    final label = ToolRouter.matchLabel(query, _activeTools);
+    HarnessToolDefinition? best;
+    if (label != null) {
+      final pool = ToolRouter.serverTools(label, _activeTools);
+      final rest = ToolRouter.stripLabel(query, label);
+      best = rest.isEmpty ? null : ToolRouter.rank(rest, pool).firstOrNull;
+      if (best == null) {
+        final names = [
+          for (final t in pool.take(30))
+            t.name.replaceFirst(RegExp(r'^mcp__[^_]+(?:_[^_]+)*?__'), ''),
+        ];
+        return AgentToolCallEvent(
+          toolCallId: c.toolCallId,
+          name: ToolRouter.noMatchName,
+          input: jsonEncode({
+            'query': query.trim(),
+            'mcp_servers': [label],
+            'hint': 'MCP server "$label" is connected with ${pool.length} tools: '
+                '${names.join(', ')}. Call run_tool again with query="$label <tool keywords>".',
+          }),
+        );
+      }
+    } else if (ToolRouter.mentionsMcp(query)) {
+      // "MCP" without a server name: search only MCP tools, else describe them.
+      final pool = ToolRouter.allMcpTools(_activeTools);
+      best = ToolRouter.rank(query, pool).firstOrNull;
+      if (best == null) {
+        final labels = ToolRouter.mcpLabels(_activeTools);
+        final issues = _toolsRegistry.mcpIssues;
+        final overview = [
+          for (final l in labels)
+            '"$l" (${ToolRouter.serverTools(l, _activeTools).length} tools)',
+        ];
+        return AgentToolCallEvent(
+          toolCallId: c.toolCallId,
+          name: ToolRouter.noMatchName,
+          input: jsonEncode({
+            'query': query.trim(),
+            'mcp_servers': labels,
+            'hint': overview.isEmpty
+                ? 'No MCP tools are loaded on this assistant.'
+                    '${issues.isEmpty ? '' : ' MCP problem: ${issues.join(' | ')}'}'
+                : 'Connected MCP servers: ${overview.join(', ')}. '
+                    'Tell the user which servers are connected; to use one, call '
+                    'run_tool with query="<server name> <tool keywords>".'
+                    '${issues.isEmpty ? '' : ' Issues: ${issues.join(' | ')}'}',
+          }),
+        );
+      }
+    } else {
+      best = ToolRouter.rank(query, _activeTools).firstOrNull;
+    }
     if (best == null) {
       final labels = ToolRouter.mcpLabels(_activeTools);
       return AgentToolCallEvent(
@@ -752,6 +814,7 @@ class AgentViewModel extends ChangeNotifier {
           'mcp_servers': labels,
           'hint': labels.isEmpty
               ? 'No tool matches. No MCP tools are loaded.'
+                  '${_toolsRegistry.mcpIssues.isEmpty ? '' : ' MCP problem: ${_toolsRegistry.mcpIssues.join(' | ')}'}'
               : 'No tool matches. Connected MCP servers: ${labels.join(', ')}.',
         }),
       );

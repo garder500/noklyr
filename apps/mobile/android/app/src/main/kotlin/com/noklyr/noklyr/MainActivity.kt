@@ -454,6 +454,17 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "memoryInfo" -> {
+                        scope.launch {
+                            val info = try {
+                                localLlmBridge.memorySnapshot()
+                            } catch (e: Exception) {
+                                mapOf("error" to (e.message ?: "memoryInfo failed"))
+                            }
+                            withContext(Dispatchers.Main) { result.success(info) }
+                        }
+                    }
+
                     "unload" -> {
                         scope.launch {
                             localLlmBridge.unload()

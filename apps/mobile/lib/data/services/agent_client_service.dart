@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/services/tool_result_formatter.dart';
 import 'package:noklyr/data/services/tool_router.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
@@ -232,7 +233,7 @@ class AgentClientService {
                 {
                   'type': 'tool_result',
                   'tool_use_id': callId,
-                  'content': msg.toolOutput!,
+                  'content': _compactForRemote(msg.toolOutput!),
                 },
               ],
             });
@@ -428,6 +429,21 @@ class AgentClientService {
   // 2. OpenAI-Compatible HTTP SSE (with tool calling & usage)
   // ---------------------------------------------------------------------------
 
+  /// Token saver for remote models: JSON tool results are re-written as compact
+  /// "key: value" text (no quotes/braces/indentation, nulls dropped). Deterministic,
+  /// so the provider's prompt cache still hits on later turns.
+  static String _compactForRemote(String output) => ToolResultFormatter.format(
+        output,
+        maxString: 4000,
+        collapseWhitespace: false,
+      );
+
+  /// Reasoning ("thinking") of the response that issued each tool call, with
+  /// the field name the provider used (`reasoning_content`: DeepSeek, Kimi,
+  /// Qwen, GLM, vLLM/SGLang; `reasoning`: OpenRouter & co). Thinking models
+  /// reject follow-up tool turns (HTTP 400) unless it is passed back.
+  final Map<String, ({String field, String text})> _reasoningByCallId = {};
+
   Stream<AgentStreamEvent> streamOpenAiCompatible({
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
@@ -435,6 +451,16 @@ class AgentClientService {
     List<AgentAttachment> latestAttachments = const [],
   }) async* {
     final uri = _resolveOpenAiUri(endpoint.baseUrl);
+    final isDeepSeek = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
+        .toLowerCase()
+        .contains('deepseek');
+    // Only send the field to providers that use it (strict APIs may reject it).
+    // Unknown call (e.g. after an app restart): DeepSeek still requires the field.
+    Map<String, String> reasoningFor(String callId) {
+      final r = _reasoningByCallId[callId];
+      if (r != null) return {r.field: r.text};
+      return isDeepSeek ? {'reasoning_content': ''} : const {};
+    }
     final messages = <Map<String, dynamic>>[
       if (endpoint.systemPrompt != null &&
           endpoint.systemPrompt!.trim().isNotEmpty)
@@ -448,6 +474,7 @@ class AgentClientService {
           {
             'role': 'assistant',
             'content': null,
+            ...reasoningFor(msg.toolCallId ?? msg.id),
             'tool_calls': [
               {
                 'id': msg.toolCallId ?? msg.id,
@@ -463,7 +490,7 @@ class AgentClientService {
             {
               'role': 'tool',
               'tool_call_id': msg.toolCallId ?? msg.id,
-              'content': msg.toolOutput!,
+              'content': _compactForRemote(msg.toolOutput!),
             },
         ],
     ];
@@ -521,6 +548,8 @@ class AgentClientService {
 
     // Accumulate streamed OpenAI tool_calls by index before emitting complete calls.
     final pendingCalls = <int, ({String id, String name, StringBuffer args})>{};
+    final reasoning = StringBuffer();
+    var reasoningField = 'reasoning_content';
 
     final lineStream = response.stream
         .transform(utf8.decoder)
@@ -565,6 +594,14 @@ class AgentClientService {
           yield AgentTextDeltaEvent(content);
         }
 
+        for (final field in const ['reasoning_content', 'reasoning']) {
+          final r = delta[field];
+          if (r is String && r.isNotEmpty) {
+            reasoning.write(r);
+            reasoningField = field;
+          }
+        }
+
         final toolCalls = delta['tool_calls'];
         if (toolCalls is List) {
           for (final tc in toolCalls.whereType<Map<String, dynamic>>()) {
@@ -590,6 +627,10 @@ class AgentClientService {
     }
 
     for (final entry in pendingCalls.values) {
+      if (reasoning.isNotEmpty) {
+        _reasoningByCallId[entry.id] =
+            (field: reasoningField, text: reasoning.toString());
+      }
       yield AgentToolCallEvent(
         toolCallId: entry.id,
         name: entry.name,
@@ -602,6 +643,55 @@ class AgentClientService {
   // ---------------------------------------------------------------------------
   // 2b. On-Device Local LLM (Google AI Edge MediaPipe `tasks-genai` / AICore)
   // ---------------------------------------------------------------------------
+
+  static const _digestThreshold = 1500;
+  static const _digestChunk = 2400; // ~800 tokens of JSON per call
+  static const _digestMaxChunks = 8;
+
+  /// Digest of long tool outputs, keyed by tool message id (computed once).
+  final Map<String, String> _toolDigests = {};
+
+  /// Splits [output] into chunks, asks the local model to extract what is
+  /// useful for [question] from each one, and joins the notes.
+  Future<String> _digestToolOutput({
+    required AgentEndpoint endpoint,
+    required String toolName,
+    required String output,
+    required String question,
+  }) async {
+    // Cut on line boundaries so a "key: value" line is never split.
+    final chunks = <String>[];
+    var cur = StringBuffer();
+    for (final line in const LineSplitter().convert(output)) {
+      if (cur.length + line.length + 1 > _digestChunk && cur.isNotEmpty) {
+        chunks.add(cur.toString());
+        cur = StringBuffer();
+      }
+      cur.writeln(line.length > _digestChunk ? line.substring(0, _digestChunk) : line);
+    }
+    if (cur.isNotEmpty) chunks.add(cur.toString());
+    final notes = <String>[];
+    for (var i = 0; i < chunks.length && i < _digestMaxChunks; i++) {
+      try {
+        final r = await completeLocalOnce(
+          endpoint: endpoint,
+          system:
+              'You read part ${i + 1}/${chunks.length} of the result of tool "$toolName". '
+              'Extract ONLY the facts useful to answer the user\'s request: "$question". '
+              'Keep names, numbers and states exactly. At most 6 short lines. '
+              'If nothing is useful, reply "-".',
+          user: chunks[i],
+        );
+        final t = r.trim();
+        if (t.isNotEmpty && t != '-') notes.add(t);
+      } catch (_) {}
+    }
+    if (chunks.length > _digestMaxChunks) {
+      notes.add('[${chunks.length - _digestMaxChunks} more parts not read]');
+    }
+    return 'Summary of $toolName result (${output.length} chars, '
+        '${chunks.length} parts):\n${notes.isEmpty ? '(nothing relevant)' : notes.join('\n')}';
+  }
 
   /// One-shot local generation (used by the 1-tool sub-agent).
   Future<String> completeLocalOnce({
@@ -646,6 +736,23 @@ class AgentClientService {
       return;
     }
 
+    // Small on-device models (Gemma E2B...) rarely decide to call a tool on
+    // their own. When the user explicitly names MCP / a connected server,
+    // skip the model's decision and route deterministically via run_tool.
+    final last = history.isEmpty ? null : history.last;
+    if (tools.isNotEmpty &&
+        last != null &&
+        last.role == AgentMessageRole.user &&
+        ToolRouter.shouldForceRoute(last.content, tools)) {
+      yield AgentToolCallEvent(
+        toolCallId: 'local_forced_0',
+        name: ToolRouter.metaToolName,
+        input: jsonEncode({'query': last.content, 'task': last.content}),
+      );
+      yield const AgentDoneEvent();
+      return;
+    }
+
     final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'.toLowerCase();
     final isLiteRtLm = lowerModel.endsWith('.litertlm') ||
         endpoint.baseUrl.toLowerCase().endsWith('.litertlm');
@@ -667,40 +774,101 @@ class AgentClientService {
         '${ToolRouter.mcpLabels(tools).isEmpty ? '' : 'You ARE connected to these MCP servers (their tools are reachable through run_tool): ${ToolRouter.mcpLabels(tools).join(', ')}. '}'
         'For an MCP tool, put the MCP server name + tool keywords in "query". '
         'If the user asks about MCP or what you can do, call run_tool instead of saying you do not know.\n'
+        'Example:\nUser: liste mes bots\n'
+        'Assistant: <tool_call>{"name":"run_tool","arguments":{"query":"list bots","task":"list my bots"}}</tool_call>\n'
         'Otherwise answer normally.',
       );
     }
+
+    // Small context window (2048 tokens on 8 GB phones): clip long contents
+    // (MCP JSON results...) and keep only the most recent turns that fit.
+    String clip(String t, int max) => t.length <= max
+        ? t
+        : '${t.substring(0, max)}\n...[truncated ${t.length - max} chars]';
+    // Long tool results: map-reduce them through several small calls
+    // (one per chunk) instead of truncating, so nothing is silently dropped.
+    final question = history.lastWhere(
+      (m) => m.role == AgentMessageRole.user,
+      orElse: () => history.last,
+    ).content;
+    for (final m in history) {
+      final out = m.toolOutput;
+      if (m.role != AgentMessageRole.tool || out == null) continue;
+      if (_toolDigests.containsKey(m.id)) continue;
+      // 1) Deterministic JSON -> readable text (no model call, lossless).
+      final pretty = ToolResultFormatter.format(out);
+      if (pretty.length <= _digestThreshold) {
+        if (pretty != out) _toolDigests[m.id] = pretty;
+        continue;
+      }
+      // 2) Still too long: map-reduce it through several small model calls.
+      _toolDigests[m.id] = await _digestToolOutput(
+        endpoint: endpoint,
+        toolName: m.toolName ?? 'tool',
+        output: pretty,
+        question: question,
+      );
+    }
+    String stripCalls(String t) => t
+        .replaceAll(RegExp(r'<tool_call>[\s\S]*?</tool_call>'), '(called a tool)')
+        .trim();
+    String text(AgentMessage m) => switch (m.role) {
+          AgentMessageRole.tool =>
+            clip(_toolDigests[m.id] ?? m.toolOutput ?? '', 1500),
+          AgentMessageRole.assistant => clip(stripCalls(m.content), 800),
+          _ => clip(m.content, 1000),
+        };
+    bool keep(AgentMessage m) =>
+        m.role == AgentMessageRole.user ||
+        (m.role == AgentMessageRole.assistant && m.content.trim().isNotEmpty) ||
+        (m.role == AgentMessageRole.tool && m.toolOutput != null);
+    const promptCharBudget = 4200; // ~1300 tokens, leaves room for the reply
+    var used = sysBuf.length;
+    final fitted = <AgentMessage>[];
+    for (final m in history.reversed.where(keep)) {
+      final cost = text(m).length + 40;
+      if (fitted.isNotEmpty && used + cost > promptCharBudget) break;
+      used += cost;
+      fitted.insert(0, m);
+    }
+
+    final answerCue = fitted.isNotEmpty && fitted.last.role == AgentMessageRole.tool
+        ? '\nUsing the tool result above, answer the user\'s request "$question" '
+            'directly and concisely, in the user\'s language. Do not greet, do not call a tool again.'
+        : '';
 
     final promptBuf = StringBuffer();
     if (isLiteRtLm) {
       // LiteRT-LM applies Gemma 4's native chat template automatically.
       promptBuf.writeln('${sysBuf.toString()}\n');
-      for (final m in history) {
+      for (final m in fitted) {
         if (m.role == AgentMessageRole.user) {
-          promptBuf.writeln('User: ${m.content}');
+          promptBuf.writeln('User: ${text(m)}');
         } else if (m.role == AgentMessageRole.assistant &&
             m.content.trim().isNotEmpty) {
-          promptBuf.writeln('Assistant: ${m.content}');
+          promptBuf.writeln('Assistant: ${text(m)}');
         } else if (m.role == AgentMessageRole.tool && m.toolOutput != null) {
-          promptBuf.writeln('Tool ${m.toolName} result: ${m.toolOutput}');
+          promptBuf.writeln('Tool ${m.toolName} result:\n${text(m)}');
         }
       }
+      if (answerCue.isNotEmpty) promptBuf.writeln(answerCue);
+      promptBuf.write('Assistant:');
     } else if (isGemma) {
       promptBuf.writeln('<start_of_turn>user');
       promptBuf.writeln('${sysBuf.toString()}\n');
-      for (var i = 0; i < history.length; i++) {
-        final m = history[i];
+      for (var i = 0; i < fitted.length; i++) {
+        final m = fitted[i];
         if (m.role == AgentMessageRole.user) {
           if (i > 0) promptBuf.writeln('<start_of_turn>user');
-          promptBuf.writeln('${m.content}<end_of_turn>');
+          promptBuf.writeln('${text(m)}<end_of_turn>');
         } else if (m.role == AgentMessageRole.assistant &&
             m.content.trim().isNotEmpty) {
           promptBuf.writeln('<start_of_turn>model');
-          promptBuf.writeln('${m.content}<end_of_turn>');
+          promptBuf.writeln('${text(m)}<end_of_turn>');
         } else if (m.role == AgentMessageRole.tool && m.toolOutput != null) {
           promptBuf.writeln('<start_of_turn>user');
           promptBuf.writeln(
-            'Tool ${m.toolName} result: ${m.toolOutput}<end_of_turn>',
+            'Tool ${m.toolName} result:\n${text(m)}${i == fitted.length - 1 ? answerCue : ''}<end_of_turn>',
           );
         }
       }
@@ -709,18 +877,18 @@ class AgentClientService {
       // Qwen ChatML format
       promptBuf.writeln('<|im_start|>system');
       promptBuf.writeln('$sysBuf<|im_end|>');
-      for (final m in history) {
+      for (final m in fitted) {
         if (m.role == AgentMessageRole.user) {
           promptBuf.writeln('<|im_start|>user');
-          promptBuf.writeln('${m.content}<|im_end|>');
+          promptBuf.writeln('${text(m)}<|im_end|>');
         } else if (m.role == AgentMessageRole.assistant &&
             m.content.trim().isNotEmpty) {
           promptBuf.writeln('<|im_start|>assistant');
-          promptBuf.writeln('${m.content}<|im_end|>');
+          promptBuf.writeln('${text(m)}<|im_end|>');
         } else if (m.role == AgentMessageRole.tool && m.toolOutput != null) {
           promptBuf.writeln('<|im_start|>user');
           promptBuf.writeln(
-            'Tool ${m.toolName} result: ${m.toolOutput}<|im_end|>',
+            'Tool ${m.toolName} result:\n${text(m)}${identical(m, fitted.last) ? answerCue : ''}<|im_end|>',
           );
         }
       }
@@ -730,6 +898,7 @@ class AgentClientService {
     try {
       final path = endpoint.baseUrl.trim();
       final fullBuf = StringBuffer();
+      final held = StringBuffer(); // withheld deltas (possible tool call)
 
       if (path.toLowerCase() == 'aicore') {
         const ch = MethodChannel('com.noklyr.app/aicore');
@@ -761,6 +930,20 @@ class AgentClientService {
             break;
           }
           fullBuf.write(text);
+          // Hold the text back while it looks like a tool call (it is parsed
+          // below and shown as a tool card, not as chat text).
+          final head = fullBuf.toString().trimLeft();
+          if (head.startsWith('<tool_call') ||
+              '<tool_call>'.startsWith(head) ||
+              head.startsWith('```') ||
+              head.startsWith('{"name"')) {
+            held.write(text);
+            continue;
+          }
+          if (held.isNotEmpty) {
+            yield AgentTextDeltaEvent(held.toString());
+            held.clear();
+          }
           yield AgentTextDeltaEvent(text);
         }
       }
@@ -768,10 +951,36 @@ class AgentClientService {
       // Parse any <tool_call>{...}</tool_call> emitted by the local model
       final rawOut = fullBuf.toString();
       final callRegex = RegExp(r'<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>');
+      var bodies = [for (final m in callRegex.allMatches(rawOut)) m.group(1)!];
+      if (bodies.isEmpty) {
+        // Lenient fallback: Gemma's native `call:run_tool{...}`, a ```json
+        // block or a bare {"name":"run_tool",...} object.
+        final native = RegExp(r'call:\s*run_tool\s*(\{[\s\S]*\})').firstMatch(rawOut);
+        if (native != null) {
+          // Gemma 4 native syntax: {query:<|"|>x<|"|>} -> {"query":"x"}
+          final norm = native.group(1)!
+              .replaceAll('<|"|>', '"')
+              .replaceAllMapped(
+                RegExp(r'([{,]\s*)([A-Za-z_]\w*)\s*:'),
+                (m) => '${m[1]}"${m[2]}":',
+              );
+          final args = ToolRouter.parseArgs(norm);
+          if (args.isNotEmpty) {
+            bodies = [jsonEncode({'name': ToolRouter.metaToolName, 'arguments': args})];
+          }
+        } else if (rawOut.contains('"${ToolRouter.metaToolName}"')) {
+          final obj = ToolRouter.parseArgs(rawOut);
+          if (obj['name'] == ToolRouter.metaToolName) bodies = [jsonEncode(obj)];
+        }
+      }
+      // Withheld text that turned out not to be a tool call: show it after all.
+      if (bodies.isEmpty && held.isNotEmpty) {
+        yield AgentTextDeltaEvent(held.toString());
+      }
       var idx = 0;
-      for (final match in callRegex.allMatches(rawOut)) {
+      for (final body in bodies) {
         try {
-          final obj = jsonDecode(match.group(1)!) as Map<String, dynamic>;
+          final obj = jsonDecode(body) as Map<String, dynamic>;
           final name = obj['name']?.toString() ?? '';
           final args = obj['arguments'] is Map
               ? jsonEncode(obj['arguments'])
@@ -786,6 +995,11 @@ class AgentClientService {
         } catch (_) {}
       }
 
+      // The on-device runtime reports no token counts: estimate (~4 chars/token).
+      yield AgentUsageEvent(
+        inputTokens: (promptBuf.length / 4).ceil(),
+        outputTokens: (rawOut.length / 4).ceil(),
+      );
       yield const AgentDoneEvent();
     } catch (e) {
       yield AgentErrorEvent(e.toString());

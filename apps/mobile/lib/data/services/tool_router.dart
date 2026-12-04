@@ -51,6 +51,52 @@ class ToolRouter {
             RegExp(r'^\[MCP ([^\]]+)\]').firstMatch(t.description)?.group(1) ?? '',
       }.where((l) => l.isNotEmpty).toList();
 
+  static String? _labelOf(HarnessToolDefinition t) =>
+      t.source == HarnessToolSource.externalMcp
+          ? RegExp(r'^\[MCP ([^\]]+)\]').firstMatch(t.description)?.group(1)
+          : null;
+
+  /// MCP server label whose words all appear in [query] ("Bot Creator" ->
+  /// "Bot Creator"). Longest label wins.
+  static String? matchLabel(String query, List<HarnessToolDefinition> tools) {
+    final q = _tokens(query, filter: false).toSet();
+    String? best;
+    var bestLen = 0;
+    for (final l in mcpLabels(tools)) {
+      final lt = _tokens(l, filter: false);
+      if (lt.isNotEmpty && lt.every(q.contains) && lt.length > bestLen) {
+        best = l;
+        bestLen = lt.length;
+      }
+    }
+    return best;
+  }
+
+  /// True when [text] explicitly targets MCP ("mcp" word or a connected
+  /// server's name): the caller should route without asking the model.
+  static bool shouldForceRoute(String text, List<HarnessToolDefinition> tools) =>
+      mentionsMcp(text) || matchLabel(text, tools) != null;
+
+  static bool mentionsMcp(String text) =>
+      _tokens(text, filter: false).contains('mcp');
+
+  static List<HarnessToolDefinition> allMcpTools(
+    List<HarnessToolDefinition> tools,
+  ) =>
+      [for (final t in tools) if (t.source == HarnessToolSource.externalMcp) t];
+
+  static List<HarnessToolDefinition> serverTools(
+    String label,
+    List<HarnessToolDefinition> tools,
+  ) =>
+      [for (final t in tools) if (_labelOf(t) == label) t];
+
+  /// [query] without the words of [label] (server name).
+  static String stripLabel(String query, String label) {
+    final drop = _tokens(label, filter: false).toSet();
+    return _tokens(query, filter: false).where((t) => !drop.contains(t)).join(' ');
+  }
+
   /// Returns tools sorted by BM25 relevance (best first, score > 0 only).
   static List<HarnessToolDefinition> rank(
     String query,
@@ -100,9 +146,12 @@ class ToolRouter {
 
   /// Compact prompt for the 1-tool sub-agent.
   static String subAgentSystem(HarnessToolDefinition tool) {
-    final schema = jsonEncode(tool.inputSchema['properties'] ?? {});
+    var schema = jsonEncode(tool.inputSchema['properties'] ?? {});
+    if (schema.length > 2500) schema = '${schema.substring(0, 2500)}...';
+    var desc = tool.description;
+    if (desc.length > 600) desc = '${desc.substring(0, 600)}...';
     return 'You fill arguments for ONE tool. Reply with ONLY a JSON object of arguments, no text.\n'
-        'Tool: ${tool.name} - ${tool.description}\n'
+        'Tool: ${tool.name} - $desc\n'
         'Arguments schema: $schema';
   }
 

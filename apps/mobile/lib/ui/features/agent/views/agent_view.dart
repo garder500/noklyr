@@ -11,6 +11,7 @@ import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
+import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
 
 /// Full Mobile AI Agent Harness UI:
 /// - 1-tap Conversations sheet (resume, rename, new thread, delete)
@@ -504,6 +505,14 @@ class _AgentViewState extends State<AgentView> {
                                   ),
                                 ],
                               ),
+                              if (endpoint.kind == AgentBackendKind.localOnDevice)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 2),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: AppMemoryBadge(),
+                                  ),
+                                ),
                             ],
                           ),
                         ),

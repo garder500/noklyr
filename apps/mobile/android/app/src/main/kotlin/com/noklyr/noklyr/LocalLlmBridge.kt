@@ -75,6 +75,31 @@ class LocalLlmBridge(private val context: Context) {
         }
     }
 
+    /**
+     * App memory as the kernel sees it (PSS includes the touched pages of the
+     * memory-mapped model weights) + device RAM, to evaluate the OOM risk.
+     */
+    fun memorySnapshot(): Map<String, Any?> {
+        val mi = android.os.Debug.MemoryInfo()
+        android.os.Debug.getMemoryInfo(mi)
+        val mem = getMemoryInfo()
+        val mb = 1024.0 * 1024.0
+        val loadedPath = cachedLiteRtPath ?: cachedTaskPath
+        return mapOf(
+            "appPssMb" to mi.totalPss / 1024.0,
+            "appPrivateDirtyMb" to mi.totalPrivateDirty / 1024.0,
+            "nativeHeapMb" to android.os.Debug.getNativeHeapAllocatedSize() / mb,
+            "javaHeapMb" to (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / mb,
+            "deviceTotalMb" to mem.totalMem / mb,
+            "deviceAvailMb" to mem.availMem / mb,
+            "lowMemoryThresholdMb" to mem.threshold / mb,
+            "lowMemory" to mem.lowMemory,
+            "modelLoaded" to (loadedPath != null),
+            "modelFile" to loadedPath?.let { File(it).name },
+            "modelFileMb" to loadedPath?.let { File(it).length() / mb },
+        )
+    }
+
     fun unload() {
         synchronized(lock) {
             try {
@@ -143,7 +168,9 @@ class LocalLlmBridge(private val context: Context) {
             // On 8 GB RAM phones, GPU MLDrift weight compilation spikes RAM and triggers Android LMKD.
             // CPU backend uses memory-mapped weights with significantly lower peak RAM.
             val useGpuFirst = totalGb >= 10.0 && availGb >= 3.5
-            val maxTokens = if (totalGb < 10.0) 1024 else 2048
+            // 1024 was too small for tool results (MCP JSON). The KV cache of a 2B model
+            // at 2048 tokens stays far below the weights' footprint.
+            val maxTokens = if (totalGb < 10.0) 2048 else 4096
             val cachePath = context.cacheDir.absolutePath
 
             val created = if (useGpuFirst) {
