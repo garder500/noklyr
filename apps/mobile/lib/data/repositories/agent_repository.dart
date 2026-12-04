@@ -93,6 +93,13 @@ class AgentRepository {
     return rows.map(_mapConversation).toList();
   }
 
+  Future<AgentConversation?> getConversation(String id) async {
+    final row = await (_db.select(_db.agentConversationsTable)
+          ..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    return row == null ? null : _mapConversation(row);
+  }
+
   Future<AgentConversation> createConversation({
     required String endpointId,
     String title = 'New conversation',
