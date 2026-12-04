@@ -21,8 +21,8 @@ class AgentViewModel extends ChangeNotifier {
     required this._toolsRegistry,
     AgentClientService? clientService,
     ExternalMcpClient? mcpClient,
-  })  : _client = clientService ?? AgentClientService(),
-        _mcpClient = mcpClient ?? ExternalMcpClient();
+  }) : _client = clientService ?? AgentClientService(),
+       _mcpClient = mcpClient ?? ExternalMcpClient();
 
   final AgentRepository _repository;
   final LocalToolsRegistry _toolsRegistry;
@@ -50,7 +50,8 @@ class AgentViewModel extends ChangeNotifier {
     Map<String, dynamic> arguments,
     String toolCallId,
     int remainingSteps,
-  })? _pendingLocalApproval;
+  })?
+  _pendingLocalApproval;
 
   List<AgentEndpoint> get endpoints => _endpoints;
   List<AgentConversation> get conversations => _conversations;
@@ -235,14 +236,17 @@ class AgentViewModel extends ChangeNotifier {
   }
 
   Future<void> renameConversation(String conversationId, String title) async {
-    final conv =
-        _conversations.where((c) => c.id == conversationId).firstOrNull;
+    final conv = _conversations
+        .where((c) => c.id == conversationId)
+        .firstOrNull;
     if (conv == null || title.trim().isEmpty) return;
     await _repository.updateConversation(
       conv.copyWith(title: title.trim(), updatedAt: DateTime.now()),
     );
     if (_selectedEndpointId != null) {
-      _conversations = await _repository.listConversations(_selectedEndpointId!);
+      _conversations = await _repository.listConversations(
+        _selectedEndpointId!,
+      );
     }
     notifyListeners();
   }
@@ -274,7 +278,9 @@ class AgentViewModel extends ChangeNotifier {
     _messages = const [];
     _error = null;
     if (_selectedEndpointId != null) {
-      _conversations = await _repository.listConversations(_selectedEndpointId!);
+      _conversations = await _repository.listConversations(
+        _selectedEndpointId!,
+      );
     }
     notifyListeners();
   }
@@ -289,7 +295,9 @@ class AgentViewModel extends ChangeNotifier {
     final older = _messages.sublist(0, _messages.length - 4);
     final recent = _messages.sublist(_messages.length - 4);
 
-    final summaryBuf = StringBuffer('[Compacted context — ${older.length} earlier turns]\n');
+    final summaryBuf = StringBuffer(
+      '[Compacted context — ${older.length} earlier turns]\n',
+    );
     for (final m in older) {
       final snippet = m.content.length > 160
           ? '${m.content.substring(0, 160)}...'
@@ -429,7 +437,10 @@ class AgentViewModel extends ChangeNotifier {
     final ep = selectedEndpoint;
     final conv = selectedConversation;
     final prompt = rawPrompt.trim();
-    if (ep == null || conv == null || (prompt.isEmpty && attachments.isEmpty) || _isStreaming) {
+    if (ep == null ||
+        conv == null ||
+        (prompt.isEmpty && attachments.isEmpty) ||
+        _isStreaming) {
       return;
     }
 
@@ -440,7 +451,7 @@ class AgentViewModel extends ChangeNotifier {
     final displayPrompt = attachments.isEmpty
         ? prompt
         : '${attachments.map((a) => '[${a.isImage ? 'Image' : 'File'}: ${a.name}]').join(' ')}\n$prompt'
-            .trim();
+              .trim();
 
     // Auto-title conversation from first user prompt.
     if (_messages.isEmpty && conv.title == 'New conversation') {
@@ -494,22 +505,22 @@ class AgentViewModel extends ChangeNotifier {
 
     final stream = switch (ep.kind) {
       AgentBackendKind.anthropic => _client.streamAnthropic(
-          endpoint: ep,
-          history: _messages,
-          tools: _activeTools,
-          latestAttachments: latestAttachments,
-        ),
+        endpoint: ep,
+        history: _messages,
+        tools: _activeTools,
+        latestAttachments: latestAttachments,
+      ),
       AgentBackendKind.localOnDevice => _client.streamLocalOnDevice(
-          endpoint: ep,
-          history: _messages,
-          tools: _activeTools,
-        ),
+        endpoint: ep,
+        history: _messages,
+        tools: _activeTools,
+      ),
       _ => _client.streamOpenAiCompatible(
-          endpoint: ep,
-          history: _messages,
-          tools: _activeTools,
-          latestAttachments: latestAttachments,
-        ),
+        endpoint: ep,
+        history: _messages,
+        tools: _activeTools,
+        latestAttachments: latestAttachments,
+      ),
     };
 
     AgentMessage? streamingAssistant;
@@ -517,69 +528,74 @@ class AgentViewModel extends ChangeNotifier {
 
     final completer = Completer<void>();
 
+    var eventChain = Future<void>.value();
     _activeSub = stream.listen(
-      (event) async {
-        switch (event) {
-          case AgentTextDeltaEvent(:final delta):
-            if (delta.isEmpty) return;
-            if (streamingAssistant == null) {
-              streamingAssistant = await _repository.saveMessage(
-                endpointId: ep.id,
-                conversationId: conv.id,
-                role: AgentMessageRole.assistant,
-                content: delta,
-              );
-              _messages = [..._messages, streamingAssistant!];
-            } else {
-              streamingAssistant = streamingAssistant!.copyWith(
-                content: '${streamingAssistant!.content}$delta',
-              );
-              await _repository.updateMessage(streamingAssistant!);
-              _replaceMessage(streamingAssistant!);
-            }
-            notifyListeners();
+      (event) {
+        eventChain = eventChain.then((_) async {
+          switch (event) {
+            case AgentTextDeltaEvent(:final delta):
+              if (delta.isEmpty) return;
+              if (streamingAssistant == null) {
+                streamingAssistant = await _repository.saveMessage(
+                  endpointId: ep.id,
+                  conversationId: conv.id,
+                  role: AgentMessageRole.assistant,
+                  content: delta,
+                );
+                _messages = [..._messages, streamingAssistant!];
+              } else {
+                streamingAssistant = streamingAssistant!.copyWith(
+                  content: '${streamingAssistant!.content}$delta',
+                );
+                await _repository.updateMessage(streamingAssistant!);
+                _replaceMessage(streamingAssistant!);
+              }
+              notifyListeners();
 
-          case AgentToolCallEvent():
-            requestedToolCalls.add(event);
+            case AgentToolCallEvent():
+              requestedToolCalls.add(event);
 
-          case AgentUsageEvent(
+            case AgentUsageEvent(
               :final inputTokens,
               :final outputTokens,
               :final cacheReadTokens,
               :final cacheCreationTokens,
             ):
-            final current = selectedConversation;
-            if (current != null) {
-              await _repository.updateConversation(
-                current.copyWith(
-                  inputTokens: current.inputTokens + inputTokens,
-                  outputTokens: current.outputTokens + outputTokens,
-                  cacheReadTokens: current.cacheReadTokens + cacheReadTokens,
-                  cacheCreationTokens:
-                      current.cacheCreationTokens + cacheCreationTokens,
-                  updatedAt: DateTime.now(),
-                ),
-              );
-              _conversations = await _repository.listConversations(ep.id);
+              final current = selectedConversation;
+              if (current != null) {
+                await _repository.updateConversation(
+                  current.copyWith(
+                    inputTokens: current.inputTokens + inputTokens,
+                    outputTokens: current.outputTokens + outputTokens,
+                    cacheReadTokens: current.cacheReadTokens + cacheReadTokens,
+                    cacheCreationTokens:
+                        current.cacheCreationTokens + cacheCreationTokens,
+                    updatedAt: DateTime.now(),
+                  ),
+                );
+                _conversations = await _repository.listConversations(ep.id);
+                notifyListeners();
+              }
+
+            case AgentErrorEvent(:final message):
+              _error = message;
               notifyListeners();
-            }
 
-          case AgentErrorEvent(:final message):
-            _error = message;
-            notifyListeners();
-
-          case AgentDoneEvent():
-          case AgentToolResultEvent():
-          case AgentApprovalRequestEvent():
-            break;
-        }
+            case AgentDoneEvent():
+            case AgentToolResultEvent():
+            case AgentApprovalRequestEvent():
+              break;
+          }
+        });
       },
       onError: (Object err) {
         _error = err.toString();
         if (!completer.isCompleted) completer.complete();
       },
       onDone: () {
-        if (!completer.isCompleted) completer.complete();
+        eventChain.whenComplete(() {
+          if (!completer.isCompleted) completer.complete();
+        });
       },
     );
 
@@ -606,8 +622,9 @@ class AgentViewModel extends ChangeNotifier {
     // Execute requested tool calls sequentially under the active execution mode.
     for (final call in resolvedCalls) {
       if (_stopRequested) break;
-      final toolDef =
-          _activeTools.where((t) => t.name == call.name).firstOrNull;
+      final toolDef = _activeTools
+          .where((t) => t.name == call.name)
+          .firstOrNull;
 
       Map<String, dynamic> args = {};
       try {
@@ -617,19 +634,22 @@ class AgentViewModel extends ChangeNotifier {
         args = {};
       }
 
-      final callId = call.toolCallId ??
-          'call_${DateTime.now().microsecondsSinceEpoch}';
+      final callId =
+          call.toolCallId ?? 'call_${DateTime.now().microsecondsSinceEpoch}';
 
       if (toolDef == null) {
+        final noMatch = call.name == ToolRouter.noMatchName;
         final msg = await _repository.saveMessage(
           endpointId: ep.id,
           conversationId: conv.id,
           role: AgentMessageRole.tool,
-          content: call.name,
+          content: noMatch ? 'run_tool' : call.name,
           toolCallId: callId,
-          toolName: call.name,
+          toolName: noMatch ? 'run_tool' : call.name,
           toolInput: call.input,
-          toolOutput: 'Error: Tool "${call.name}" is not enabled on this assistant.',
+          toolOutput: noMatch
+              ? 'No matching tool found. ${(jsonDecode(call.input) as Map)['hint']}'
+              : 'Error: Tool "${call.name}" is not enabled on this assistant.',
         );
         _messages = [..._messages, msg];
         notifyListeners();
@@ -723,10 +743,17 @@ class AgentViewModel extends ChangeNotifier {
     final task = (meta['task'] ?? meta['query'] ?? '').toString();
     final best = ToolRouter.rank(query, _activeTools).firstOrNull;
     if (best == null) {
+      final labels = ToolRouter.mcpLabels(_activeTools);
       return AgentToolCallEvent(
         toolCallId: c.toolCallId,
-        name: 'tool_router_no_match',
-        input: c.input,
+        name: ToolRouter.noMatchName,
+        input: jsonEncode({
+          'query': query.trim(),
+          'mcp_servers': labels,
+          'hint': labels.isEmpty
+              ? 'No tool matches. No MCP tools are loaded.'
+              : 'No tool matches. Connected MCP servers: ${labels.join(', ')}.',
+        }),
       );
     }
     var args = <String, dynamic>{};
@@ -809,11 +836,11 @@ class AgentViewModel extends ChangeNotifier {
             }
 
           case AgentApprovalRequestEvent(
-              :final approvalId,
-              :final toolName,
-              :final target,
-              :final input,
-            ):
+            :final approvalId,
+            :final toolName,
+            :final target,
+            :final input,
+          ):
             streamingAssistant = null;
             final approvalMsg = await _repository.saveMessage(
               endpointId: ep.id,
@@ -860,10 +887,14 @@ class AgentViewModel extends ChangeNotifier {
   }) async {
     final ep = selectedEndpoint;
     final conv = selectedConversation;
-    if (ep == null || conv == null || approvalMessage.approvalId == null) return;
+    if (ep == null || conv == null || approvalMessage.approvalId == null) {
+      return;
+    }
 
     final updated = approvalMessage.copyWith(
-      approvalStatus: approved ? ApprovalStatus.approved : ApprovalStatus.denied,
+      approvalStatus: approved
+          ? ApprovalStatus.approved
+          : ApprovalStatus.denied,
     );
     await _repository.updateMessage(updated);
     _replaceMessage(updated);
@@ -891,11 +922,7 @@ class AgentViewModel extends ChangeNotifier {
       _messages = [..._messages, toolMsg];
       notifyListeners();
 
-      await _runHarnessLoop(
-        ep,
-        conv,
-        remainingSteps: pending.remainingSteps,
-      );
+      await _runHarnessLoop(ep, conv, remainingSteps: pending.remainingSteps);
       return;
     }
 

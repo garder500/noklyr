@@ -664,8 +664,9 @@ class AgentClientService {
       sysBuf.write(
         '\n\nTo use any Noklyr tool (ssh, storage, web, memory, reminders, games...), output ONLY:\n'
         '<tool_call>{"name":"run_tool","arguments":{"query":"keywords","task":"what to do"}}</tool_call>\n'
-        'For an MCP tool, put the MCP server name + tool keywords in "query".'
-        '${ToolRouter.mcpLabels(tools).isEmpty ? '' : '\nConnected MCP servers: ${ToolRouter.mcpLabels(tools).join(', ')}.'}\n'
+        '${ToolRouter.mcpLabels(tools).isEmpty ? '' : 'You ARE connected to these MCP servers (their tools are reachable through run_tool): ${ToolRouter.mcpLabels(tools).join(', ')}. '}'
+        'For an MCP tool, put the MCP server name + tool keywords in "query". '
+        'If the user asks about MCP or what you can do, call run_tool instead of saying you do not know.\n'
         'Otherwise answer normally.',
       );
     }

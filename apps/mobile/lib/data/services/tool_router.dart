@@ -13,6 +13,7 @@ class ToolRouter {
   const ToolRouter._();
 
   static const metaToolName = 'run_tool';
+  static const noMatchName = 'tool_router_no_match';
 
   static const metaTool = HarnessToolDefinition(
     name: metaToolName,

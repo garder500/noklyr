@@ -131,8 +131,23 @@ class LocalToolsRegistry {
 
     if (endpoint.enabledMcpServerIds.isNotEmpty) {
       final allServers = await agentRepository.listExternalMcpServers();
-      for (final server in allServers) {
+      for (var server in allServers) {
         if (!endpoint.enabledMcpServerIds.contains(server.id)) continue;
+        // Empty cache (e.g. server was offline when added): refresh live once.
+        if (server.cachedToolsJson.trim() == '[]') {
+          try {
+            final discovered = await _mcpClient
+                .discoverTools(server)
+                .timeout(const Duration(seconds: 6));
+            if (discovered.isNotEmpty) {
+              server = server.copyWith(
+                cachedToolsJson: jsonEncode(discovered),
+                lastSyncedAt: DateTime.now(),
+              );
+              await agentRepository.updateExternalMcpServer(server);
+            }
+          } catch (_) {}
+        }
         final safePrefix =
             server.label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
         try {
