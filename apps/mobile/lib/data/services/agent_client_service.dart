@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/harness/transcript.dart';
 import 'package:noklyr/data/services/local_llm_gate.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
 import 'package:noklyr/data/services/tool_router.dart';
@@ -51,7 +52,15 @@ final class AgentApprovalRequestEvent extends AgentStreamEvent {
   final String input;
 }
 
-final class AgentUsageEvent extends AgentStreamEvent {
+final /// Reasoning ("thinking") of the response, to persist with its tool calls
+/// so it can be replayed after a restart (DeepSeek, Kimi, Qwen, GLM...).
+class AgentReasoningEvent extends AgentStreamEvent {
+  const AgentReasoningEvent({required this.field, required this.text});
+  final String field;
+  final String text;
+}
+
+class AgentUsageEvent extends AgentStreamEvent {
   const AgentUsageEvent({
     this.inputTokens = 0,
     this.outputTokens = 0,
@@ -184,60 +193,56 @@ class AgentClientService {
       );
     }
 
+    Map<String, dynamic> toolUse(TCall c) {
+      Map<String, dynamic> inputObj = {};
+      try {
+        final decoded = jsonDecode(c.input);
+        if (decoded is Map<String, dynamic>) inputObj = decoded;
+      } catch (_) {
+        inputObj = {'raw': c.input};
+      }
+      return {
+        'type': 'tool_use',
+        'id': c.id,
+        'name': c.name,
+        'input': inputObj,
+      };
+    }
+
+    Map<String, dynamic> toolResult(TCall c) => {
+      'type': 'tool_result',
+      'tool_use_id': c.id,
+      'content': _compactForRemote(c.output),
+      if (c.isError) 'is_error': true,
+    };
+
     final messages = <Map<String, dynamic>>[];
-    for (final msg in history) {
-      switch (msg.role) {
-        case AgentMessageRole.user:
+    for (final e in buildTranscript(history)) {
+      switch (e) {
+        case TUser(:final text):
           messages.add({
             'role': 'user',
             'content': <Map<String, dynamic>>[
-              <String, dynamic>{'type': 'text', 'text': msg.content},
+              <String, dynamic>{'type': 'text', 'text': text},
             ],
           });
-        case AgentMessageRole.assistant:
-          if (msg.content.isNotEmpty) {
-            messages.add({
-              'role': 'assistant',
-              'content': <Map<String, dynamic>>[
-                <String, dynamic>{'type': 'text', 'text': msg.content},
-              ],
-            });
+        case TAssistant():
+          // One assistant turn: text + every tool call of the step, then ONE
+          // user turn with all their results (legacy rows: one call each).
+          final blocks = <Map<String, dynamic>>[
+            if (e.text.isNotEmpty)
+              <String, dynamic>{'type': 'text', 'text': e.text},
+            for (final c in e.calls) toolUse(c),
+          ];
+          if (blocks.isNotEmpty) {
+            messages.add({'role': 'assistant', 'content': blocks});
           }
-        case AgentMessageRole.tool:
-          final callId = msg.toolCallId ?? msg.id;
-          Map<String, dynamic> inputObj = {};
-          try {
-            final decoded = jsonDecode(msg.toolInput ?? '{}');
-            if (decoded is Map<String, dynamic>) inputObj = decoded;
-          } catch (_) {
-            inputObj = {'raw': msg.toolInput ?? ''};
-          }
-          messages.add({
-            'role': 'assistant',
-            'content': [
-              {
-                'type': 'tool_use',
-                'id': callId,
-                'name': msg.toolName ?? 'tool',
-                'input': inputObj,
-              },
-            ],
-          });
-          if (msg.toolOutput != null) {
+          if (e.calls.isNotEmpty) {
             messages.add({
               'role': 'user',
-              'content': [
-                {
-                  'type': 'tool_result',
-                  'tool_use_id': callId,
-                  'content': _compactForRemote(msg.toolOutput!),
-                },
-              ],
+              'content': [for (final c in e.calls) toolResult(c)],
             });
           }
-        case AgentMessageRole.approval:
-        case AgentMessageRole.compaction:
-          break;
       }
     }
 
@@ -455,38 +460,41 @@ class AgentClientService {
     Map<String, String> Function(String callId)? reasoningFor,
   }) {
     reasoningFor ??= (_) => const {};
+    Map<String, dynamic> toolCall(TCall c) => {
+      'id': c.id,
+      'type': 'function',
+      'function': {'name': c.name, 'arguments': c.input},
+    };
+
     final messages = <Map<String, dynamic>>[
       if (endpoint.systemPrompt != null &&
           endpoint.systemPrompt!.trim().isNotEmpty)
         {'role': 'system', 'content': endpoint.systemPrompt!.trim()},
-      for (final msg in history)
-        if (msg.role == AgentMessageRole.user)
-          {'role': 'user', 'content': msg.content}
-        else if (msg.role == AgentMessageRole.assistant)
-          {'role': 'assistant', 'content': msg.content}
-        else if (msg.role == AgentMessageRole.tool) ...[
-          {
-            'role': 'assistant',
-            'content': null,
-            ...reasoningFor(msg.toolCallId ?? msg.id),
-            'tool_calls': [
-              {
-                'id': msg.toolCallId ?? msg.id,
-                'type': 'function',
-                'function': {
-                  'name': msg.toolName ?? 'tool',
-                  'arguments': msg.toolInput ?? '{}',
-                },
-              },
-            ],
-          },
-          if (msg.toolOutput != null)
+      for (final e in buildTranscript(history))
+        ...switch (e) {
+          TUser(:final text) => [
+            {'role': 'user', 'content': text},
+          ],
+          TAssistant(calls: final cs) when cs.isEmpty => [
+            {'role': 'assistant', 'content': e.text},
+          ],
+          TAssistant(calls: final cs) => [
             {
-              'role': 'tool',
-              'tool_call_id': msg.toolCallId ?? msg.id,
-              'content': _compactForRemote(msg.toolOutput!),
+              'role': 'assistant',
+              'content': e.text.isEmpty ? null : e.text,
+              // Thinking models (DeepSeek, Kimi...) need their reasoning back
+              // with the tool calls: persisted per step, else in memory.
+              ...(e.reasoning ?? reasoningFor(cs.first.id)),
+              'tool_calls': [for (final c in cs) toolCall(c)],
             },
-        ],
+            for (final c in cs)
+              {
+                'role': 'tool',
+                'tool_call_id': c.id,
+                'content': _compactForRemote(c.output),
+              },
+          ],
+        },
     ];
 
     if (latestAttachments.isNotEmpty) {
@@ -652,6 +660,9 @@ class AgentClientService {
       }
     }
 
+    if (reasoning.isNotEmpty && pendingCalls.isNotEmpty) {
+      yield AgentReasoningEvent(field: reasoningField, text: reasoning.toString());
+    }
     for (final entry in pendingCalls.values) {
       if (reasoning.isNotEmpty) {
         _reasoningByCallId[entry.id] = (
@@ -805,6 +816,22 @@ class AgentClientService {
     }
   }
 
+  /// Rows from the last compaction, its summary turned into a user turn.
+  static List<AgentMessage> _localSinceCompaction(List<AgentMessage> rows) => [
+    for (final m in rowsSinceCompaction(rows))
+      if (m.role == AgentMessageRole.compaction)
+        AgentMessage(
+          id: m.id,
+          endpointId: m.endpointId,
+          conversationId: m.conversationId,
+          role: AgentMessageRole.user,
+          content: compactionPreamble(m.content),
+          createdAt: m.createdAt,
+        )
+      else
+        m,
+  ];
+
   /// Builds the on-device prompt (LiteRT plain text, Gemma turns or Qwen
   /// ChatML), fitted to the small context. Pure (tested); [digests] are the
   /// condensed tool outputs keyed by message id.
@@ -814,6 +841,7 @@ class AgentClientService {
     List<HarnessToolDefinition> tools = const [],
     Map<String, String> digests = const {},
   }) {
+    history = _localSinceCompaction(history);
     final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
         .toLowerCase();
     final isLiteRtLm =
@@ -861,10 +889,7 @@ class AgentClientService {
         )
         .trim();
     String text(AgentMessage m) => switch (m.role) {
-      AgentMessageRole.tool => clip(
-        digests[m.id] ?? m.toolOutput ?? '',
-        1500,
-      ),
+      AgentMessageRole.tool => clip(digests[m.id] ?? m.toolOutput ?? '', 1500),
       AgentMessageRole.assistant => clip(stripCalls(m.content), 800),
       _ => clip(m.content, 1000),
     };
@@ -960,6 +985,8 @@ class AgentClientService {
       );
       return;
     }
+    // Compacted conversations: only the summary + later rows are used.
+    history = _localSinceCompaction(history);
 
     // Small on-device models (Gemma E2B...) rarely decide to call a tool on
     // their own. When the user explicitly names MCP / a connected server,

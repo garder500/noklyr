@@ -146,6 +146,7 @@ class HarnessEngine {
         emit,
         stepId: c.stepId,
         callId: c.toolCallId ?? c.id,
+        reasoningJson: c.reasoningJson,
         name: c.toolName ?? c.content,
         input: c.toolInput ?? '{}',
         target: c.toolTarget,
@@ -257,7 +258,8 @@ class HarnessEngine {
 
       final calls = <AgentToolCallEvent>[];
       String? error;
-      final text = await _streamStep(
+      String? reasoningJson;
+      await _streamStep(
         endpoint,
         conversationId,
         emit,
@@ -270,6 +272,7 @@ class HarnessEngine {
         ),
         onToolCall: calls.add,
         onError: (e) => error = e,
+        onReasoning: (r) => reasoningJson = r,
       );
       if (_cancelled) return RunOutcome.stopped;
       if (error != null) {
@@ -285,7 +288,7 @@ class HarnessEngine {
         stepId: stepId,
         calls: calls,
         catalog: catalog,
-        stepText: text,
+        reasoningJson: reasoningJson,
       );
       if (_cancelled) return RunOutcome.stopped;
       if (awaiting) return RunOutcome.awaitingApproval;
@@ -313,6 +316,7 @@ class HarnessEngine {
     required Stream<AgentStreamEvent> stream,
     required void Function(AgentToolCallEvent) onToolCall,
     required void Function(String) onError,
+    void Function(String reasoningJson)? onReasoning,
   }) async {
     AgentMessage? assistant;
     final buf = StringBuffer();
@@ -356,6 +360,8 @@ class HarnessEngine {
               onToolCall(event);
             case AgentUsageEvent():
               await _applyUsage(conversationId, event, emit);
+            case AgentReasoningEvent(:final field, :final text):
+              onReasoning?.call(jsonEncode({'field': field, 'text': text}));
             case AgentErrorEvent(:final message):
               onError(message);
             case AgentDoneEvent():
@@ -414,7 +420,7 @@ class HarnessEngine {
     required String stepId,
     required List<AgentToolCallEvent> calls,
     required List<HarnessToolDefinition> catalog,
-    required String stepText,
+    String? reasoningJson,
   }) async {
     final isLocal = endpoint.kind == AgentBackendKind.localOnDevice;
     var awaiting = false;
@@ -442,6 +448,7 @@ class HarnessEngine {
           conversationId,
           emit,
           stepId: stepId,
+          reasoningJson: reasoningJson,
           callId: callId,
           name: call.name,
           input: call.input,
@@ -460,6 +467,7 @@ class HarnessEngine {
           conversationId,
           emit,
           stepId: stepId,
+          reasoningJson: reasoningJson,
           callId: callId,
           name: noMatch ? ToolRouter.metaToolName : call.name,
           input: call.input,
@@ -480,6 +488,7 @@ class HarnessEngine {
             conversationId,
             emit,
             stepId: stepId,
+            reasoningJson: reasoningJson,
             callId: callId,
             name: call.name,
             input: call.input,
@@ -500,6 +509,7 @@ class HarnessEngine {
             approvalId: callId,
             approvalStatus: ApprovalStatus.pending,
             stepId: stepId,
+            reasoningJson: reasoningJson,
           );
           emit(RunMessage(card));
           awaiting = true;
@@ -509,6 +519,7 @@ class HarnessEngine {
             conversationId,
             emit,
             stepId: stepId,
+            reasoningJson: reasoningJson,
             callId: callId,
             name: call.name,
             input: call.input,
@@ -534,8 +545,10 @@ class HarnessEngine {
     required String? target,
     required HarnessToolDefinition? tool,
     String? presetOutput,
+    String? reasoningJson,
   }) async {
     var row = await repository.saveMessage(
+      reasoningJson: reasoningJson,
       endpointId: endpoint.id,
       conversationId: conversationId,
       role: AgentMessageRole.tool,

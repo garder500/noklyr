@@ -630,6 +630,7 @@ class AgentViewModel extends ChangeNotifier {
             notifyListeners();
 
           case AgentUsageEvent():
+          case AgentReasoningEvent():
             break;
         }
       },
