@@ -10,10 +10,7 @@ import 'package:noklyr/ui/features/agent/views/add_external_mcp_view.dart';
 
 /// Manage external Streamable HTTP MCP servers connected directly from Noklyr mobile.
 class ExternalMcpServersView extends StatefulWidget {
-  const ExternalMcpServersView({
-    super.key,
-    required this.viewModel,
-  });
+  const ExternalMcpServersView({super.key, required this.viewModel});
 
   final AgentViewModel viewModel;
 
@@ -27,10 +24,8 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
   void _openAddOrEdit([ExternalMcpServer? existing]) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => AddExternalMcpView(
-          viewModel: widget.viewModel,
-          existing: existing,
-        ),
+        builder: (_) =>
+            AddExternalMcpView(viewModel: widget.viewModel, existing: existing),
       ),
     );
   }
@@ -45,9 +40,8 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Discovery failed: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Discovery failed: $e')));
     } finally {
       if (mounted) setState(() => _syncingServerId = null);
     }
@@ -90,8 +84,10 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
             child: FilledButton(
               onPressed: () => _openAddOrEdit(),
               style: FilledButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 minimumSize: Size.zero,
               ),
               child: const Text('+ MCP'),
@@ -110,8 +106,7 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                 icon: Icons.extension_outlined,
                 badge: 'Streamable HTTP · Auto-Detect',
                 title: 'No external MCP servers',
-                subtitle:
-                    'Connect any remote or local MCP endpoint with optional auth, custom headers, or Claude / Antigravity JSON paste.',
+                subtitle: 'Connect any remote or local MCP endpoint with optional auth, custom headers, or Claude / Antigravity JSON paste.',
                 actionLabel: '+ Add MCP Server',
                 onAction: () => _openAddOrEdit(),
               );
@@ -144,9 +139,7 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                               Expanded(
                                 child: Text(
                                   s.label,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall
+                                  style: Theme.of(context).textTheme.titleSmall
                                       ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                               ),
@@ -155,13 +148,14 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                     widget.viewModel.cycleExternalMcpPolicy(s),
                                 child: Text(
                                   '${s.defaultPolicy.label} ↻',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 11,
-                                  ).copyWith(
-                                    color: policyColor,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  style:
+                                      NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(
+                                        color: policyColor,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                 ),
                               ),
                             ],
@@ -174,8 +168,10 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                           const SizedBox(height: 6),
                           Text(
                             '${_authSummary(s)} · ${toolNames.length} tool(s)',
-                            style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                                .copyWith(color: cs.onSurfaceVariant),
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 10,
+                            ).copyWith(color: cs.onSurfaceVariant),
                           ),
                           if (toolNames.isNotEmpty) ...[
                             const SizedBox(height: 8),
@@ -220,8 +216,10 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                               const Spacer(),
                               Text(
                                 s.enabled ? 'Enabled' : 'Disabled',
-                                style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                                    .copyWith(color: cs.onSurfaceVariant),
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 10,
+                                ).copyWith(color: cs.onSurfaceVariant),
                               ),
                               Switch(
                                 value: s.enabled,

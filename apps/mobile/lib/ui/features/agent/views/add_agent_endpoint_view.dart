@@ -27,10 +27,7 @@ class _LocalModelCatalogItem {
 /// Screen to add an AI Assistant / Agent endpoint (Anthropic Claude, OpenAI-compatible, or Gateway WS)
 /// with local harness tools (SSH, S3, Memory), External MCP servers, and Execution Mode.
 class AddAgentEndpointView extends StatefulWidget {
-  const AddAgentEndpointView({
-    super.key,
-    required this.viewModel,
-  });
+  const AddAgentEndpointView({super.key, required this.viewModel});
 
   final AgentViewModel viewModel;
 
@@ -57,29 +54,25 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       name: 'Gemma 4 E2B IT (Google)',
       fileName: 'gemma-4-E2B-it.litertlm',
       sizeHint: '~2.6 GB · 8 GB+ RAM · LiteRT-LM',
-      url:
-          'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm',
+      url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm',
     ),
     _LocalModelCatalogItem(
       name: 'Gemma 4 E4B IT (Google)',
       fileName: 'gemma-4-E4B-it.litertlm',
       sizeHint: '~3.6 GB · 12 GB+ RAM · LiteRT-LM',
-      url:
-          'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm',
+      url: 'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm',
     ),
     _LocalModelCatalogItem(
       name: 'Qwen 2.5 0.5B Q8 (Fast)',
       fileName: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
       sizeHint: '~500 MB · INT8 · No token',
-      url:
-          'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
+      url: 'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     ),
     _LocalModelCatalogItem(
       name: 'Qwen 2.5 1.5B Q8 (Smart)',
       fileName: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
       sizeHint: '~1.5 GB · INT8 · No token',
-      url:
-          'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
+      url: 'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     ),
   ];
 
@@ -262,511 +255,78 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
-            Text(
-              'QUICK PRESETS',
-              style: NoklyrTheme.monoStyle(context, fontSize: 10),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  label: Text(
-                    'DeepSeek',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: cs.onSurface),
-                  ),
-                  onPressed: () => _applyPreset('deepseek'),
-                ),
-                ActionChip(
-                  label: Text(
-                    'Anthropic',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: cs.onSurface),
-                  ),
-                  onPressed: () => _applyPreset('claude'),
-                ),
-                ActionChip(
-                  label: Text(
-                    'Ollama',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: cs.onSurface),
-                  ),
-                  onPressed: () => _applyPreset('ollama'),
-                ),
-                ActionChip(
-                  label: Text(
-                    'OpenRouter',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: cs.onSurface),
-                  ),
-                  onPressed: () => _applyPreset('openrouter'),
-                ),
-                ActionChip(
-                  label: Text(
-                    'Gemma (Local)',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: const Color(0xFF4ADE80)),
-                  ),
-                  onPressed: () => _applyPreset('local_gemma'),
-                ),
-                ActionChip(
-                  label: Text(
-                    'ZeroClaw (WS)',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: cs.onSurface),
-                  ),
-                  onPressed: () => _applyPreset('zeroclaw'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<AgentBackendKind>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: AgentBackendKind.openAiCompatible,
-                            label: Text(
-                              'OpenAI',
-                              maxLines: 1,
-                              softWrap: false,
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: AgentBackendKind.anthropic,
-                            label: Text(
-                              'Anthropic',
-                              maxLines: 1,
-                              softWrap: false,
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: AgentBackendKind.localOnDevice,
-                            label: Text(
-                              'Local',
-                              maxLines: 1,
-                              softWrap: false,
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: AgentBackendKind.remoteGateway,
-                            label: Text(
-                              'WS',
-                              maxLines: 1,
-                              softWrap: false,
-                            ),
-                          ),
-                        ],
-                        selected: {_kind},
-                        onSelectionChanged: (set) =>
-                            setState(() => _kind = set.first),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _labelCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Assistant Label',
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    if (_kind == AgentBackendKind.localOnDevice) ...[
-                      Text(
-                        'ON-DEVICE MODELS (BACKGROUND DOWNLOAD)',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _hfTokenCtrl,
-                        obscureText: true,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
-                            .copyWith(color: cs.onSurface),
-                        decoration: const InputDecoration(
-                          labelText: 'HuggingFace Token (optional)',
-                          hintText: 'Not needed for Gemma 4 / Qwen LiteRT-LM',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ListenableBuilder(
-                        listenable: _dlManager,
-                        builder: (context, _) {
-                          final active = _dlManager.active;
-                          final installed = _dlManager.installed;
-                          final dlError = _dlManager.lastError;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (dlError != null) ...[
-                                NoklyrErrorBanner(
-                                  message: dlError,
-                                  onDismiss: _dlManager.clearError,
-                                ),
-                                const SizedBox(height: 8),
-                              ],
-                              for (final item in _localCatalog) ...[
-                                Container(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: _urlCtrl.text ==
-                                              installed[item.fileName]
-                                          ? const Color(0xFF4ADE80)
-                                          : cs.outline,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  item.name,
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: cs.onSurface,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  item.sizeHint,
-                                                  style: NoklyrTheme.monoStyle(
-                                                    context,
-                                                    fontSize: 10,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          if (installed
-                                              .containsKey(item.fileName)) ...[
-                                            FilledButton(
-                                              onPressed: () {
-                                                setState(() {
-                                                  _urlCtrl.text =
-                                                      installed[item.fileName]!;
-                                                  _modelCtrl.text = item.name;
-                                                  _labelCtrl.text = item.name;
-                                                });
-                                              },
-                                              style: FilledButton.styleFrom(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                  vertical: 6,
-                                                ),
-                                                minimumSize: Size.zero,
-                                              ),
-                                              child: const Text('Use ✓'),
-                                            ),
-                                            IconButton(
-                                              tooltip: 'Delete model file',
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.delete_outline,
-                                                size: 18,
-                                              ),
-                                              onPressed: () async {
-                                                final path =
-                                                    installed[item.fileName]!;
-                                                await _dlManager
-                                                    .deleteModel(path);
-                                                if (_urlCtrl.text == path &&
-                                                    mounted) {
-                                                  setState(
-                                                    () => _urlCtrl.clear(),
-                                                  );
-                                                }
-                                              },
-                                            ),
-                                          ] else if (active?.fileName ==
-                                              item.fileName)
-                                            OutlinedButton(
-                                              onPressed:
-                                                  _dlManager.cancelActive,
-                                              style: OutlinedButton.styleFrom(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                  vertical: 6,
-                                                ),
-                                                minimumSize: Size.zero,
-                                              ),
-                                              child: const Text('Cancel'),
-                                            )
-                                          else
-                                            OutlinedButton(
-                                              onPressed: active != null
-                                                  ? null
-                                                  : () =>
-                                                      _downloadLocalModel(item),
-                                              style: OutlinedButton.styleFrom(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                  vertical: 6,
-                                                ),
-                                                minimumSize: Size.zero,
-                                              ),
-                                              child: const Text('Download'),
-                                            ),
-                                        ],
-                                      ),
-                                      if (active?.fileName ==
-                                          item.fileName) ...[
-                                        const SizedBox(height: 8),
-                                        LinearProgressIndicator(
-                                          value: active!.progress > 0
-                                              ? active.progress
-                                              : null,
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          active.progressLabel,
-                                          style: NoklyrTheme.monoStyle(
-                                            context,
-                                            fontSize: 10,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              if (installed.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  'STORED ON DEVICE (${installed.length})',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                for (final entry in installed.entries)
-                                  Container(
-                                    margin: const EdgeInsets.only(bottom: 6),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: cs.surface,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: cs.outline),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                entry.key,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: NoklyrTheme.monoStyle(
-                                                  context,
-                                                  fontSize: 10.5,
-                                                ).copyWith(color: cs.onSurface),
-                                              ),
-                                              Text(
-                                                LocalModelDownloadManager
-                                                    .formatBytes(
-                                                  _dlManager.installedSizes[
-                                                          entry.key] ??
-                                                      0,
-                                                ),
-                                                style: NoklyrTheme.monoStyle(
-                                                  context,
-                                                  fontSize: 9.5,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Delete file & cache',
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const Icon(
-                                            Icons.delete_outline,
-                                            size: 17,
-                                            color: Color(0xFFF87171),
-                                          ),
-                                          onPressed: () async {
-                                            await _dlManager
-                                                .deleteModel(entry.value);
-                                            if (_urlCtrl.text == entry.value &&
-                                                mounted) {
-                                              setState(() => _urlCtrl.clear());
-                                            }
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _urlCtrl,
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 11)
-                                      .copyWith(color: cs.onSurface),
-                              decoration: const InputDecoration(
-                                labelText: 'Or Local .task File Path',
-                              ),
-                              validator: (v) =>
-                                  (v == null || v.trim().isEmpty)
-                                      ? 'Download or pick a .task model'
-                                      : null,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: _pickLocalModelFile,
-                            child: const Text('Pick File'),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      TextFormField(
-                        controller: _urlCtrl,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                            .copyWith(color: cs.onSurface),
-                        decoration: const InputDecoration(
-                          labelText: 'Base URL (custom proxy supported)',
-                        ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _apiKeyCtrl,
-                        obscureText: true,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                            .copyWith(color: cs.onSurface),
-                        decoration: const InputDecoration(
-                          labelText: 'API Key / Bearer Token (encrypted)',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _modelCtrl,
-                              style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                                  .copyWith(color: cs.onSurface),
-                              decoration: const InputDecoration(
-                                labelText: 'Model',
-                                hintText: 'deepseek-chat / claude-sonnet-4-6',
-                              ),
-                            ),
-                          ),
-                          if (_kind != AgentBackendKind.remoteGateway) ...[
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: _fetchingModels ? null : _fetchModels,
-                              child: Text(_fetchingModels ? '...' : 'Fetch'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                    if (_fetchModelsError != null) ...[
-                      const SizedBox(height: 10),
-                      NoklyrErrorBanner(
-                        message: _fetchModelsError!,
-                        onDismiss: () =>
-                            setState(() => _fetchModelsError = null),
-                      ),
-                    ],
-                    if (_fetchedModels.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        height: 36,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _fetchedModels.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 6),
-                          itemBuilder: (ctx, i) {
-                            final m = _fetchedModels[i];
-                            final selected = _modelCtrl.text.trim() == m;
-                            return ChoiceChip(
-                              label: Text(
-                                m,
-                                style: NoklyrTheme.monoStyle(ctx, fontSize: 11)
-                                    .copyWith(
-                                  color: selected
-                                      ? cs.onPrimary
-                                      : cs.onSurfaceVariant,
-                                ),
-                              ),
-                              selected: selected,
-                              selectedColor: cs.primary,
-                              onSelected: (_) =>
-                                  setState(() => _modelCtrl.text = m),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                    if (_kind != AgentBackendKind.remoteGateway) ...[
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _systemPromptCtrl,
-                        maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'System Prompt (cached automatically)',
-                          hintText:
-                              'You are my personal infrastructure assistant.',
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-
-            if (_kind != AgentBackendKind.remoteGateway) ...[
-              const SizedBox(height: 16),
               Text(
-                'LOCAL HARNESS TOOLS & EXECUTION MODE',
+                'QUICK PRESETS',
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
               const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    label: Text(
+                      'DeepSeek',
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: cs.onSurface),
+                    ),
+                    onPressed: () => _applyPreset('deepseek'),
+                  ),
+                  ActionChip(
+                    label: Text(
+                      'Anthropic',
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: cs.onSurface),
+                    ),
+                    onPressed: () => _applyPreset('claude'),
+                  ),
+                  ActionChip(
+                    label: Text(
+                      'Ollama',
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: cs.onSurface),
+                    ),
+                    onPressed: () => _applyPreset('ollama'),
+                  ),
+                  ActionChip(
+                    label: Text(
+                      'OpenRouter',
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: cs.onSurface),
+                    ),
+                    onPressed: () => _applyPreset('openrouter'),
+                  ),
+                  ActionChip(
+                    label: Text(
+                      'Gemma (Local)',
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: const Color(0xFF4ADE80)),
+                    ),
+                    onPressed: () => _applyPreset('local_gemma'),
+                  ),
+                  ActionChip(
+                    label: Text(
+                      'ZeroClaw (WS)',
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: cs.onSurface),
+                    ),
+                    onPressed: () => _applyPreset('zeroclaw'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -775,65 +335,538 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     children: [
                       SizedBox(
                         width: double.infinity,
-                        child: SegmentedButton<AgentExecutionMode>(
+                        child: SegmentedButton<AgentBackendKind>(
                           showSelectedIcon: false,
                           segments: const [
                             ButtonSegment(
-                              value: AgentExecutionMode.policy,
-                              label: Text('Policy'),
+                              value: AgentBackendKind.openAiCompatible,
+                              label: Text(
+                                'OpenAI',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
                             ),
                             ButtonSegment(
-                              value: AgentExecutionMode.ask,
-                              label: Text('Ask'),
+                              value: AgentBackendKind.anthropic,
+                              label: Text(
+                                'Anthropic',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
                             ),
                             ButtonSegment(
-                              value: AgentExecutionMode.auto,
-                              label: Text('Auto'),
+                              value: AgentBackendKind.localOnDevice,
+                              label: Text(
+                                'Local',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: AgentBackendKind.remoteGateway,
+                              label: Text('WS', maxLines: 1, softWrap: false),
                             ),
                           ],
-                          selected: {_executionMode},
+                          selected: {_kind},
                           onSelectionChanged: (set) =>
-                              setState(() => _executionMode = set.first),
+                              setState(() => _kind = set.first),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Local SSH Tools'),
-                        subtitle: Text(
-                          'Nodes, metrics probe, exec, snippets',
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _labelCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Assistant Label',
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      if (_kind == AgentBackendKind.localOnDevice) ...[
+                        Text(
+                          'ON-DEVICE MODELS (BACKGROUND DOWNLOAD)',
                           style: NoklyrTheme.monoStyle(context, fontSize: 10),
                         ),
-                        value: _enableSsh,
-                        onChanged: (v) => setState(() => _enableSsh = v),
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Local S3 Tools'),
-                        subtitle: Text(
-                          'Buckets, list, read/write text, presign',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _hfTokenCtrl,
+                          obscureText: true,
+                          style: NoklyrTheme.monoStyle(
+                            context,
+                            fontSize: 11.5,
+                          ).copyWith(color: cs.onSurface),
+                          decoration: const InputDecoration(
+                            labelText: 'HuggingFace Token (optional)',
+                            hintText: 'Not needed for Gemma 4 / Qwen LiteRT-LM',
+                          ),
                         ),
-                        value: _enableS3,
-                        onChanged: (v) => setState(() => _enableS3 = v),
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Encrypted Local Memory'),
-                        subtitle: Text(
-                          'Persistent notes across threads',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        const SizedBox(height: 10),
+                        ListenableBuilder(
+                          listenable: _dlManager,
+                          builder: (context, _) {
+                            final active = _dlManager.active;
+                            final installed = _dlManager.installed;
+                            final dlError = _dlManager.lastError;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (dlError != null) ...[
+                                  NoklyrErrorBanner(
+                                    message: dlError,
+                                    onDismiss: _dlManager.clearError,
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                                for (final item in _localCatalog) ...[
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerHighest,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color:
+                                            _urlCtrl.text ==
+                                                installed[item.fileName]
+                                            ? const Color(0xFF4ADE80)
+                                            : cs.outline,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    item.name,
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: cs.onSurface,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    item.sizeHint,
+                                                    style:
+                                                        NoklyrTheme.monoStyle(
+                                                          context,
+                                                          fontSize: 10,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (installed.containsKey(
+                                              item.fileName,
+                                            )) ...[
+                                              FilledButton(
+                                                onPressed: () {
+                                                  setState(() {
+                                                    _urlCtrl.text =
+                                                        installed[item
+                                                            .fileName]!;
+                                                    _modelCtrl.text = item.name;
+                                                    _labelCtrl.text = item.name;
+                                                  });
+                                                },
+                                                style: FilledButton.styleFrom(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 6,
+                                                      ),
+                                                  minimumSize: Size.zero,
+                                                ),
+                                                child: const Text('Use ✓'),
+                                              ),
+                                              IconButton(
+                                                tooltip: 'Delete model file',
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.delete_outline,
+                                                  size: 18,
+                                                ),
+                                                onPressed: () async {
+                                                  final path =
+                                                      installed[item.fileName]!;
+                                                  await _dlManager.deleteModel(
+                                                    path,
+                                                  );
+                                                  if (_urlCtrl.text == path &&
+                                                      mounted) {
+                                                    setState(
+                                                      () => _urlCtrl.clear(),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                            ] else if (active?.fileName ==
+                                                item.fileName)
+                                              OutlinedButton(
+                                                onPressed:
+                                                    _dlManager.cancelActive,
+                                                style: OutlinedButton.styleFrom(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 6,
+                                                      ),
+                                                  minimumSize: Size.zero,
+                                                ),
+                                                child: const Text('Cancel'),
+                                              )
+                                            else
+                                              OutlinedButton(
+                                                onPressed: active != null
+                                                    ? null
+                                                    : () => _downloadLocalModel(
+                                                        item,
+                                                      ),
+                                                style: OutlinedButton.styleFrom(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 6,
+                                                      ),
+                                                  minimumSize: Size.zero,
+                                                ),
+                                                child: const Text('Download'),
+                                              ),
+                                          ],
+                                        ),
+                                        if (active?.fileName ==
+                                            item.fileName) ...[
+                                          const SizedBox(height: 8),
+                                          LinearProgressIndicator(
+                                            value: active!.progress > 0
+                                                ? active.progress
+                                                : null,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            active.progressLabel,
+                                            style: NoklyrTheme.monoStyle(
+                                              context,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                if (installed.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'STORED ON DEVICE (${installed.length})',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  for (final entry in installed.entries)
+                                    Container(
+                                      margin: const EdgeInsets.only(bottom: 6),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: cs.surface,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: cs.outline),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  entry.key,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style:
+                                                      NoklyrTheme.monoStyle(
+                                                        context,
+                                                        fontSize: 10.5,
+                                                      ).copyWith(
+                                                        color: cs.onSurface,
+                                                      ),
+                                                ),
+                                                Text(
+                                                  LocalModelDownloadManager.formatBytes(
+                                                    _dlManager
+                                                            .installedSizes[entry
+                                                            .key] ??
+                                                        0,
+                                                  ),
+                                                  style: NoklyrTheme.monoStyle(
+                                                    context,
+                                                    fontSize: 9.5,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Delete file & cache',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            icon: const Icon(
+                                              Icons.delete_outline,
+                                              size: 17,
+                                              color: Color(0xFFF87171),
+                                            ),
+                                            onPressed: () async {
+                                              await _dlManager.deleteModel(
+                                                entry.value,
+                                              );
+                                              if (_urlCtrl.text ==
+                                                      entry.value &&
+                                                  mounted) {
+                                                setState(
+                                                  () => _urlCtrl.clear(),
+                                                );
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ],
+                            );
+                          },
                         ),
-                        value: _enableMemory,
-                        onChanged: (v) => setState(() => _enableMemory = v),
-                      ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _urlCtrl,
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 11,
+                                ).copyWith(color: cs.onSurface),
+                                decoration: const InputDecoration(
+                                  labelText: 'Or Local .task File Path',
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
+                                    ? 'Download or pick a .task model'
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: _pickLocalModelFile,
+                              child: const Text('Pick File'),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        TextFormField(
+                          controller: _urlCtrl,
+                          style: NoklyrTheme.monoStyle(
+                            context,
+                            fontSize: 12,
+                          ).copyWith(color: cs.onSurface),
+                          decoration: const InputDecoration(
+                            labelText: 'Base URL (custom proxy supported)',
+                          ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? 'Required'
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _apiKeyCtrl,
+                          obscureText: true,
+                          style: NoklyrTheme.monoStyle(
+                            context,
+                            fontSize: 12,
+                          ).copyWith(color: cs.onSurface),
+                          decoration: const InputDecoration(
+                            labelText: 'API Key / Bearer Token (encrypted)',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _modelCtrl,
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 12,
+                                ).copyWith(color: cs.onSurface),
+                                decoration: const InputDecoration(
+                                  labelText: 'Model',
+                                  hintText: 'deepseek-chat / claude-sonnet-4-6',
+                                ),
+                              ),
+                            ),
+                            if (_kind != AgentBackendKind.remoteGateway) ...[
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: _fetchingModels
+                                    ? null
+                                    : _fetchModels,
+                                child: Text(_fetchingModels ? '...' : 'Fetch'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                      if (_fetchModelsError != null) ...[
+                        const SizedBox(height: 10),
+                        NoklyrErrorBanner(
+                          message: _fetchModelsError!,
+                          onDismiss: () =>
+                              setState(() => _fetchModelsError = null),
+                        ),
+                      ],
+                      if (_fetchedModels.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          height: 36,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _fetchedModels.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 6),
+                            itemBuilder: (ctx, i) {
+                              final m = _fetchedModels[i];
+                              final selected = _modelCtrl.text.trim() == m;
+                              return ChoiceChip(
+                                label: Text(
+                                  m,
+                                  style:
+                                      NoklyrTheme.monoStyle(
+                                        ctx,
+                                        fontSize: 11,
+                                      ).copyWith(
+                                        color: selected
+                                            ? cs.onPrimary
+                                            : cs.onSurfaceVariant,
+                                      ),
+                                ),
+                                selected: selected,
+                                selectedColor: cs.primary,
+                                onSelected: (_) =>
+                                    setState(() => _modelCtrl.text = m),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      if (_kind != AgentBackendKind.remoteGateway) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _systemPromptCtrl,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'System Prompt (cached automatically)',
+                            hintText:
+                                'You are my personal infrastructure assistant.',
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
+
+              if (_kind != AgentBackendKind.remoteGateway) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'LOCAL HARNESS TOOLS & EXECUTION MODE',
+                  style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<AgentExecutionMode>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(
+                                value: AgentExecutionMode.policy,
+                                label: Text('Policy'),
+                              ),
+                              ButtonSegment(
+                                value: AgentExecutionMode.ask,
+                                label: Text('Ask'),
+                              ),
+                              ButtonSegment(
+                                value: AgentExecutionMode.auto,
+                                label: Text('Auto'),
+                              ),
+                            ],
+                            selected: {_executionMode},
+                            onSelectionChanged: (set) =>
+                                setState(() => _executionMode = set.first),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Local SSH Tools'),
+                          subtitle: Text(
+                            'Nodes, metrics probe, exec, snippets',
+                            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                          ),
+                          value: _enableSsh,
+                          onChanged: (v) => setState(() => _enableSsh = v),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Local S3 Tools'),
+                          subtitle: Text(
+                            'Buckets, list, read/write text, presign',
+                            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                          ),
+                          value: _enableS3,
+                          onChanged: (v) => setState(() => _enableS3 = v),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Encrypted Local Memory'),
+                          subtitle: Text(
+                            'Persistent notes across threads',
+                            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                          ),
+                          value: _enableMemory,
+                          onChanged: (v) => setState(() => _enableMemory = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
+          ),
         ),
       ),
     );

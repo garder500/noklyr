@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:noklyr/data/harness/compactor.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/local_meta_router.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
@@ -56,13 +57,25 @@ class HarnessEngine {
     required this.models,
     this.flushInterval = const Duration(milliseconds: 250),
     Uuid? uuid,
-  }) : _uuid = uuid ?? const Uuid();
+    Compactor? compactor,
+  }) : _uuid = uuid ?? const Uuid(),
+       compactor =
+           compactor ?? Compactor(repository: repository, models: models);
 
   final AgentRepository repository;
   final ToolHost tools;
   final ModelGateway models;
   final Duration flushInterval;
   final Uuid _uuid;
+
+  /// Summarizes older turns when the context fills up (see [Compactor]).
+  final Compactor compactor;
+
+  static final _overflow = RegExp(
+    r'context[_ ]length|context window|maximum context|prompt is too long|'
+    r'too many tokens|reduce the length',
+    caseSensitive: false,
+  );
 
   bool _running = false;
   bool _cancelled = false;
@@ -162,6 +175,31 @@ class HarnessEngine {
     return _loop(endpoint, conversationId, emit);
   });
 
+  /// Manual "compact now".
+  Stream<RunEvent> compactNow({
+    required AgentEndpoint endpoint,
+    required String conversationId,
+  }) => _run((emit) async {
+    await _compact(endpoint, conversationId, emit);
+    return RunOutcome.completed;
+  });
+
+  Future<bool> _compact(
+    AgentEndpoint endpoint,
+    String conversationId,
+    void Function(RunEvent) emit,
+  ) async {
+    final row = await compactor.compact(
+      endpoint: endpoint,
+      conversationId: conversationId,
+    );
+    if (row == null) return false;
+    emit(RunMessage(row));
+    final conv = await repository.getConversation(conversationId);
+    if (conv != null) emit(RunConversation(conv));
+    return true;
+  }
+
   /// Stops the current run (model stream and remaining tool calls).
   Future<void> stop() async {
     if (!_running) return;
@@ -251,10 +289,19 @@ class HarnessEngine {
     final catalog = await tools.catalog(endpoint);
     final maxSteps = endpoint.maxSteps < 1 ? 1 : endpoint.maxSteps;
 
+    var retriedOverflow = false;
     for (var step = 0; step < maxSteps; step++) {
       if (_cancelled) return RunOutcome.stopped;
       final stepId = _uuid.v4();
-      final history = await repository.listMessages(conversationId);
+      var history = await repository.listMessages(conversationId);
+
+      // Proactive compaction near the context limit (remote models only).
+      final conv = await repository.getConversation(conversationId);
+      if (conv != null &&
+          Compactor.needsCompaction(endpoint, conv, history) &&
+          await _compact(endpoint, conversationId, emit)) {
+        history = await repository.listMessages(conversationId);
+      }
 
       final calls = <AgentToolCallEvent>[];
       String? error;
@@ -276,6 +323,16 @@ class HarnessEngine {
       );
       if (_cancelled) return RunOutcome.stopped;
       if (error != null) {
+        // Context overflow: compact, then retry this step once.
+        if (!retriedOverflow &&
+            calls.isEmpty &&
+            endpoint.kind != AgentBackendKind.localOnDevice &&
+            _overflow.hasMatch(error!) &&
+            await _compact(endpoint, conversationId, emit)) {
+          retriedOverflow = true;
+          step--;
+          continue;
+        }
         emit(RunError(error!));
         return RunOutcome.error;
       }

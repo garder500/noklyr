@@ -132,6 +132,14 @@ class BackgroundLoopService {
             status = 'Error: no assistant configured';
             shouldNotify = true;
             notifyBody = status;
+          } else if (ep.kind == AgentBackendKind.localOnDevice ||
+              ep.kind == AgentBackendKind.remoteGateway) {
+            // The on-device engine lives in the app's main isolate and the
+            // gateway needs the app's WebSocket: neither runs in WorkManager.
+            status = 'Error: "${ep.label}" (${ep.kind.shortTag}) cannot run '
+                'background automations; pick a remote API assistant.';
+            shouldNotify = true;
+            notifyBody = status;
           } else {
             final promptMsg = AgentMessage(
               id: 'bg_${ts.microsecondsSinceEpoch}',

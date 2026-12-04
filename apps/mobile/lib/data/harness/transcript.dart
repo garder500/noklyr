@@ -59,10 +59,31 @@ class TCall {
 
 const kInterruptedResult = '[no result: the tool call was interrupted]';
 
-/// Rows from the last compaction on; the compaction row itself first.
+/// The compaction row first, then the rows it kept verbatim.
+///
+/// A compaction row is saved AFTER the turns it keeps, so it records the id
+/// of the first kept row in `toolInput`: `{"keepFrom": "<row id>"}`.
 List<AgentMessage> rowsSinceCompaction(List<AgentMessage> rows) {
   final i = rows.lastIndexWhere((m) => m.role == AgentMessageRole.compaction);
-  return i <= 0 ? rows : rows.sublist(i);
+  if (i < 0) return rows;
+  final c = rows[i];
+  final keepFrom = compactionKeepFrom(c);
+  final k = keepFrom == null ? -1 : rows.indexWhere((m) => m.id == keepFrom);
+  final kept = k < 0 ? rows.sublist(i + 1) : rows.sublist(k);
+  return [
+    c,
+    for (final m in kept)
+      if (!identical(m, c)) m,
+  ];
+}
+
+/// Id of the first row a compaction kept verbatim (null = rows after it).
+String? compactionKeepFrom(AgentMessage compaction) {
+  try {
+    final d = jsonDecode(compaction.toolInput ?? '');
+    if (d is Map && d['keepFrom'] is String) return d['keepFrom'] as String;
+  } catch (_) {}
+  return null;
 }
 
 String compactionPreamble(String summary) =>

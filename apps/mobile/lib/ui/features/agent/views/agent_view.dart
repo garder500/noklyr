@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/harness/compactor.dart';
 import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -20,10 +21,7 @@ import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
 /// - Live Token & Prompt Cache hit % bar + Context Compaction
 /// - External MCP Servers & Assistant management
 class AgentView extends StatefulWidget {
-  const AgentView({
-    super.key,
-    required this.viewModel,
-  });
+  const AgentView({super.key, required this.viewModel});
 
   final AgentViewModel viewModel;
 
@@ -51,7 +49,8 @@ class _AgentViewState extends State<AgentView> {
     if (path == null) return;
     final bytes = await File(path).readAsBytes();
     final lower = file.name.toLowerCase();
-    final isImg = lower.endsWith('.png') ||
+    final isImg =
+        lower.endsWith('.png') ||
         lower.endsWith('.jpg') ||
         lower.endsWith('.jpeg') ||
         lower.endsWith('.webp') ||
@@ -59,12 +58,12 @@ class _AgentViewState extends State<AgentView> {
     final mime = lower.endsWith('.png')
         ? 'image/png'
         : lower.endsWith('.webp')
-            ? 'image/webp'
-            : lower.endsWith('.gif')
-                ? 'image/gif'
-                : isImg
-                    ? 'image/jpeg'
-                    : 'text/plain';
+        ? 'image/webp'
+        : lower.endsWith('.gif')
+        ? 'image/gif'
+        : isImg
+        ? 'image/jpeg'
+        : 'text/plain';
 
     setState(() {
       _pendingAttachments.add(
@@ -94,6 +93,100 @@ class _AgentViewState extends State<AgentView> {
     );
   }
 
+  /// Context details: usage vs window, window setting, compaction.
+  Future<void> _showContextSheet() async {
+    final ep = widget.viewModel.selectedEndpoint;
+    final conv = widget.viewModel.selectedConversation;
+    if (ep == null) return;
+    final ctrl = TextEditingController(
+      text: (ep.contextWindow ?? 0) > 0 ? '${ep.contextWindow}' : '',
+    );
+    final window = ContextMeter.windowFor(ep);
+    final used = conv?.contextPromptTokens ?? 0;
+    final isLocal = ep.kind == AgentBackendKind.localOnDevice;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final mono = NoklyrTheme.monoStyle(ctx, fontSize: 11.5);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            16 + MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Context', style: Theme.of(ctx).textTheme.titleMedium),
+              const SizedBox(height: 10),
+              Text(
+                'Last prompt: ${ContextMeter.short(used)} / '
+                '${ContextMeter.short(window)} tokens '
+                '(${ContextMeter.percent(conv, ep)}%)',
+                style: mono,
+              ),
+              Text(
+                'Window: ${(ep.contextWindow ?? 0) > 0
+                    ? 'set on this assistant'
+                    : isLocal
+                    ? 'on-device engine'
+                    : 'automatic for ${ep.model ?? 'this model'}'}',
+                style: mono,
+              ),
+              Text(
+                isLocal
+                    ? 'On-device prompts are fitted automatically (no auto-compaction).'
+                    : 'Auto-compaction at ${(Compactor.autoThreshold * 100).round()}%: older turns are summarized by the model, they stay visible here.',
+                style: mono,
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Context window (tokens)',
+                  hintText: 'auto (${ContextMeter.short(window)})',
+                  helperText: 'Leave empty for automatic',
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        widget.viewModel.compactConversation();
+                      },
+                      icon: const Icon(Icons.compress, size: 18),
+                      label: const Text('Compact now'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        final v = int.tryParse(ctrl.text.trim());
+                        widget.viewModel.setContextWindow(
+                          v != null && v >= 512 ? v : null,
+                        );
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Save'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _showModelPickerSheet() async {
     final ep = widget.viewModel.selectedEndpoint;
     if (ep == null || ep.kind == AgentBackendKind.remoteGateway) return;
@@ -111,32 +204,35 @@ class _AgentViewState extends State<AgentView> {
           if (loading && models.isEmpty && error == null) {
             widget.viewModel
                 .fetchAvailableModels(
-              kind: ep.kind,
-              baseUrl: ep.baseUrl,
-              apiKey: ep.apiKey,
-            )
+                  kind: ep.kind,
+                  baseUrl: ep.baseUrl,
+                  apiKey: ep.apiKey,
+                )
                 .then((list) {
-              if (ctx.mounted) {
-                setModalState(() {
-                  models = list;
-                  loading = false;
+                  if (ctx.mounted) {
+                    setModalState(() {
+                      models = list;
+                      loading = false;
+                    });
+                  }
+                })
+                .catchError((Object e) {
+                  if (ctx.mounted) {
+                    setModalState(() {
+                      error = e.toString();
+                      loading = false;
+                    });
+                  }
                 });
-              }
-            }).catchError((Object e) {
-              if (ctx.mounted) {
-                setModalState(() {
-                  error = e.toString();
-                  loading = false;
-                });
-              }
-            });
           }
 
           final visible = filter.isEmpty
               ? models
               : models
-                  .where((m) => m.toLowerCase().contains(filter.toLowerCase()))
-                  .toList();
+                    .where(
+                      (m) => m.toLowerCase().contains(filter.toLowerCase()),
+                    )
+                    .toList();
 
           return SafeArea(
             child: Padding(
@@ -148,9 +244,7 @@ class _AgentViewState extends State<AgentView> {
                   children: [
                     Text(
                       'Select Model (${ep.label})',
-                      style: Theme.of(ctx)
-                          .textTheme
-                          .titleMedium
+                      style: Theme.of(ctx).textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 10),
@@ -176,10 +270,10 @@ class _AgentViewState extends State<AgentView> {
                         child: Center(
                           child: Text(
                             error!,
-                            style: NoklyrTheme.monoStyle(ctx, fontSize: 11)
-                                .copyWith(
-                              color: Theme.of(ctx).colorScheme.error,
-                            ),
+                            style: NoklyrTheme.monoStyle(
+                              ctx,
+                              fontSize: 11,
+                            ).copyWith(color: Theme.of(ctx).colorScheme.error),
                           ),
                         ),
                       )
@@ -198,8 +292,10 @@ class _AgentViewState extends State<AgentView> {
                                 m,
                                 style: NoklyrTheme.monoStyle(ctx, fontSize: 12)
                                     .copyWith(
-                                  color: Theme.of(ctx).colorScheme.onSurface,
-                                ),
+                                      color: Theme.of(ctx)
+                                          .colorScheme
+                                          .onSurface,
+                                    ),
                               ),
                               trailing: selected
                                   ? const Icon(Icons.check, size: 18)
@@ -241,9 +337,7 @@ class _AgentViewState extends State<AgentView> {
                     children: [
                       Text(
                         'Conversations',
-                        style: Theme.of(ctx)
-                            .textTheme
-                            .titleMedium
+                        style: Theme.of(ctx).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       const Spacer(),
@@ -420,49 +514,45 @@ class _AgentViewState extends State<AgentView> {
           body: widget.viewModel.isLoading
               ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
               : endpoint == null
-                  ? NoklyrEmptyState(
-                      icon: Icons.hub_outlined,
-                      badge: 'OpenAI · Anthropic · Local · WS',
-                      title: 'No assistant configured',
-                      subtitle:
-                          'Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.',
-                      actionLabel: '+ Add Assistant',
-                      onAction: _openAddEndpoint,
-                    )
-                  : Column(
-                      children: [
-                        // Assistant switcher + Token/Cache telemetry bar
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(color: cs.outline),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (widget.viewModel.endpoints.length > 1) ...[
-                                SizedBox(
-                                  height: 32,
-                                  child: ListView.separated(
-                                    scrollDirection: Axis.horizontal,
-                                    itemCount:
-                                        widget.viewModel.endpoints.length,
-                                    separatorBuilder: (_, _) =>
-                                        const SizedBox(width: 8),
-                                    itemBuilder: (context, index) {
-                                      final ep =
-                                          widget.viewModel.endpoints[index];
-                                      final selected = ep.id == endpoint.id;
-                                      return ChoiceChip(
-                                        label: Text(
-                                          '${ep.label} · ${ep.kind.shortTag}',
-                                          style: NoklyrTheme.monoStyle(
+              ? NoklyrEmptyState(
+                  icon: Icons.hub_outlined,
+                  badge: 'OpenAI · Anthropic · Local · WS',
+                  title: 'No assistant configured',
+                  subtitle: 'Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.',
+                  actionLabel: '+ Add Assistant',
+                  onAction: _openAddEndpoint,
+                )
+              : Column(
+                  children: [
+                    // Assistant switcher + Token/Cache telemetry bar
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: cs.outline)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (widget.viewModel.endpoints.length > 1) ...[
+                            SizedBox(
+                              height: 32,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: widget.viewModel.endpoints.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, index) {
+                                  final ep = widget.viewModel.endpoints[index];
+                                  final selected = ep.id == endpoint.id;
+                                  return ChoiceChip(
+                                    label: Text(
+                                      '${ep.label} · ${ep.kind.shortTag}',
+                                      style:
+                                          NoklyrTheme.monoStyle(
                                             context,
                                             fontSize: 10,
                                           ).copyWith(
@@ -470,214 +560,213 @@ class _AgentViewState extends State<AgentView> {
                                                 ? cs.onPrimary
                                                 : cs.onSurfaceVariant,
                                           ),
-                                        ),
-                                        selected: selected,
-                                        selectedColor: cs.primary,
-                                        onSelected: (_) => widget.viewModel
-                                            .selectEndpoint(ep.id),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                              ],
-                              Row(
-                                children: [
-                                  Text(
-                                    '${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 10,
                                     ),
-                                  ),
-                                  const Spacer(),
-                                  InkWell(
-                                    onTap: _openExternalMcp,
-                                    child: Text(
-                                      'MCP (${widget.viewModel.mcpServers.length})',
-                                      style: NoklyrTheme.monoStyle(
+                                    selected: selected,
+                                    selectedColor: cs.primary,
+                                    onSelected: (_) =>
+                                        widget.viewModel.selectEndpoint(ep.id),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          Row(
+                            children: [
+                              Text(
+                                '${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 10,
+                                ),
+                              ),
+                              const Spacer(),
+                              InkWell(
+                                onTap: _openExternalMcp,
+                                child: Text(
+                                  'MCP (${widget.viewModel.mcpServers.length})',
+                                  style:
+                                      NoklyrTheme.monoStyle(
                                         context,
                                         fontSize: 10,
                                       ).copyWith(
                                         color: cs.onSurface,
                                         decoration: TextDecoration.underline,
                                       ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (endpoint.kind == AgentBackendKind.localOnDevice)
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 2),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: AppMemoryBadge(),
-                                  ),
                                 ),
+                              ),
                             ],
                           ),
-                        ),
+                          if (endpoint.kind == AgentBackendKind.localOnDevice)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: AppMemoryBadge(),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
 
-                        // Chat timeline (editorial full-width layout)
-                        Expanded(
-                          child: messages.isEmpty
-                              ? Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(24),
-                                    child: Text(
-                                      '${endpoint.label} (${endpoint.model ?? endpoint.kind.shortTag})\n'
-                                      'Mode: ${endpoint.executionMode.label} · ${tools.length} tools ready',
-                                      textAlign: TextAlign.center,
-                                      style: NoklyrTheme.monoStyle(
-                                        context,
-                                        fontSize: 11,
-                                      ),
+                    // Chat timeline (editorial full-width layout)
+                    Expanded(
+                      child: messages.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  '${endpoint.label} (${endpoint.model ?? endpoint.kind.shortTag})\n'
+                                  'Mode: ${endpoint.executionMode.label} · ${tools.length} tools ready',
+                                  textAlign: TextAlign.center,
+                                  style: NoklyrTheme.monoStyle(
+                                    context,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              controller: _scrollCtrl,
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                14,
+                                14,
+                                18,
+                              ),
+                              itemCount:
+                                  messages.length +
+                                  (widget.viewModel.isStreaming &&
+                                          (messages.isEmpty ||
+                                              messages.last.role !=
+                                                  AgentMessageRole.assistant)
+                                      ? 1
+                                      : 0),
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 14),
+                              itemBuilder: (context, index) {
+                                if (index >= messages.length) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
                                     ),
-                                  ),
-                                )
-                              : ListView.separated(
-                                  controller: _scrollCtrl,
-                                  padding: const EdgeInsets.fromLTRB(
-                                    14,
-                                    14,
-                                    14,
-                                    18,
-                                  ),
-                                  itemCount: messages.length +
-                                      (widget.viewModel.isStreaming &&
-                                              (messages.isEmpty ||
-                                                  messages.last.role !=
-                                                      AgentMessageRole.assistant)
-                                          ? 1
-                                          : 0),
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(height: 14),
-                                  itemBuilder: (context, index) {
-                                    if (index >= messages.length) {
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 6,
+                                    child: Row(
+                                      children: [
+                                        const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 1.8,
+                                          ),
                                         ),
-                                        child: Row(
-                                          children: [
-                                            const SizedBox(
-                                              width: 14,
-                                              height: 14,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 1.8,
-                                              ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            endpoint.kind ==
+                                                    AgentBackendKind
+                                                        .localOnDevice
+                                                ? '${endpoint.label} · Loading / thinking...'
+                                                : '${endpoint.label} · Thinking...',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: NoklyrTheme.monoStyle(
+                                              context,
+                                              fontSize: 11,
                                             ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Text(
-                                                endpoint.kind ==
-                                                        AgentBackendKind
-                                                            .localOnDevice
-                                                    ? '${endpoint.label} · Loading / thinking...'
-                                                    : '${endpoint.label} · Thinking...',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: NoklyrTheme.monoStyle(
-                                                  context,
-                                                  fontSize: 11,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                          ),
                                         ),
-                                      );
-                                    }
-                                    final msg = messages[index];
-                                    final isLastAssistant =
-                                        msg.role ==
-                                                AgentMessageRole.assistant &&
-                                            index ==
-                                                messages.lastIndexWhere(
-                                                  (m) =>
-                                                      m.role ==
-                                                      AgentMessageRole
-                                                          .assistant,
-                                                );
-                                    // Billing totals of the whole thread (all
-                                    // loop steps), distinct from the context.
-                                    final totalTok = (conv?.inputTokens ?? 0) +
-                                        (conv?.cacheReadTokens ?? 0) +
-                                        (conv?.cacheCreationTokens ?? 0) +
-                                        (conv?.outputTokens ?? 0);
-                                    final footerMeta =
-                                        isLastAssistant && totalTok > 0
-                                            ? 'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache'
-                                            : null;
+                                      ],
+                                    ),
+                                  );
+                                }
+                                final msg = messages[index];
+                                final isLastAssistant =
+                                    msg.role == AgentMessageRole.assistant &&
+                                    index ==
+                                        messages.lastIndexWhere(
+                                          (m) =>
+                                              m.role ==
+                                              AgentMessageRole.assistant,
+                                        );
+                                // Billing totals of the whole thread (all
+                                // loop steps), distinct from the context.
+                                final totalTok =
+                                    (conv?.inputTokens ?? 0) +
+                                    (conv?.cacheReadTokens ?? 0) +
+                                    (conv?.cacheCreationTokens ?? 0) +
+                                    (conv?.outputTokens ?? 0);
+                                final footerMeta =
+                                    isLastAssistant && totalTok > 0
+                                    ? 'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache'
+                                    : null;
 
-                                    return switch (msg.role) {
-                                      AgentMessageRole.user =>
-                                        EditorialUserCard(message: msg),
-                                      AgentMessageRole.assistant =>
-                                        EditorialAssistantTurn(
-                                          message: msg,
-                                          assistantName: endpoint.label,
-                                          footerMeta: footerMeta,
-                                        ),
-                                      AgentMessageRole.tool =>
-                                        CollapsibleToolInspector(
-                                          key: ValueKey(msg.id),
-                                          message: msg,
-                                        ),
-                                      AgentMessageRole.approval =>
-                                        EditorialApprovalInspector(
-                                          key: ValueKey(msg.id),
-                                          message: msg,
-                                          onDecide: (approved) =>
-                                              widget.viewModel
-                                                  .respondToApproval(
+                                return switch (msg.role) {
+                                  AgentMessageRole.user => EditorialUserCard(
+                                    message: msg,
+                                  ),
+                                  AgentMessageRole.assistant =>
+                                    EditorialAssistantTurn(
+                                      message: msg,
+                                      assistantName: endpoint.label,
+                                      footerMeta: footerMeta,
+                                    ),
+                                  AgentMessageRole.tool =>
+                                    CollapsibleToolInspector(
+                                      key: ValueKey(msg.id),
+                                      message: msg,
+                                    ),
+                                  AgentMessageRole.approval =>
+                                    EditorialApprovalInspector(
+                                      key: ValueKey(msg.id),
+                                      message: msg,
+                                      onDecide: (approved) =>
+                                          widget.viewModel.respondToApproval(
                                             msg,
                                             approved: approved,
                                           ),
-                                        ),
-                                      AgentMessageRole.compaction =>
-                                        CompactionDivider(message: msg),
-                                    };
-                                  },
-                                ),
-                        ),
-
-                        if (widget.viewModel.error != null)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                            child: NoklyrErrorBanner(
-                              message: widget.viewModel.error!,
+                                    ),
+                                  AgentMessageRole.compaction =>
+                                    CompactionDivider(message: msg),
+                                };
+                              },
                             ),
-                          ),
-
-                        // Docked single-box obsidian composer
-                        DockedAgentComposer(
-                          controller: _inputCtrl,
-                          modelLabel: endpoint.model ?? endpoint.kind.shortTag,
-                          executionModeLabel: endpoint.executionMode.label,
-                          contextPercent: ContextMeter.percent(conv, endpoint),
-                          isStreaming: widget.viewModel.isStreaming,
-                          pendingAttachments: _pendingAttachments,
-                          onRemoveAttachment: (i) =>
-                              setState(() => _pendingAttachments.removeAt(i)),
-                          onPickAttachment: _pickAttachment,
-                          onTapModel:
-                              endpoint.kind == AgentBackendKind.remoteGateway
-                                  ? null
-                                  : _showModelPickerSheet,
-                          onCycleMode:
-                              endpoint.kind == AgentBackendKind.remoteGateway
-                                  ? null
-                                  : widget.viewModel.cycleExecutionMode,
-                          onTapContext: widget.viewModel.compactConversation,
-                          onSend: _send,
-                          onStop: widget.viewModel.stopStreaming,
-                        ),
-                      ],
                     ),
+
+                    if (widget.viewModel.error != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                        child: NoklyrErrorBanner(
+                          message: widget.viewModel.error!,
+                        ),
+                      ),
+
+                    // Docked single-box obsidian composer
+                    DockedAgentComposer(
+                      controller: _inputCtrl,
+                      modelLabel: endpoint.model ?? endpoint.kind.shortTag,
+                      executionModeLabel: endpoint.executionMode.label,
+                      contextPercent: ContextMeter.percent(conv, endpoint),
+                      isStreaming: widget.viewModel.isStreaming,
+                      pendingAttachments: _pendingAttachments,
+                      onRemoveAttachment: (i) =>
+                          setState(() => _pendingAttachments.removeAt(i)),
+                      onPickAttachment: _pickAttachment,
+                      onTapModel:
+                          endpoint.kind == AgentBackendKind.remoteGateway
+                          ? null
+                          : _showModelPickerSheet,
+                      onCycleMode:
+                          endpoint.kind == AgentBackendKind.remoteGateway
+                          ? null
+                          : widget.viewModel.cycleExecutionMode,
+                      onTapContext: _showContextSheet,
+                      onSend: _send,
+                      onStop: widget.viewModel.stopStreaming,
+                    ),
+                  ],
+                ),
         );
       },
     );
   }
 }
-
-

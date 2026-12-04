@@ -75,12 +75,14 @@ class _AppMemoryBadgeState extends State<AppMemoryBadge> {
       builder: (ctx) {
         final style = NoklyrTheme.monoStyle(ctx, fontSize: 12);
         Widget row(String k, String v) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(children: [
-                Expanded(child: Text(k, style: style)),
-                Text(v, style: style),
-              ]),
-            );
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              Expanded(child: Text(k, style: style)),
+              Text(v, style: style),
+            ],
+          ),
+        );
         return AlertDialog(
           title: const Text('App memory'),
           content: Column(
@@ -134,7 +136,10 @@ class _AppMemoryBadgeState extends State<AppMemoryBadge> {
       child: Text(
         'RAM app:${_fmt(_d('appPssMb'))} · peak:${_fmt(_peakPss)} · free:${_fmt(_d('deviceAvailMb'))}'
         '${_info?['modelLoaded'] == true ? ' · model' : ''}',
-        style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(color: color),
+        style: NoklyrTheme.monoStyle(
+          context,
+          fontSize: 10,
+        ).copyWith(color: color),
       ),
     );
   }

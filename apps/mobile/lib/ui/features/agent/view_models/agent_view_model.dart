@@ -285,65 +285,26 @@ class AgentViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Compacts older turns in the active conversation into a concise summary block
-  /// while keeping the latest 4 messages intact.
+  /// Sets the selected assistant's context window (null = automatic).
+  Future<void> setContextWindow(int? tokens) async {
+    final ep = selectedEndpoint;
+    if (ep == null) return;
+    // copyWith cannot clear a field: 0 means automatic.
+    await _repository.updateEndpoint(ep.copyWith(contextWindow: tokens ?? 0));
+    _endpoints = await _repository.listEndpoints();
+    notifyListeners();
+  }
+
+  /// Summarizes older turns with the model (older messages stay visible).
   Future<void> compactConversation() async {
     final ep = selectedEndpoint;
     final conv = selectedConversation;
-    if (ep == null || conv == null || _messages.length <= 4) return;
-
-    final older = _messages.sublist(0, _messages.length - 4);
-    final recent = _messages.sublist(_messages.length - 4);
-
-    final summaryBuf = StringBuffer(
-      '[Compacted context — ${older.length} earlier turns]\n',
+    if (ep == null || conv == null || _isStreaming) return;
+    if (ep.kind == AgentBackendKind.remoteGateway) return;
+    await _consumeRun(
+      _engine.compactNow(endpoint: ep, conversationId: conv.id),
+      conv.id,
     );
-    for (final m in older) {
-      final snippet = m.content.length > 160
-          ? '${m.content.substring(0, 160)}...'
-          : m.content;
-      summaryBuf.writeln('- ${m.role.name}: $snippet');
-    }
-
-    await _repository.clearConversationMessages(conv.id);
-    final compacted = await _repository.saveMessage(
-      endpointId: ep.id,
-      conversationId: conv.id,
-      role: AgentMessageRole.assistant,
-      content: summaryBuf.toString().trim(),
-    );
-
-    final rebuilt = <AgentMessage>[compacted];
-    for (final m in recent) {
-      rebuilt.add(
-        await _repository.saveMessage(
-          endpointId: ep.id,
-          conversationId: conv.id,
-          role: m.role,
-          content: m.content,
-          toolCallId: m.toolCallId,
-          toolName: m.toolName,
-          toolTarget: m.toolTarget,
-          toolInput: m.toolInput,
-          toolOutput: m.toolOutput,
-          approvalId: m.approvalId,
-          approvalStatus: m.approvalStatus,
-        ),
-      );
-    }
-
-    _messages = rebuilt;
-    // The real size is known at the next request; until then estimate it
-    // (~3.5 chars/token) so the context chip drops right after compacting.
-    final chars = rebuilt.fold<int>(
-      0,
-      (n, m) => n + m.content.length + (m.toolOutput?.length ?? 0),
-    );
-    await _repository.updateConversation(
-      conv.copyWith(contextPromptTokens: (chars / 3.5).ceil()),
-    );
-    _conversations = await _repository.listConversations(ep.id);
-    notifyListeners();
   }
 
   // ---------------------------------------------------------------------------

@@ -12,8 +12,8 @@ enum _McpAuthMode { none, bearer, headers }
 
 class _HeaderEntry {
   _HeaderEntry({String key = '', String value = ''})
-      : keyCtrl = TextEditingController(text: key),
-        valueCtrl = TextEditingController(text: value);
+    : keyCtrl = TextEditingController(text: key),
+      valueCtrl = TextEditingController(text: value);
 
   final TextEditingController keyCtrl;
   final TextEditingController valueCtrl;
@@ -30,11 +30,7 @@ class _HeaderEntry {
 /// - Full multi-row Custom Headers editor
 /// - One-tap `mcpServers` JSON paste/import
 class AddExternalMcpView extends StatefulWidget {
-  const AddExternalMcpView({
-    super.key,
-    required this.viewModel,
-    this.existing,
-  });
+  const AddExternalMcpView({super.key, required this.viewModel, this.existing});
 
   final AgentViewModel viewModel;
   final ExternalMcpServer? existing;
@@ -161,7 +157,8 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
         cfg = decoded.values.first as Map<String, dynamic>;
       }
 
-      final url = (cfg['url'] ?? cfg['serverUrl'] ?? cfg['httpUrl'])?.toString();
+      final url = (cfg['url'] ?? cfg['serverUrl'] ?? cfg['httpUrl'])
+          ?.toString();
       if (url == null || url.trim().isEmpty) {
         throw const FormatException('No "url" or "serverUrl" field found');
       }
@@ -243,8 +240,8 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
         if (_labelCtrl.text.trim().isEmpty) {
           _labelCtrl.text =
               (res.serverName != null && res.serverName!.trim().isNotEmpty)
-                  ? res.serverName!.trim()
-                  : _deriveLabelFromUrl(url);
+              ? res.serverName!.trim()
+              : _deriveLabelFromUrl(url);
         }
       });
     } catch (e) {
@@ -317,8 +314,10 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
             child: FilledButton(
               onPressed: _saving ? null : _save,
               style: FilledButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 minimumSize: Size.zero,
               ),
               child: Text(_saving ? '...' : 'Save'),
@@ -391,11 +390,12 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                           TextField(
                             controller: _jsonImportCtrl,
                             maxLines: 5,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                                .copyWith(color: cs.onSurface),
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 11,
+                            ).copyWith(color: cs.onSurface),
                             decoration: const InputDecoration(
-                              hintText:
-                                  '{"mcpServers": {"my-mcp": {"url": "https://...", "headers": {"X-API-Key": "..."}}}}',
+                              hintText: '{"mcpServers": {"my-mcp": {"url": "https://...", "headers": {"X-API-Key": "..."}}}}',
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -427,8 +427,10 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                     TextField(
                       controller: _urlCtrl,
                       keyboardType: TextInputType.url,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 12,
+                      ).copyWith(color: cs.onSurface),
                       decoration: const InputDecoration(
                         labelText: 'MCP Server URL',
                         hintText: 'https://mcp.example.com/mcp',
@@ -526,8 +528,10 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                       TextField(
                         controller: _bearerCtrl,
                         obscureText: _obscureBearer,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                            .copyWith(color: cs.onSurface),
+                        style: NoklyrTheme.monoStyle(
+                          context,
+                          fontSize: 12,
+                        ).copyWith(color: cs.onSurface),
                         decoration: InputDecoration(
                           labelText: 'Bearer Token',
                           hintText: 'Sent as Authorization: Bearer <token>',
@@ -575,10 +579,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                                     const SizedBox(width: 6),
                                     IconButton(
                                       tooltip: 'Remove header',
-                                      icon: const Icon(
-                                        Icons.close,
-                                        size: 18,
-                                      ),
+                                      icon: const Icon(Icons.close, size: 18),
                                       onPressed: () {
                                         setState(() {
                                           _headers[i].dispose();
@@ -709,8 +710,10 @@ class _ProbeResultCard extends StatelessWidget {
               const SizedBox(height: 6),
               SelectableText(
                 result.authHint!,
-                style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                    .copyWith(color: cs.onSurface),
+                style: NoklyrTheme.monoStyle(
+                  context,
+                  fontSize: 11,
+                ).copyWith(color: cs.onSurface),
               ),
             ],
             const SizedBox(height: 10),
@@ -778,8 +781,10 @@ class _ProbeResultCard extends StatelessWidget {
               children: result.tools.take(12).map((t) {
                 final toolName = t['name']?.toString() ?? 'tool';
                 return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: cs.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(4),
@@ -787,8 +792,10 @@ class _ProbeResultCard extends StatelessWidget {
                   ),
                   child: Text(
                     toolName,
-                    style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
-                        .copyWith(color: cs.onSurface),
+                    style: NoklyrTheme.monoStyle(
+                      context,
+                      fontSize: 10.5,
+                    ).copyWith(color: cs.onSurface),
                   ),
                 );
               }).toList(),

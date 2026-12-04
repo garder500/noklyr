@@ -25,13 +25,17 @@ String humanizeToolName(String? raw) {
       .replaceFirst(RegExp(r'^mcp_[^_]+_'), '');
   final parts = cleaned.split('_').where((p) => p.isNotEmpty).toList();
   if (parts.isEmpty) return raw;
-  return parts.asMap().entries.map((e) {
-    final w = e.value;
-    if (w == 'ssh' || w == 's3' || w == 'mcp' || w == 'api' || w == 'ci') {
-      return w.toUpperCase();
-    }
-    return e.key == 0 ? '${w[0].toUpperCase()}${w.substring(1)}' : w;
-  }).join(' ');
+  return parts
+      .asMap()
+      .entries
+      .map((e) {
+        final w = e.value;
+        if (w == 'ssh' || w == 's3' || w == 'mcp' || w == 'api' || w == 'ci') {
+          return w.toUpperCase();
+        }
+        return e.key == 0 ? '${w[0].toUpperCase()}${w.substring(1)}' : w;
+      })
+      .join(' ');
 }
 
 /// Extracts a concise monospace summary of JSON argument keys/values.
@@ -64,10 +68,7 @@ void _copyText(BuildContext context, String text) {
 
 /// Renders prose with inline `` `code` `` pills, `**bold**`, and fenced ``` code blocks.
 class EditorialProse extends StatelessWidget {
-  const EditorialProse({
-    super.key,
-    required this.text,
-  });
+  const EditorialProse({super.key, required this.text});
 
   final String text;
 
@@ -87,10 +88,7 @@ class EditorialProse extends StatelessWidget {
               language: segments[i].language,
             )
           else
-            _InlineRichText(
-              text: segments[i].content,
-              cs: cs,
-            ),
+            _InlineRichText(text: segments[i].content, cs: cs),
         ],
       ],
     );
@@ -139,11 +137,8 @@ class _InlineRichText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: cs.onSurface,
-          height: 1.5,
-          fontSize: 14,
-        );
+    final baseStyle = Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(color: cs.onSurface, height: 1.5, fontSize: 14);
     final spans = <InlineSpan>[];
     final tokenRegex = RegExp(r'(`[^`\n]+`|\*\*[^*\n]+\*\*)');
     var last = 0;
@@ -168,9 +163,10 @@ class _InlineRichText extends StatelessWidget {
               ),
               child: Text(
                 code,
-                style: NoklyrTheme.monoStyle(context, fontSize: 12).copyWith(
-                  color: cs.onSurface,
-                ),
+                style: NoklyrTheme.monoStyle(
+                  context,
+                  fontSize: 12,
+                ).copyWith(color: cs.onSurface),
               ),
             ),
           ),
@@ -189,9 +185,7 @@ class _InlineRichText extends StatelessWidget {
       spans.add(TextSpan(text: text.substring(last)));
     }
 
-    return SelectableText.rich(
-      TextSpan(style: baseStyle, children: spans),
-    );
+    return SelectableText.rich(TextSpan(style: baseStyle, children: spans));
   }
 }
 
@@ -242,10 +236,10 @@ class _FencedCodeBox extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             child: SelectableText(
               code,
-              style: NoklyrTheme.monoStyle(context, fontSize: 11.5).copyWith(
-                color: cs.onSurface,
-                height: 1.45,
-              ),
+              style: NoklyrTheme.monoStyle(
+                context,
+                fontSize: 11.5,
+              ).copyWith(color: cs.onSurface, height: 1.45),
             ),
           ),
         ],
@@ -313,17 +307,14 @@ class EditorialAssistantTurn extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                Icon(
-                  Icons.bolt_outlined,
-                  size: 13,
-                  color: cs.onSurfaceVariant,
-                ),
+                Icon(Icons.bolt_outlined, size: 13, color: cs.onSurfaceVariant),
                 const SizedBox(width: 4),
                 Text(
                   footerMeta!,
-                  style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: NoklyrTheme.monoStyle(
+                    context,
+                    fontSize: 11,
+                  ).copyWith(fontWeight: FontWeight.w500),
                 ),
               ],
             ),
@@ -336,10 +327,7 @@ class EditorialAssistantTurn extends StatelessWidget {
 
 /// Full-width hairline-bordered user message card with muted `You` header + copy button.
 class EditorialUserCard extends StatelessWidget {
-  const EditorialUserCard({
-    super.key,
-    required this.message,
-  });
+  const EditorialUserCard({super.key, required this.message});
 
   final AgentMessage message;
 
@@ -386,11 +374,8 @@ class EditorialUserCard extends StatelessWidget {
           const SizedBox(height: 6),
           SelectableText(
             message.content,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurface,
-                  height: 1.45,
-                  fontSize: 14,
-                ),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: cs.onSurface, height: 1.45, fontSize: 14),
           ),
         ],
       ),
@@ -400,10 +385,7 @@ class EditorialUserCard extends StatelessWidget {
 
 /// Collapsible structured Tool-Call Inspector with `SENT` and `RETURNED` formatted JSON blocks.
 class CollapsibleToolInspector extends StatefulWidget {
-  const CollapsibleToolInspector({
-    super.key,
-    required this.message,
-  });
+  const CollapsibleToolInspector({super.key, required this.message});
 
   final AgentMessage message;
 
@@ -541,8 +523,10 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                               argSummary,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 11),
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 11,
+                              ),
                             ),
                           ),
                         ] else
@@ -596,8 +580,10 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                       else if (isRunning)
                         Text(
                           'Executing...',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                              .copyWith(color: const Color(0xFFFBBF24)),
+                          style: NoklyrTheme.monoStyle(
+                            context,
+                            fontSize: 11,
+                          ).copyWith(color: const Color(0xFFFBBF24)),
                         ),
                     ],
                   ),
@@ -632,10 +618,10 @@ class _PayloadSection extends StatelessWidget {
           children: [
             Text(
               label,
-              style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
-                letterSpacing: 0.9,
-                fontWeight: FontWeight.w600,
-              ),
+              style: NoklyrTheme.monoStyle(
+                context,
+                fontSize: 10,
+              ).copyWith(letterSpacing: 0.9, fontWeight: FontWeight.w600),
             ),
             const Spacer(),
             InkWell(
@@ -663,10 +649,10 @@ class _PayloadSection extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: SelectableText(
                 content,
-                style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
-                  color: cs.onSurface,
-                  height: 1.45,
-                ),
+                style: NoklyrTheme.monoStyle(
+                  context,
+                  fontSize: 11,
+                ).copyWith(color: cs.onSurface, height: 1.45),
               ),
             ),
           ),
@@ -750,10 +736,10 @@ class EditorialApprovalInspector extends StatelessWidget {
                   status == ApprovalStatus.pending
                       ? 'CONFIRM'
                       : status.name.toUpperCase(),
-                  style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
-                    color: statusColor,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: NoklyrTheme.monoStyle(
+                    context,
+                    fontSize: 10,
+                  ).copyWith(color: statusColor, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -871,8 +857,10 @@ class DockedAgentComposer extends StatelessWidget {
                           ),
                           label: Text(
                             pendingAttachments[i].name,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                                .copyWith(color: cs.onSurface),
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 10,
+                            ).copyWith(color: cs.onSurface),
                           ),
                           onDeleted: () => onRemoveAttachment(i),
                         ),
@@ -928,13 +916,14 @@ class DockedAgentComposer extends StatelessWidget {
                                   modelLabel,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 11,
-                                  ).copyWith(
-                                    color: cs.onSurface,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                  style:
+                                      NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(
+                                        color: cs.onSurface,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                 ),
                               ),
                               if (onTapModel != null) ...[
@@ -966,8 +955,10 @@ class DockedAgentComposer extends StatelessWidget {
                           ),
                           child: Text(
                             executionModeLabel,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                                .copyWith(color: cs.onSurfaceVariant),
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 10,
+                            ).copyWith(color: cs.onSurfaceVariant),
                           ),
                         ),
                       ),
@@ -977,7 +968,7 @@ class DockedAgentComposer extends StatelessWidget {
 
                     // Context % micro badge (tap to compact)
                     Tooltip(
-                      message: 'Context usage ($clampedPct%) · Tap to compact',
+                      message: 'Context usage ($clampedPct%) · Tap for details',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(6),
                         onTap: onTapContext,
@@ -994,13 +985,14 @@ class DockedAgentComposer extends StatelessWidget {
                             children: [
                               Text(
                                 '$clampedPct%',
-                                style: NoklyrTheme.monoStyle(
-                                  context,
-                                  fontSize: 9.5,
-                                ).copyWith(
-                                  color: cs.onSurface,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style:
+                                    NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 9.5,
+                                    ).copyWith(
+                                      color: cs.onSurface,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                               ),
                               const SizedBox(height: 2),
                               Container(
@@ -1012,7 +1004,10 @@ class DockedAgentComposer extends StatelessWidget {
                                 ),
                                 alignment: Alignment.centerLeft,
                                 child: FractionallySizedBox(
-                                  widthFactor: (clampedPct / 100).clamp(0.05, 1),
+                                  widthFactor: (clampedPct / 100).clamp(
+                                    0.05,
+                                    1,
+                                  ),
                                   child: Container(
                                     color: clampedPct > 80
                                         ? const Color(0xFFFBBF24)
@@ -1082,9 +1077,7 @@ class _ComposerIconButton extends StatelessWidget {
           decoration: BoxDecoration(
             color: highlighted ? cs.primary : cs.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: highlighted ? cs.primary : cs.outline,
-            ),
+            border: Border.all(color: highlighted ? cs.primary : cs.outline),
           ),
           child: Icon(
             icon,
@@ -1127,8 +1120,10 @@ class _CompactionDividerState extends State<CompactionDivider> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text(
                     'Context compacted · earlier turns summarized ${_open ? '▴' : '▾'}',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                        .copyWith(color: cs.onSurfaceVariant),
+                    style: NoklyrTheme.monoStyle(
+                      context,
+                      fontSize: 10,
+                    ).copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
                 Expanded(child: Divider(color: cs.outline)),
@@ -1155,4 +1150,3 @@ class _CompactionDividerState extends State<CompactionDivider> {
     );
   }
 }
-
