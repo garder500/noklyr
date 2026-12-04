@@ -2586,6 +2586,1200 @@ class S3ProfilesTableCompanion extends UpdateCompanion<S3ProfilesTableData> {
   }
 }
 
+class $AgentEndpointsTableTable extends AgentEndpointsTable
+    with TableInfo<$AgentEndpointsTableTable, AgentEndpointsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentEndpointsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _baseUrlMeta = const VerificationMeta(
+    'baseUrl',
+  );
+  @override
+  late final GeneratedColumn<String> baseUrl = GeneratedColumn<String>(
+    'base_url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelMeta = const VerificationMeta('model');
+  @override
+  late final GeneratedColumn<String> model = GeneratedColumn<String>(
+    'model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _apiKeyMeta = const VerificationMeta('apiKey');
+  @override
+  late final GeneratedColumn<String> apiKey = GeneratedColumn<String>(
+    'api_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _systemPromptMeta = const VerificationMeta(
+    'systemPrompt',
+  );
+  @override
+  late final GeneratedColumn<String> systemPrompt = GeneratedColumn<String>(
+    'system_prompt',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    label,
+    baseUrl,
+    kind,
+    model,
+    apiKey,
+    systemPrompt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_endpoints_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AgentEndpointsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('base_url')) {
+      context.handle(
+        _baseUrlMeta,
+        baseUrl.isAcceptableOrUnknown(data['base_url']!, _baseUrlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_baseUrlMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('model')) {
+      context.handle(
+        _modelMeta,
+        model.isAcceptableOrUnknown(data['model']!, _modelMeta),
+      );
+    }
+    if (data.containsKey('api_key')) {
+      context.handle(
+        _apiKeyMeta,
+        apiKey.isAcceptableOrUnknown(data['api_key']!, _apiKeyMeta),
+      );
+    }
+    if (data.containsKey('system_prompt')) {
+      context.handle(
+        _systemPromptMeta,
+        systemPrompt.isAcceptableOrUnknown(
+          data['system_prompt']!,
+          _systemPromptMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentEndpointsTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentEndpointsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      baseUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}base_url'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      model: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model'],
+      ),
+      apiKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}api_key'],
+      ),
+      systemPrompt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}system_prompt'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AgentEndpointsTableTable createAlias(String alias) {
+    return $AgentEndpointsTableTable(attachedDatabase, alias);
+  }
+}
+
+class AgentEndpointsTableData extends DataClass
+    implements Insertable<AgentEndpointsTableData> {
+  final String id;
+  final String label;
+  final String baseUrl;
+  final String kind;
+  final String? model;
+  final String? apiKey;
+  final String? systemPrompt;
+  final DateTime createdAt;
+  const AgentEndpointsTableData({
+    required this.id,
+    required this.label,
+    required this.baseUrl,
+    required this.kind,
+    this.model,
+    this.apiKey,
+    this.systemPrompt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['label'] = Variable<String>(label);
+    map['base_url'] = Variable<String>(baseUrl);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || model != null) {
+      map['model'] = Variable<String>(model);
+    }
+    if (!nullToAbsent || apiKey != null) {
+      map['api_key'] = Variable<String>(apiKey);
+    }
+    if (!nullToAbsent || systemPrompt != null) {
+      map['system_prompt'] = Variable<String>(systemPrompt);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  AgentEndpointsTableCompanion toCompanion(bool nullToAbsent) {
+    return AgentEndpointsTableCompanion(
+      id: Value(id),
+      label: Value(label),
+      baseUrl: Value(baseUrl),
+      kind: Value(kind),
+      model: model == null && nullToAbsent
+          ? const Value.absent()
+          : Value(model),
+      apiKey: apiKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(apiKey),
+      systemPrompt: systemPrompt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(systemPrompt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory AgentEndpointsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentEndpointsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String>(json['label']),
+      baseUrl: serializer.fromJson<String>(json['baseUrl']),
+      kind: serializer.fromJson<String>(json['kind']),
+      model: serializer.fromJson<String?>(json['model']),
+      apiKey: serializer.fromJson<String?>(json['apiKey']),
+      systemPrompt: serializer.fromJson<String?>(json['systemPrompt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String>(label),
+      'baseUrl': serializer.toJson<String>(baseUrl),
+      'kind': serializer.toJson<String>(kind),
+      'model': serializer.toJson<String?>(model),
+      'apiKey': serializer.toJson<String?>(apiKey),
+      'systemPrompt': serializer.toJson<String?>(systemPrompt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  AgentEndpointsTableData copyWith({
+    String? id,
+    String? label,
+    String? baseUrl,
+    String? kind,
+    Value<String?> model = const Value.absent(),
+    Value<String?> apiKey = const Value.absent(),
+    Value<String?> systemPrompt = const Value.absent(),
+    DateTime? createdAt,
+  }) => AgentEndpointsTableData(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    baseUrl: baseUrl ?? this.baseUrl,
+    kind: kind ?? this.kind,
+    model: model.present ? model.value : this.model,
+    apiKey: apiKey.present ? apiKey.value : this.apiKey,
+    systemPrompt: systemPrompt.present ? systemPrompt.value : this.systemPrompt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
+    return AgentEndpointsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      baseUrl: data.baseUrl.present ? data.baseUrl.value : this.baseUrl,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      model: data.model.present ? data.model.value : this.model,
+      apiKey: data.apiKey.present ? data.apiKey.value : this.apiKey,
+      systemPrompt: data.systemPrompt.present
+          ? data.systemPrompt.value
+          : this.systemPrompt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentEndpointsTableData(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('baseUrl: $baseUrl, ')
+          ..write('kind: $kind, ')
+          ..write('model: $model, ')
+          ..write('apiKey: $apiKey, ')
+          ..write('systemPrompt: $systemPrompt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    label,
+    baseUrl,
+    kind,
+    model,
+    apiKey,
+    systemPrompt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentEndpointsTableData &&
+          other.id == this.id &&
+          other.label == this.label &&
+          other.baseUrl == this.baseUrl &&
+          other.kind == this.kind &&
+          other.model == this.model &&
+          other.apiKey == this.apiKey &&
+          other.systemPrompt == this.systemPrompt &&
+          other.createdAt == this.createdAt);
+}
+
+class AgentEndpointsTableCompanion
+    extends UpdateCompanion<AgentEndpointsTableData> {
+  final Value<String> id;
+  final Value<String> label;
+  final Value<String> baseUrl;
+  final Value<String> kind;
+  final Value<String?> model;
+  final Value<String?> apiKey;
+  final Value<String?> systemPrompt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const AgentEndpointsTableCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.baseUrl = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.model = const Value.absent(),
+    this.apiKey = const Value.absent(),
+    this.systemPrompt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentEndpointsTableCompanion.insert({
+    required String id,
+    required String label,
+    required String baseUrl,
+    required String kind,
+    this.model = const Value.absent(),
+    this.apiKey = const Value.absent(),
+    this.systemPrompt = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       label = Value(label),
+       baseUrl = Value(baseUrl),
+       kind = Value(kind),
+       createdAt = Value(createdAt);
+  static Insertable<AgentEndpointsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<String>? baseUrl,
+    Expression<String>? kind,
+    Expression<String>? model,
+    Expression<String>? apiKey,
+    Expression<String>? systemPrompt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (baseUrl != null) 'base_url': baseUrl,
+      if (kind != null) 'kind': kind,
+      if (model != null) 'model': model,
+      if (apiKey != null) 'api_key': apiKey,
+      if (systemPrompt != null) 'system_prompt': systemPrompt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentEndpointsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? label,
+    Value<String>? baseUrl,
+    Value<String>? kind,
+    Value<String?>? model,
+    Value<String?>? apiKey,
+    Value<String?>? systemPrompt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return AgentEndpointsTableCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      baseUrl: baseUrl ?? this.baseUrl,
+      kind: kind ?? this.kind,
+      model: model ?? this.model,
+      apiKey: apiKey ?? this.apiKey,
+      systemPrompt: systemPrompt ?? this.systemPrompt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (baseUrl.present) {
+      map['base_url'] = Variable<String>(baseUrl.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (model.present) {
+      map['model'] = Variable<String>(model.value);
+    }
+    if (apiKey.present) {
+      map['api_key'] = Variable<String>(apiKey.value);
+    }
+    if (systemPrompt.present) {
+      map['system_prompt'] = Variable<String>(systemPrompt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentEndpointsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('baseUrl: $baseUrl, ')
+          ..write('kind: $kind, ')
+          ..write('model: $model, ')
+          ..write('apiKey: $apiKey, ')
+          ..write('systemPrompt: $systemPrompt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgentMessagesTableTable extends AgentMessagesTable
+    with TableInfo<$AgentMessagesTableTable, AgentMessagesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentMessagesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endpointIdMeta = const VerificationMeta(
+    'endpointId',
+  );
+  @override
+  late final GeneratedColumn<String> endpointId = GeneratedColumn<String>(
+    'endpoint_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _roleMeta = const VerificationMeta('role');
+  @override
+  late final GeneratedColumn<String> role = GeneratedColumn<String>(
+    'role',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _toolNameMeta = const VerificationMeta(
+    'toolName',
+  );
+  @override
+  late final GeneratedColumn<String> toolName = GeneratedColumn<String>(
+    'tool_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _toolTargetMeta = const VerificationMeta(
+    'toolTarget',
+  );
+  @override
+  late final GeneratedColumn<String> toolTarget = GeneratedColumn<String>(
+    'tool_target',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _toolInputMeta = const VerificationMeta(
+    'toolInput',
+  );
+  @override
+  late final GeneratedColumn<String> toolInput = GeneratedColumn<String>(
+    'tool_input',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _toolOutputMeta = const VerificationMeta(
+    'toolOutput',
+  );
+  @override
+  late final GeneratedColumn<String> toolOutput = GeneratedColumn<String>(
+    'tool_output',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvalIdMeta = const VerificationMeta(
+    'approvalId',
+  );
+  @override
+  late final GeneratedColumn<String> approvalId = GeneratedColumn<String>(
+    'approval_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvalStatusMeta = const VerificationMeta(
+    'approvalStatus',
+  );
+  @override
+  late final GeneratedColumn<String> approvalStatus = GeneratedColumn<String>(
+    'approval_status',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    endpointId,
+    role,
+    content,
+    toolName,
+    toolTarget,
+    toolInput,
+    toolOutput,
+    approvalId,
+    approvalStatus,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_messages_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AgentMessagesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('endpoint_id')) {
+      context.handle(
+        _endpointIdMeta,
+        endpointId.isAcceptableOrUnknown(data['endpoint_id']!, _endpointIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endpointIdMeta);
+    }
+    if (data.containsKey('role')) {
+      context.handle(
+        _roleMeta,
+        role.isAcceptableOrUnknown(data['role']!, _roleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_roleMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    if (data.containsKey('tool_name')) {
+      context.handle(
+        _toolNameMeta,
+        toolName.isAcceptableOrUnknown(data['tool_name']!, _toolNameMeta),
+      );
+    }
+    if (data.containsKey('tool_target')) {
+      context.handle(
+        _toolTargetMeta,
+        toolTarget.isAcceptableOrUnknown(data['tool_target']!, _toolTargetMeta),
+      );
+    }
+    if (data.containsKey('tool_input')) {
+      context.handle(
+        _toolInputMeta,
+        toolInput.isAcceptableOrUnknown(data['tool_input']!, _toolInputMeta),
+      );
+    }
+    if (data.containsKey('tool_output')) {
+      context.handle(
+        _toolOutputMeta,
+        toolOutput.isAcceptableOrUnknown(data['tool_output']!, _toolOutputMeta),
+      );
+    }
+    if (data.containsKey('approval_id')) {
+      context.handle(
+        _approvalIdMeta,
+        approvalId.isAcceptableOrUnknown(data['approval_id']!, _approvalIdMeta),
+      );
+    }
+    if (data.containsKey('approval_status')) {
+      context.handle(
+        _approvalStatusMeta,
+        approvalStatus.isAcceptableOrUnknown(
+          data['approval_status']!,
+          _approvalStatusMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentMessagesTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentMessagesTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      endpointId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endpoint_id'],
+      )!,
+      role: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}role'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      toolName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_name'],
+      ),
+      toolTarget: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_target'],
+      ),
+      toolInput: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_input'],
+      ),
+      toolOutput: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_output'],
+      ),
+      approvalId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approval_id'],
+      ),
+      approvalStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approval_status'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AgentMessagesTableTable createAlias(String alias) {
+    return $AgentMessagesTableTable(attachedDatabase, alias);
+  }
+}
+
+class AgentMessagesTableData extends DataClass
+    implements Insertable<AgentMessagesTableData> {
+  final String id;
+  final String endpointId;
+  final String role;
+  final String content;
+  final String? toolName;
+  final String? toolTarget;
+  final String? toolInput;
+  final String? toolOutput;
+  final String? approvalId;
+  final String? approvalStatus;
+  final DateTime createdAt;
+  const AgentMessagesTableData({
+    required this.id,
+    required this.endpointId,
+    required this.role,
+    required this.content,
+    this.toolName,
+    this.toolTarget,
+    this.toolInput,
+    this.toolOutput,
+    this.approvalId,
+    this.approvalStatus,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['endpoint_id'] = Variable<String>(endpointId);
+    map['role'] = Variable<String>(role);
+    map['content'] = Variable<String>(content);
+    if (!nullToAbsent || toolName != null) {
+      map['tool_name'] = Variable<String>(toolName);
+    }
+    if (!nullToAbsent || toolTarget != null) {
+      map['tool_target'] = Variable<String>(toolTarget);
+    }
+    if (!nullToAbsent || toolInput != null) {
+      map['tool_input'] = Variable<String>(toolInput);
+    }
+    if (!nullToAbsent || toolOutput != null) {
+      map['tool_output'] = Variable<String>(toolOutput);
+    }
+    if (!nullToAbsent || approvalId != null) {
+      map['approval_id'] = Variable<String>(approvalId);
+    }
+    if (!nullToAbsent || approvalStatus != null) {
+      map['approval_status'] = Variable<String>(approvalStatus);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  AgentMessagesTableCompanion toCompanion(bool nullToAbsent) {
+    return AgentMessagesTableCompanion(
+      id: Value(id),
+      endpointId: Value(endpointId),
+      role: Value(role),
+      content: Value(content),
+      toolName: toolName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toolName),
+      toolTarget: toolTarget == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toolTarget),
+      toolInput: toolInput == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toolInput),
+      toolOutput: toolOutput == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toolOutput),
+      approvalId: approvalId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvalId),
+      approvalStatus: approvalStatus == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvalStatus),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory AgentMessagesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentMessagesTableData(
+      id: serializer.fromJson<String>(json['id']),
+      endpointId: serializer.fromJson<String>(json['endpointId']),
+      role: serializer.fromJson<String>(json['role']),
+      content: serializer.fromJson<String>(json['content']),
+      toolName: serializer.fromJson<String?>(json['toolName']),
+      toolTarget: serializer.fromJson<String?>(json['toolTarget']),
+      toolInput: serializer.fromJson<String?>(json['toolInput']),
+      toolOutput: serializer.fromJson<String?>(json['toolOutput']),
+      approvalId: serializer.fromJson<String?>(json['approvalId']),
+      approvalStatus: serializer.fromJson<String?>(json['approvalStatus']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'endpointId': serializer.toJson<String>(endpointId),
+      'role': serializer.toJson<String>(role),
+      'content': serializer.toJson<String>(content),
+      'toolName': serializer.toJson<String?>(toolName),
+      'toolTarget': serializer.toJson<String?>(toolTarget),
+      'toolInput': serializer.toJson<String?>(toolInput),
+      'toolOutput': serializer.toJson<String?>(toolOutput),
+      'approvalId': serializer.toJson<String?>(approvalId),
+      'approvalStatus': serializer.toJson<String?>(approvalStatus),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  AgentMessagesTableData copyWith({
+    String? id,
+    String? endpointId,
+    String? role,
+    String? content,
+    Value<String?> toolName = const Value.absent(),
+    Value<String?> toolTarget = const Value.absent(),
+    Value<String?> toolInput = const Value.absent(),
+    Value<String?> toolOutput = const Value.absent(),
+    Value<String?> approvalId = const Value.absent(),
+    Value<String?> approvalStatus = const Value.absent(),
+    DateTime? createdAt,
+  }) => AgentMessagesTableData(
+    id: id ?? this.id,
+    endpointId: endpointId ?? this.endpointId,
+    role: role ?? this.role,
+    content: content ?? this.content,
+    toolName: toolName.present ? toolName.value : this.toolName,
+    toolTarget: toolTarget.present ? toolTarget.value : this.toolTarget,
+    toolInput: toolInput.present ? toolInput.value : this.toolInput,
+    toolOutput: toolOutput.present ? toolOutput.value : this.toolOutput,
+    approvalId: approvalId.present ? approvalId.value : this.approvalId,
+    approvalStatus: approvalStatus.present
+        ? approvalStatus.value
+        : this.approvalStatus,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  AgentMessagesTableData copyWithCompanion(AgentMessagesTableCompanion data) {
+    return AgentMessagesTableData(
+      id: data.id.present ? data.id.value : this.id,
+      endpointId: data.endpointId.present
+          ? data.endpointId.value
+          : this.endpointId,
+      role: data.role.present ? data.role.value : this.role,
+      content: data.content.present ? data.content.value : this.content,
+      toolName: data.toolName.present ? data.toolName.value : this.toolName,
+      toolTarget: data.toolTarget.present
+          ? data.toolTarget.value
+          : this.toolTarget,
+      toolInput: data.toolInput.present ? data.toolInput.value : this.toolInput,
+      toolOutput: data.toolOutput.present
+          ? data.toolOutput.value
+          : this.toolOutput,
+      approvalId: data.approvalId.present
+          ? data.approvalId.value
+          : this.approvalId,
+      approvalStatus: data.approvalStatus.present
+          ? data.approvalStatus.value
+          : this.approvalStatus,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentMessagesTableData(')
+          ..write('id: $id, ')
+          ..write('endpointId: $endpointId, ')
+          ..write('role: $role, ')
+          ..write('content: $content, ')
+          ..write('toolName: $toolName, ')
+          ..write('toolTarget: $toolTarget, ')
+          ..write('toolInput: $toolInput, ')
+          ..write('toolOutput: $toolOutput, ')
+          ..write('approvalId: $approvalId, ')
+          ..write('approvalStatus: $approvalStatus, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    endpointId,
+    role,
+    content,
+    toolName,
+    toolTarget,
+    toolInput,
+    toolOutput,
+    approvalId,
+    approvalStatus,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentMessagesTableData &&
+          other.id == this.id &&
+          other.endpointId == this.endpointId &&
+          other.role == this.role &&
+          other.content == this.content &&
+          other.toolName == this.toolName &&
+          other.toolTarget == this.toolTarget &&
+          other.toolInput == this.toolInput &&
+          other.toolOutput == this.toolOutput &&
+          other.approvalId == this.approvalId &&
+          other.approvalStatus == this.approvalStatus &&
+          other.createdAt == this.createdAt);
+}
+
+class AgentMessagesTableCompanion
+    extends UpdateCompanion<AgentMessagesTableData> {
+  final Value<String> id;
+  final Value<String> endpointId;
+  final Value<String> role;
+  final Value<String> content;
+  final Value<String?> toolName;
+  final Value<String?> toolTarget;
+  final Value<String?> toolInput;
+  final Value<String?> toolOutput;
+  final Value<String?> approvalId;
+  final Value<String?> approvalStatus;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const AgentMessagesTableCompanion({
+    this.id = const Value.absent(),
+    this.endpointId = const Value.absent(),
+    this.role = const Value.absent(),
+    this.content = const Value.absent(),
+    this.toolName = const Value.absent(),
+    this.toolTarget = const Value.absent(),
+    this.toolInput = const Value.absent(),
+    this.toolOutput = const Value.absent(),
+    this.approvalId = const Value.absent(),
+    this.approvalStatus = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentMessagesTableCompanion.insert({
+    required String id,
+    required String endpointId,
+    required String role,
+    required String content,
+    this.toolName = const Value.absent(),
+    this.toolTarget = const Value.absent(),
+    this.toolInput = const Value.absent(),
+    this.toolOutput = const Value.absent(),
+    this.approvalId = const Value.absent(),
+    this.approvalStatus = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       endpointId = Value(endpointId),
+       role = Value(role),
+       content = Value(content),
+       createdAt = Value(createdAt);
+  static Insertable<AgentMessagesTableData> custom({
+    Expression<String>? id,
+    Expression<String>? endpointId,
+    Expression<String>? role,
+    Expression<String>? content,
+    Expression<String>? toolName,
+    Expression<String>? toolTarget,
+    Expression<String>? toolInput,
+    Expression<String>? toolOutput,
+    Expression<String>? approvalId,
+    Expression<String>? approvalStatus,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (endpointId != null) 'endpoint_id': endpointId,
+      if (role != null) 'role': role,
+      if (content != null) 'content': content,
+      if (toolName != null) 'tool_name': toolName,
+      if (toolTarget != null) 'tool_target': toolTarget,
+      if (toolInput != null) 'tool_input': toolInput,
+      if (toolOutput != null) 'tool_output': toolOutput,
+      if (approvalId != null) 'approval_id': approvalId,
+      if (approvalStatus != null) 'approval_status': approvalStatus,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentMessagesTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? endpointId,
+    Value<String>? role,
+    Value<String>? content,
+    Value<String?>? toolName,
+    Value<String?>? toolTarget,
+    Value<String?>? toolInput,
+    Value<String?>? toolOutput,
+    Value<String?>? approvalId,
+    Value<String?>? approvalStatus,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return AgentMessagesTableCompanion(
+      id: id ?? this.id,
+      endpointId: endpointId ?? this.endpointId,
+      role: role ?? this.role,
+      content: content ?? this.content,
+      toolName: toolName ?? this.toolName,
+      toolTarget: toolTarget ?? this.toolTarget,
+      toolInput: toolInput ?? this.toolInput,
+      toolOutput: toolOutput ?? this.toolOutput,
+      approvalId: approvalId ?? this.approvalId,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (endpointId.present) {
+      map['endpoint_id'] = Variable<String>(endpointId.value);
+    }
+    if (role.present) {
+      map['role'] = Variable<String>(role.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (toolName.present) {
+      map['tool_name'] = Variable<String>(toolName.value);
+    }
+    if (toolTarget.present) {
+      map['tool_target'] = Variable<String>(toolTarget.value);
+    }
+    if (toolInput.present) {
+      map['tool_input'] = Variable<String>(toolInput.value);
+    }
+    if (toolOutput.present) {
+      map['tool_output'] = Variable<String>(toolOutput.value);
+    }
+    if (approvalId.present) {
+      map['approval_id'] = Variable<String>(approvalId.value);
+    }
+    if (approvalStatus.present) {
+      map['approval_status'] = Variable<String>(approvalStatus.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentMessagesTableCompanion(')
+          ..write('id: $id, ')
+          ..write('endpointId: $endpointId, ')
+          ..write('role: $role, ')
+          ..write('content: $content, ')
+          ..write('toolName: $toolName, ')
+          ..write('toolTarget: $toolTarget, ')
+          ..write('toolInput: $toolInput, ')
+          ..write('toolOutput: $toolOutput, ')
+          ..write('approvalId: $approvalId, ')
+          ..write('approvalStatus: $approvalStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
@@ -2597,6 +3791,10 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   late final $S3ProfilesTableTable s3ProfilesTable = $S3ProfilesTableTable(
     this,
   );
+  late final $AgentEndpointsTableTable agentEndpointsTable =
+      $AgentEndpointsTableTable(this);
+  late final $AgentMessagesTableTable agentMessagesTable =
+      $AgentMessagesTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2606,6 +3804,8 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     sshKeysTable,
     sshSnippetsTable,
     s3ProfilesTable,
+    agentEndpointsTable,
+    agentMessagesTable,
   ];
 }
 
@@ -3931,6 +5131,641 @@ typedef $$S3ProfilesTableTableProcessedTableManager =
       S3ProfilesTableData,
       PrefetchHooks Function()
     >;
+typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
+    AgentEndpointsTableCompanion Function({
+      required String id,
+      required String label,
+      required String baseUrl,
+      required String kind,
+      Value<String?> model,
+      Value<String?> apiKey,
+      Value<String?> systemPrompt,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
+    AgentEndpointsTableCompanion Function({
+      Value<String> id,
+      Value<String> label,
+      Value<String> baseUrl,
+      Value<String> kind,
+      Value<String?> model,
+      Value<String?> apiKey,
+      Value<String?> systemPrompt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$AgentEndpointsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $AgentEndpointsTableTable> {
+  $$AgentEndpointsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get baseUrl => $composableBuilder(
+    column: $table.baseUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get apiKey => $composableBuilder(
+    column: $table.apiKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get systemPrompt => $composableBuilder(
+    column: $table.systemPrompt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AgentEndpointsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $AgentEndpointsTableTable> {
+  $$AgentEndpointsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get baseUrl => $composableBuilder(
+    column: $table.baseUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get apiKey => $composableBuilder(
+    column: $table.apiKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get systemPrompt => $composableBuilder(
+    column: $table.systemPrompt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AgentEndpointsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $AgentEndpointsTableTable> {
+  $$AgentEndpointsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<String> get baseUrl =>
+      $composableBuilder(column: $table.baseUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get model =>
+      $composableBuilder(column: $table.model, builder: (column) => column);
+
+  GeneratedColumn<String> get apiKey =>
+      $composableBuilder(column: $table.apiKey, builder: (column) => column);
+
+  GeneratedColumn<String> get systemPrompt => $composableBuilder(
+    column: $table.systemPrompt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$AgentEndpointsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $AgentEndpointsTableTable,
+          AgentEndpointsTableData,
+          $$AgentEndpointsTableTableFilterComposer,
+          $$AgentEndpointsTableTableOrderingComposer,
+          $$AgentEndpointsTableTableAnnotationComposer,
+          $$AgentEndpointsTableTableCreateCompanionBuilder,
+          $$AgentEndpointsTableTableUpdateCompanionBuilder,
+          (
+            AgentEndpointsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $AgentEndpointsTableTable,
+              AgentEndpointsTableData
+            >,
+          ),
+          AgentEndpointsTableData,
+          PrefetchHooks Function()
+        > {
+  $$AgentEndpointsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $AgentEndpointsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AgentEndpointsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AgentEndpointsTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$AgentEndpointsTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<String> baseUrl = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> model = const Value.absent(),
+                Value<String?> apiKey = const Value.absent(),
+                Value<String?> systemPrompt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentEndpointsTableCompanion(
+                id: id,
+                label: label,
+                baseUrl: baseUrl,
+                kind: kind,
+                model: model,
+                apiKey: apiKey,
+                systemPrompt: systemPrompt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String label,
+                required String baseUrl,
+                required String kind,
+                Value<String?> model = const Value.absent(),
+                Value<String?> apiKey = const Value.absent(),
+                Value<String?> systemPrompt = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentEndpointsTableCompanion.insert(
+                id: id,
+                label: label,
+                baseUrl: baseUrl,
+                kind: kind,
+                model: model,
+                apiKey: apiKey,
+                systemPrompt: systemPrompt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $AgentEndpointsTableTable,
+                    AgentEndpointsTableData
+                  >(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $AgentEndpointsTableTable,
+                    AgentEndpointsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentEndpointsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $AgentEndpointsTableTable,
+      AgentEndpointsTableData,
+      $$AgentEndpointsTableTableFilterComposer,
+      $$AgentEndpointsTableTableOrderingComposer,
+      $$AgentEndpointsTableTableAnnotationComposer,
+      $$AgentEndpointsTableTableCreateCompanionBuilder,
+      $$AgentEndpointsTableTableUpdateCompanionBuilder,
+      (
+        AgentEndpointsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $AgentEndpointsTableTable,
+          AgentEndpointsTableData
+        >,
+      ),
+      AgentEndpointsTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$AgentMessagesTableTableCreateCompanionBuilder =
+    AgentMessagesTableCompanion Function({
+      required String id,
+      required String endpointId,
+      required String role,
+      required String content,
+      Value<String?> toolName,
+      Value<String?> toolTarget,
+      Value<String?> toolInput,
+      Value<String?> toolOutput,
+      Value<String?> approvalId,
+      Value<String?> approvalStatus,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$AgentMessagesTableTableUpdateCompanionBuilder =
+    AgentMessagesTableCompanion Function({
+      Value<String> id,
+      Value<String> endpointId,
+      Value<String> role,
+      Value<String> content,
+      Value<String?> toolName,
+      Value<String?> toolTarget,
+      Value<String?> toolInput,
+      Value<String?> toolOutput,
+      Value<String?> approvalId,
+      Value<String?> approvalStatus,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$AgentMessagesTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $AgentMessagesTableTable> {
+  $$AgentMessagesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get endpointId => $composableBuilder(
+    column: $table.endpointId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toolName => $composableBuilder(
+    column: $table.toolName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toolTarget => $composableBuilder(
+    column: $table.toolTarget,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toolInput => $composableBuilder(
+    column: $table.toolInput,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toolOutput => $composableBuilder(
+    column: $table.toolOutput,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvalId => $composableBuilder(
+    column: $table.approvalId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvalStatus => $composableBuilder(
+    column: $table.approvalStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AgentMessagesTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $AgentMessagesTableTable> {
+  $$AgentMessagesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get endpointId => $composableBuilder(
+    column: $table.endpointId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toolName => $composableBuilder(
+    column: $table.toolName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toolTarget => $composableBuilder(
+    column: $table.toolTarget,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toolInput => $composableBuilder(
+    column: $table.toolInput,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toolOutput => $composableBuilder(
+    column: $table.toolOutput,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvalId => $composableBuilder(
+    column: $table.approvalId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvalStatus => $composableBuilder(
+    column: $table.approvalStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AgentMessagesTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $AgentMessagesTableTable> {
+  $$AgentMessagesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get endpointId => $composableBuilder(
+    column: $table.endpointId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get role =>
+      $composableBuilder(column: $table.role, builder: (column) => column);
+
+  GeneratedColumn<String> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<String> get toolName =>
+      $composableBuilder(column: $table.toolName, builder: (column) => column);
+
+  GeneratedColumn<String> get toolTarget => $composableBuilder(
+    column: $table.toolTarget,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get toolInput =>
+      $composableBuilder(column: $table.toolInput, builder: (column) => column);
+
+  GeneratedColumn<String> get toolOutput => $composableBuilder(
+    column: $table.toolOutput,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvalId => $composableBuilder(
+    column: $table.approvalId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvalStatus => $composableBuilder(
+    column: $table.approvalStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$AgentMessagesTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $AgentMessagesTableTable,
+          AgentMessagesTableData,
+          $$AgentMessagesTableTableFilterComposer,
+          $$AgentMessagesTableTableOrderingComposer,
+          $$AgentMessagesTableTableAnnotationComposer,
+          $$AgentMessagesTableTableCreateCompanionBuilder,
+          $$AgentMessagesTableTableUpdateCompanionBuilder,
+          (
+            AgentMessagesTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $AgentMessagesTableTable,
+              AgentMessagesTableData
+            >,
+          ),
+          AgentMessagesTableData,
+          PrefetchHooks Function()
+        > {
+  $$AgentMessagesTableTableTableManager(
+    _$NoklyrDatabase db,
+    $AgentMessagesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AgentMessagesTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AgentMessagesTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AgentMessagesTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> endpointId = const Value.absent(),
+                Value<String> role = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<String?> toolName = const Value.absent(),
+                Value<String?> toolTarget = const Value.absent(),
+                Value<String?> toolInput = const Value.absent(),
+                Value<String?> toolOutput = const Value.absent(),
+                Value<String?> approvalId = const Value.absent(),
+                Value<String?> approvalStatus = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentMessagesTableCompanion(
+                id: id,
+                endpointId: endpointId,
+                role: role,
+                content: content,
+                toolName: toolName,
+                toolTarget: toolTarget,
+                toolInput: toolInput,
+                toolOutput: toolOutput,
+                approvalId: approvalId,
+                approvalStatus: approvalStatus,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String endpointId,
+                required String role,
+                required String content,
+                Value<String?> toolName = const Value.absent(),
+                Value<String?> toolTarget = const Value.absent(),
+                Value<String?> toolInput = const Value.absent(),
+                Value<String?> toolOutput = const Value.absent(),
+                Value<String?> approvalId = const Value.absent(),
+                Value<String?> approvalStatus = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentMessagesTableCompanion.insert(
+                id: id,
+                endpointId: endpointId,
+                role: role,
+                content: content,
+                toolName: toolName,
+                toolTarget: toolTarget,
+                toolInput: toolInput,
+                toolOutput: toolOutput,
+                approvalId: approvalId,
+                approvalStatus: approvalStatus,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentMessagesTableTable, AgentMessagesTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $AgentMessagesTableTable,
+                    AgentMessagesTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentMessagesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $AgentMessagesTableTable,
+      AgentMessagesTableData,
+      $$AgentMessagesTableTableFilterComposer,
+      $$AgentMessagesTableTableOrderingComposer,
+      $$AgentMessagesTableTableAnnotationComposer,
+      $$AgentMessagesTableTableCreateCompanionBuilder,
+      $$AgentMessagesTableTableUpdateCompanionBuilder,
+      (
+        AgentMessagesTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $AgentMessagesTableTable,
+          AgentMessagesTableData
+        >,
+      ),
+      AgentMessagesTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -3943,4 +5778,8 @@ class $NoklyrDatabaseManager {
       $$SshSnippetsTableTableTableManager(_db, _db.sshSnippetsTable);
   $$S3ProfilesTableTableTableManager get s3ProfilesTable =>
       $$S3ProfilesTableTableTableManager(_db, _db.s3ProfilesTable);
+  $$AgentEndpointsTableTableTableManager get agentEndpointsTable =>
+      $$AgentEndpointsTableTableTableManager(_db, _db.agentEndpointsTable);
+  $$AgentMessagesTableTableTableManager get agentMessagesTable =>
+      $$AgentMessagesTableTableTableManager(_db, _db.agentMessagesTable);
 }

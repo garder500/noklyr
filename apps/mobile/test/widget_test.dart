@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/main.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 
@@ -24,6 +26,11 @@ void main() {
       final storageVm = StorageViewModel(repository: storageRepo);
       await storageVm.initialize();
 
+      final agentRepo = AgentRepository(database: db);
+      final agentVm = AgentViewModel(repository: agentRepo);
+      await agentVm.initialize();
+      addTearDown(agentVm.dispose);
+
       final sessionManager = SshSessionManager();
       addTearDown(sessionManager.dispose);
 
@@ -35,6 +42,7 @@ void main() {
           nodesRepository: repo,
           nodesViewModel: nodesVm,
           storageViewModel: storageVm,
+          agentViewModel: agentVm,
           sessionManager: sessionManager,
         ),
       );

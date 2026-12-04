@@ -79,8 +79,46 @@ class S3ProfilesTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+class AgentEndpointsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get baseUrl => text()();
+  TextColumn get kind => text()();
+  TextColumn get model => text().nullable()();
+  TextColumn get apiKey => text().nullable()();
+  TextColumn get systemPrompt => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class AgentMessagesTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get endpointId => text()();
+  TextColumn get role => text()();
+  TextColumn get content => text()();
+  TextColumn get toolName => text().nullable()();
+  TextColumn get toolTarget => text().nullable()();
+  TextColumn get toolInput => text().nullable()();
+  TextColumn get toolOutput => text().nullable()();
+  TextColumn get approvalId => text().nullable()();
+  TextColumn get approvalStatus => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
-  tables: [SshNodesTable, SshKeysTable, SshSnippetsTable, S3ProfilesTable],
+  tables: [
+    SshNodesTable,
+    SshKeysTable,
+    SshSnippetsTable,
+    S3ProfilesTable,
+    AgentEndpointsTable,
+    AgentMessagesTable,
+  ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
   NoklyrDatabase(super.e);
@@ -112,7 +150,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -120,6 +158,10 @@ class NoklyrDatabase extends _$NoklyrDatabase {
         onUpgrade: (m, from, to) async {
           if (from < 2) {
             await m.createTable(s3ProfilesTable);
+          }
+          if (from < 3) {
+            await m.createTable(agentEndpointsTable);
+            await m.createTable(agentMessagesTable);
           }
         },
       );

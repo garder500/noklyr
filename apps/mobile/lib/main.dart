@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 
@@ -20,6 +22,10 @@ Future<void> main() async {
   final storageViewModel = StorageViewModel(repository: storageRepository);
   await storageViewModel.initialize();
 
+  final agentRepository = AgentRepository(database: database);
+  final agentViewModel = AgentViewModel(repository: agentRepository);
+  await agentViewModel.initialize();
+
   final sessionManager = SshSessionManager();
 
   runApp(
@@ -28,6 +34,7 @@ Future<void> main() async {
       nodesRepository: nodesRepository,
       nodesViewModel: nodesViewModel,
       storageViewModel: storageViewModel,
+      agentViewModel: agentViewModel,
       sessionManager: sessionManager,
     ),
   );
@@ -40,6 +47,7 @@ class NoklyrApp extends StatelessWidget {
     required this.nodesRepository,
     required this.nodesViewModel,
     required this.storageViewModel,
+    required this.agentViewModel,
     required this.sessionManager,
   });
 
@@ -47,6 +55,7 @@ class NoklyrApp extends StatelessWidget {
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
+  final AgentViewModel agentViewModel;
   final SshSessionManager sessionManager;
 
   @override
@@ -65,6 +74,7 @@ class NoklyrApp extends StatelessWidget {
             nodesRepository: nodesRepository,
             nodesViewModel: nodesViewModel,
             storageViewModel: storageViewModel,
+            agentViewModel: agentViewModel,
             sessionManager: sessionManager,
           ),
         );

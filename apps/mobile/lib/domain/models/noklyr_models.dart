@@ -39,7 +39,44 @@ enum SshAuthKind {
 /// Supported AI Agent backend protocols in v0.1.
 enum AgentBackendKind {
   remoteGateway,
-  openAiCompatible,
+  openAiCompatible;
+
+  String get label => switch (this) {
+        AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
+        AgentBackendKind.openAiCompatible => 'OpenAI-Compatible API',
+      };
+
+  static AgentBackendKind fromName(String raw) =>
+      AgentBackendKind.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => AgentBackendKind.openAiCompatible,
+      );
+}
+
+/// Role of a message in the Agent chat timeline.
+enum AgentMessageRole {
+  user,
+  assistant,
+  tool,
+  approval;
+
+  static AgentMessageRole fromName(String raw) =>
+      AgentMessageRole.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => AgentMessageRole.assistant,
+      );
+}
+
+/// State of an interactive MCP/Gateway tool approval card.
+enum ApprovalStatus {
+  pending,
+  approved,
+  denied;
+
+  static ApprovalStatus fromName(String raw) => ApprovalStatus.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => ApprovalStatus.pending,
+      );
 }
 
 /// Immutable domain model for an SSH server node.
@@ -407,6 +444,9 @@ class AgentEndpoint {
     required this.baseUrl,
     required this.kind,
     this.model,
+    this.apiKey,
+    this.systemPrompt,
+    required this.createdAt,
   });
 
   final String id;
@@ -414,6 +454,79 @@ class AgentEndpoint {
   final String baseUrl;
   final AgentBackendKind kind;
   final String? model;
+  final String? apiKey;
+  final String? systemPrompt;
+  final DateTime createdAt;
+
+  AgentEndpoint copyWith({
+    String? label,
+    String? baseUrl,
+    AgentBackendKind? kind,
+    String? model,
+    String? apiKey,
+    String? systemPrompt,
+  }) {
+    return AgentEndpoint(
+      id: id,
+      label: label ?? this.label,
+      baseUrl: baseUrl ?? this.baseUrl,
+      kind: kind ?? this.kind,
+      model: model ?? this.model,
+      apiKey: apiKey ?? this.apiKey,
+      systemPrompt: systemPrompt ?? this.systemPrompt,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// Immutable chat timeline entry (user prompt, streaming assistant reply,
+/// structured tool call, or interactive approval request).
+class AgentMessage {
+  const AgentMessage({
+    required this.id,
+    required this.endpointId,
+    required this.role,
+    required this.content,
+    this.toolName,
+    this.toolTarget,
+    this.toolInput,
+    this.toolOutput,
+    this.approvalId,
+    this.approvalStatus,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String endpointId;
+  final AgentMessageRole role;
+  final String content;
+  final String? toolName;
+  final String? toolTarget;
+  final String? toolInput;
+  final String? toolOutput;
+  final String? approvalId;
+  final ApprovalStatus? approvalStatus;
+  final DateTime createdAt;
+
+  AgentMessage copyWith({
+    String? content,
+    String? toolOutput,
+    ApprovalStatus? approvalStatus,
+  }) {
+    return AgentMessage(
+      id: id,
+      endpointId: endpointId,
+      role: role,
+      content: content ?? this.content,
+      toolName: toolName,
+      toolTarget: toolTarget,
+      toolInput: toolInput,
+      toolOutput: toolOutput ?? this.toolOutput,
+      approvalId: approvalId,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+      createdAt: createdAt,
+    );
+  }
 }
 
 /// Immutable domain model for a paired `noklyr-mcp` companion node.

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/nodes_view.dart';
@@ -17,6 +18,7 @@ class NoklyrShell extends StatefulWidget {
     required this.nodesRepository,
     required this.nodesViewModel,
     required this.storageViewModel,
+    required this.agentViewModel,
     required this.sessionManager,
   });
 
@@ -24,6 +26,7 @@ class NoklyrShell extends StatefulWidget {
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
+  final AgentViewModel agentViewModel;
   final SshSessionManager sessionManager;
 
   @override
@@ -44,7 +47,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
         sessionManager: widget.sessionManager,
       ),
       StorageView(viewModel: widget.storageViewModel),
-      const AgentView(),
+      AgentView(viewModel: widget.agentViewModel),
       VaultView(
         themeController: widget.themeController,
         nodesViewModel: widget.nodesViewModel,
