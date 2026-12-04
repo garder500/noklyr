@@ -15,7 +15,9 @@ import com.google.mlkit.nl.entityextraction.EntityExtractorOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -42,10 +44,15 @@ class MlKitNativeBridge(private val context: Context) {
         val file = File(filePath)
         val (imgW, imgH) = readOrientedDimensions(filePath)
         val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-        val recognizer = if (script.equals("japanese", ignoreCase = true)) {
-            TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-        } else {
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val recognizer = when (script.lowercase()) {
+            "japanese", "ja", "jp" ->
+                TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+            "chinese", "zh", "cn" ->
+                TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+            "korean", "ko", "kr" ->
+                TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build())
+            else ->
+                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         }
         try {
             val visionText = recognizer.process(image).awaitTask()

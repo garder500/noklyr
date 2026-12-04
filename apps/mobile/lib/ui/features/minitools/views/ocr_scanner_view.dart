@@ -30,10 +30,23 @@ class OcrScannerView extends StatefulWidget {
 }
 
 class _OcrScannerViewState extends State<OcrScannerView> {
-  static const _targetLangs = ['French', 'English', 'Spanish', 'German', 'Japanese'];
+  static const _targetLangs = [
+    'French',
+    'English',
+    'Chinese',
+    'Japanese',
+    'Spanish',
+    'German',
+  ];
+  static const _scripts = <(String id, String label)>[
+    ('latin', 'Latin'),
+    ('chinese', 'ZH + Latin'),
+    ('japanese', 'JP + Latin'),
+    ('korean', 'KO + Latin'),
+  ];
 
   _LensMode _mode = _LensMode.select;
-  String _script = 'latin'; // 'latin' or 'japanese'
+  String _script = 'latin'; // 'latin', 'chinese', 'japanese', 'korean'
   String _targetLang = 'French';
 
   String? _imagePath;
@@ -195,17 +208,31 @@ class _OcrScannerViewState extends State<OcrScannerView> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: () async {
-                setState(() {
-                  _script = _script == 'latin' ? 'japanese' : 'latin';
-                });
+            child: PopupMenuButton<String>(
+              onSelected: (value) async {
+                if (value == _script) return;
+                setState(() => _script = value);
                 if (_imagePath != null) {
                   setState(() => _processing = true);
                   await _runOcr(_imagePath!);
                 }
               },
+              itemBuilder: (_) => _scripts
+                  .map(
+                    (s) => PopupMenuItem<String>(
+                      value: s.$1,
+                      child: Row(
+                        children: [
+                          Text(s.$2),
+                          if (_script == s.$1) ...[
+                            const Spacer(),
+                            const Icon(Icons.check, size: 16),
+                          ],
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
@@ -213,10 +240,29 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: cs.outline),
                 ),
-                child: Text(
-                  _script == 'japanese' ? 'JP + Latin' : 'Latin',
-                  style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
-                      .copyWith(color: cs.onSurface, fontWeight: FontWeight.w600),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _scripts
+                          .firstWhere(
+                            (s) => s.$1 == _script,
+                            orElse: () => _scripts.first,
+                          )
+                          .$2,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                          .copyWith(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 14,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ],
                 ),
               ),
             ),
