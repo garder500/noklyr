@@ -6,6 +6,7 @@ import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/services/tool_router.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Full Mobile AI Agent Harness ViewModel:
@@ -591,8 +592,19 @@ class AgentViewModel extends ChangeNotifier {
       return;
     }
 
+    // Option A router: expand `run_tool` into the real tool via BM25 + 1-tool sub-agent.
+    final resolvedCalls = <AgentToolCallEvent>[];
+    for (final c in requestedToolCalls) {
+      if (ep.kind == AgentBackendKind.localOnDevice &&
+          c.name == ToolRouter.metaToolName) {
+        resolvedCalls.add(await _routeMetaTool(ep, c));
+      } else {
+        resolvedCalls.add(c);
+      }
+    }
+
     // Execute requested tool calls sequentially under the active execution mode.
-    for (final call in requestedToolCalls) {
+    for (final call in resolvedCalls) {
       if (_stopRequested) break;
       final toolDef =
           _activeTools.where((t) => t.name == call.name).firstOrNull;
@@ -696,6 +708,46 @@ class AgentViewModel extends ChangeNotifier {
 
     // Continue autonomous loop with the new tool_result messages!
     await _runHarnessLoop(ep, conv, remainingSteps: remainingSteps - 1);
+  }
+
+  Future<AgentToolCallEvent> _routeMetaTool(
+    AgentEndpoint ep,
+    AgentToolCallEvent c,
+  ) async {
+    Map<String, dynamic> meta = {};
+    try {
+      final d = jsonDecode(c.input);
+      if (d is Map<String, dynamic>) meta = d;
+    } catch (_) {}
+    final query = '${meta['query'] ?? ''} ${meta['task'] ?? ''}';
+    final task = (meta['task'] ?? meta['query'] ?? '').toString();
+    final best = ToolRouter.rank(query, _activeTools).firstOrNull;
+    if (best == null) {
+      return AgentToolCallEvent(
+        toolCallId: c.toolCallId,
+        name: 'tool_router_no_match',
+        input: c.input,
+      );
+    }
+    var args = <String, dynamic>{};
+    final required = (best.inputSchema['required'] as List?) ?? const [];
+    final hasParams =
+        ((best.inputSchema['properties'] as Map?)?.isNotEmpty ?? false);
+    if (hasParams || required.isNotEmpty) {
+      try {
+        final reply = await _client.completeLocalOnce(
+          endpoint: ep,
+          system: ToolRouter.subAgentSystem(best),
+          user: task,
+        );
+        args = ToolRouter.parseArgs(reply);
+      } catch (_) {}
+    }
+    return AgentToolCallEvent(
+      toolCallId: c.toolCallId,
+      name: best.name,
+      input: jsonEncode(args),
+    );
   }
 
   Future<void> _runGatewayTurn(

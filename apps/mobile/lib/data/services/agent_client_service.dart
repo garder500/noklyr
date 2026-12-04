@@ -602,6 +602,37 @@ class AgentClientService {
   // 2b. On-Device Local LLM (Google AI Edge MediaPipe `tasks-genai` / AICore)
   // ---------------------------------------------------------------------------
 
+  /// One-shot local generation (used by the 1-tool sub-agent).
+  Future<String> completeLocalOnce({
+    required AgentEndpoint endpoint,
+    required String system,
+    required String user,
+  }) async {
+    final path = endpoint.baseUrl.trim();
+    final lower = '$path ${endpoint.model ?? ''}'.toLowerCase();
+    final String prompt;
+    if (lower.endsWith('.litertlm')) {
+      prompt = '$system\n\nUser: $user\nAssistant:';
+    } else if (lower.contains('gemma')) {
+      prompt = '<start_of_turn>user\n$system\n\n$user<end_of_turn>\n<start_of_turn>model\n';
+    } else {
+      prompt = '<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n';
+    }
+    final buf = StringBuffer();
+    const ch = EventChannel('com.noklyr.app/local_llm_stream');
+    await for (final chunk
+        in ch.receiveBroadcastStream({'modelPath': path, 'prompt': prompt})) {
+      final t = chunk?.toString() ?? '';
+      if (t.contains('<|im_end|>') || t.contains('<end_of_turn>')) {
+        buf.write(t.replaceAll('<|im_end|>', '').replaceAll('<end_of_turn>', ''));
+        break;
+      }
+      buf.write(t);
+      if (buf.length > 2000) break;
+    }
+    return buf.toString();
+  }
+
   Stream<AgentStreamEvent> streamLocalOnDevice({
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
@@ -628,14 +659,11 @@ class AgentClientService {
     );
 
     if (tools.isNotEmpty) {
-      final compactTools = tools.take(18).map((t) {
-        final props = (t.inputSchema['properties'] as Map?)?.keys.join(', ') ?? '';
-        return '- ${t.name}($props): ${t.description}';
-      }).join('\n');
+      // Option A: a single meta-tool keeps the small-model context tiny.
       sysBuf.write(
-        '\n\nYou have access to Noklyr tools. To call a tool, output ONLY:\n'
-        '<tool_call>{"name":"tool_name","arguments":{...}}</tool_call>\n'
-        'Available tools:\n$compactTools',
+        '\n\nTo use any Noklyr tool (ssh, storage, web, memory, reminders, games...), output ONLY:\n'
+        '<tool_call>{"name":"run_tool","arguments":{"query":"keywords","task":"what to do"}}</tool_call>\n'
+        'Otherwise answer normally.',
       );
     }
 
