@@ -110,6 +110,20 @@ class AgentMessagesTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+class McpPeersTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get endpoint => text()();
+  TextColumn get serverPublicKeyB64 => text()();
+  TextColumn get publicKeyFingerprint => text()();
+  TextColumn get devicePrivateKeyB64 => text()();
+  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SshNodesTable,
@@ -118,6 +132,7 @@ class AgentMessagesTable extends Table {
     S3ProfilesTable,
     AgentEndpointsTable,
     AgentMessagesTable,
+    McpPeersTable,
   ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
@@ -150,7 +165,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -162,6 +177,9 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           if (from < 3) {
             await m.createTable(agentEndpointsTable);
             await m.createTable(agentMessagesTable);
+          }
+          if (from < 4) {
+            await m.createTable(mcpPeersTable);
           }
         },
       );

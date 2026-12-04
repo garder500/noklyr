@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
@@ -9,6 +10,7 @@ import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,6 +28,10 @@ Future<void> main() async {
   final agentViewModel = AgentViewModel(repository: agentRepository);
   await agentViewModel.initialize();
 
+  final mcpPeersRepository = McpPeersRepository(database: database);
+  final vaultViewModel = VaultViewModel(repository: mcpPeersRepository);
+  await vaultViewModel.initialize();
+
   final sessionManager = SshSessionManager();
 
   runApp(
@@ -35,6 +41,7 @@ Future<void> main() async {
       nodesViewModel: nodesViewModel,
       storageViewModel: storageViewModel,
       agentViewModel: agentViewModel,
+      vaultViewModel: vaultViewModel,
       sessionManager: sessionManager,
     ),
   );
@@ -48,6 +55,7 @@ class NoklyrApp extends StatelessWidget {
     required this.nodesViewModel,
     required this.storageViewModel,
     required this.agentViewModel,
+    required this.vaultViewModel,
     required this.sessionManager,
   });
 
@@ -56,6 +64,7 @@ class NoklyrApp extends StatelessWidget {
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
   final AgentViewModel agentViewModel;
+  final VaultViewModel vaultViewModel;
   final SshSessionManager sessionManager;
 
   @override
@@ -75,6 +84,7 @@ class NoklyrApp extends StatelessWidget {
             nodesViewModel: nodesViewModel,
             storageViewModel: storageViewModel,
             agentViewModel: agentViewModel,
+            vaultViewModel: vaultViewModel,
             sessionManager: sessionManager,
           ),
         );

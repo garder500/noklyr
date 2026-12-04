@@ -3780,6 +3780,551 @@ class AgentMessagesTableCompanion
   }
 }
 
+class $McpPeersTableTable extends McpPeersTable
+    with TableInfo<$McpPeersTableTable, McpPeersTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $McpPeersTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endpointMeta = const VerificationMeta(
+    'endpoint',
+  );
+  @override
+  late final GeneratedColumn<String> endpoint = GeneratedColumn<String>(
+    'endpoint',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _serverPublicKeyB64Meta =
+      const VerificationMeta('serverPublicKeyB64');
+  @override
+  late final GeneratedColumn<String> serverPublicKeyB64 =
+      GeneratedColumn<String>(
+        'server_public_key_b64',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _publicKeyFingerprintMeta =
+      const VerificationMeta('publicKeyFingerprint');
+  @override
+  late final GeneratedColumn<String> publicKeyFingerprint =
+      GeneratedColumn<String>(
+        'public_key_fingerprint',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _devicePrivateKeyB64Meta =
+      const VerificationMeta('devicePrivateKeyB64');
+  @override
+  late final GeneratedColumn<String> devicePrivateKeyB64 =
+      GeneratedColumn<String>(
+        'device_private_key_b64',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    label,
+    endpoint,
+    serverPublicKeyB64,
+    publicKeyFingerprint,
+    devicePrivateKeyB64,
+    lastSyncedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'mcp_peers_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<McpPeersTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('endpoint')) {
+      context.handle(
+        _endpointMeta,
+        endpoint.isAcceptableOrUnknown(data['endpoint']!, _endpointMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endpointMeta);
+    }
+    if (data.containsKey('server_public_key_b64')) {
+      context.handle(
+        _serverPublicKeyB64Meta,
+        serverPublicKeyB64.isAcceptableOrUnknown(
+          data['server_public_key_b64']!,
+          _serverPublicKeyB64Meta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_serverPublicKeyB64Meta);
+    }
+    if (data.containsKey('public_key_fingerprint')) {
+      context.handle(
+        _publicKeyFingerprintMeta,
+        publicKeyFingerprint.isAcceptableOrUnknown(
+          data['public_key_fingerprint']!,
+          _publicKeyFingerprintMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_publicKeyFingerprintMeta);
+    }
+    if (data.containsKey('device_private_key_b64')) {
+      context.handle(
+        _devicePrivateKeyB64Meta,
+        devicePrivateKeyB64.isAcceptableOrUnknown(
+          data['device_private_key_b64']!,
+          _devicePrivateKeyB64Meta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_devicePrivateKeyB64Meta);
+    }
+    if (data.containsKey('last_synced_at')) {
+      context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
+          _lastSyncedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  McpPeersTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return McpPeersTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      endpoint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endpoint'],
+      )!,
+      serverPublicKeyB64: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_public_key_b64'],
+      )!,
+      publicKeyFingerprint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}public_key_fingerprint'],
+      )!,
+      devicePrivateKeyB64: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_private_key_b64'],
+      )!,
+      lastSyncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $McpPeersTableTable createAlias(String alias) {
+    return $McpPeersTableTable(attachedDatabase, alias);
+  }
+}
+
+class McpPeersTableData extends DataClass
+    implements Insertable<McpPeersTableData> {
+  final String id;
+  final String label;
+  final String endpoint;
+  final String serverPublicKeyB64;
+  final String publicKeyFingerprint;
+  final String devicePrivateKeyB64;
+  final DateTime? lastSyncedAt;
+  final DateTime createdAt;
+  const McpPeersTableData({
+    required this.id,
+    required this.label,
+    required this.endpoint,
+    required this.serverPublicKeyB64,
+    required this.publicKeyFingerprint,
+    required this.devicePrivateKeyB64,
+    this.lastSyncedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['label'] = Variable<String>(label);
+    map['endpoint'] = Variable<String>(endpoint);
+    map['server_public_key_b64'] = Variable<String>(serverPublicKeyB64);
+    map['public_key_fingerprint'] = Variable<String>(publicKeyFingerprint);
+    map['device_private_key_b64'] = Variable<String>(devicePrivateKeyB64);
+    if (!nullToAbsent || lastSyncedAt != null) {
+      map['last_synced_at'] = Variable<DateTime>(lastSyncedAt);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  McpPeersTableCompanion toCompanion(bool nullToAbsent) {
+    return McpPeersTableCompanion(
+      id: Value(id),
+      label: Value(label),
+      endpoint: Value(endpoint),
+      serverPublicKeyB64: Value(serverPublicKeyB64),
+      publicKeyFingerprint: Value(publicKeyFingerprint),
+      devicePrivateKeyB64: Value(devicePrivateKeyB64),
+      lastSyncedAt: lastSyncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSyncedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory McpPeersTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return McpPeersTableData(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String>(json['label']),
+      endpoint: serializer.fromJson<String>(json['endpoint']),
+      serverPublicKeyB64: serializer.fromJson<String>(
+        json['serverPublicKeyB64'],
+      ),
+      publicKeyFingerprint: serializer.fromJson<String>(
+        json['publicKeyFingerprint'],
+      ),
+      devicePrivateKeyB64: serializer.fromJson<String>(
+        json['devicePrivateKeyB64'],
+      ),
+      lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String>(label),
+      'endpoint': serializer.toJson<String>(endpoint),
+      'serverPublicKeyB64': serializer.toJson<String>(serverPublicKeyB64),
+      'publicKeyFingerprint': serializer.toJson<String>(publicKeyFingerprint),
+      'devicePrivateKeyB64': serializer.toJson<String>(devicePrivateKeyB64),
+      'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  McpPeersTableData copyWith({
+    String? id,
+    String? label,
+    String? endpoint,
+    String? serverPublicKeyB64,
+    String? publicKeyFingerprint,
+    String? devicePrivateKeyB64,
+    Value<DateTime?> lastSyncedAt = const Value.absent(),
+    DateTime? createdAt,
+  }) => McpPeersTableData(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    endpoint: endpoint ?? this.endpoint,
+    serverPublicKeyB64: serverPublicKeyB64 ?? this.serverPublicKeyB64,
+    publicKeyFingerprint: publicKeyFingerprint ?? this.publicKeyFingerprint,
+    devicePrivateKeyB64: devicePrivateKeyB64 ?? this.devicePrivateKeyB64,
+    lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  McpPeersTableData copyWithCompanion(McpPeersTableCompanion data) {
+    return McpPeersTableData(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      endpoint: data.endpoint.present ? data.endpoint.value : this.endpoint,
+      serverPublicKeyB64: data.serverPublicKeyB64.present
+          ? data.serverPublicKeyB64.value
+          : this.serverPublicKeyB64,
+      publicKeyFingerprint: data.publicKeyFingerprint.present
+          ? data.publicKeyFingerprint.value
+          : this.publicKeyFingerprint,
+      devicePrivateKeyB64: data.devicePrivateKeyB64.present
+          ? data.devicePrivateKeyB64.value
+          : this.devicePrivateKeyB64,
+      lastSyncedAt: data.lastSyncedAt.present
+          ? data.lastSyncedAt.value
+          : this.lastSyncedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('McpPeersTableData(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('endpoint: $endpoint, ')
+          ..write('serverPublicKeyB64: $serverPublicKeyB64, ')
+          ..write('publicKeyFingerprint: $publicKeyFingerprint, ')
+          ..write('devicePrivateKeyB64: $devicePrivateKeyB64, ')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    label,
+    endpoint,
+    serverPublicKeyB64,
+    publicKeyFingerprint,
+    devicePrivateKeyB64,
+    lastSyncedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is McpPeersTableData &&
+          other.id == this.id &&
+          other.label == this.label &&
+          other.endpoint == this.endpoint &&
+          other.serverPublicKeyB64 == this.serverPublicKeyB64 &&
+          other.publicKeyFingerprint == this.publicKeyFingerprint &&
+          other.devicePrivateKeyB64 == this.devicePrivateKeyB64 &&
+          other.lastSyncedAt == this.lastSyncedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class McpPeersTableCompanion extends UpdateCompanion<McpPeersTableData> {
+  final Value<String> id;
+  final Value<String> label;
+  final Value<String> endpoint;
+  final Value<String> serverPublicKeyB64;
+  final Value<String> publicKeyFingerprint;
+  final Value<String> devicePrivateKeyB64;
+  final Value<DateTime?> lastSyncedAt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const McpPeersTableCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.endpoint = const Value.absent(),
+    this.serverPublicKeyB64 = const Value.absent(),
+    this.publicKeyFingerprint = const Value.absent(),
+    this.devicePrivateKeyB64 = const Value.absent(),
+    this.lastSyncedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  McpPeersTableCompanion.insert({
+    required String id,
+    required String label,
+    required String endpoint,
+    required String serverPublicKeyB64,
+    required String publicKeyFingerprint,
+    required String devicePrivateKeyB64,
+    this.lastSyncedAt = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       label = Value(label),
+       endpoint = Value(endpoint),
+       serverPublicKeyB64 = Value(serverPublicKeyB64),
+       publicKeyFingerprint = Value(publicKeyFingerprint),
+       devicePrivateKeyB64 = Value(devicePrivateKeyB64),
+       createdAt = Value(createdAt);
+  static Insertable<McpPeersTableData> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<String>? endpoint,
+    Expression<String>? serverPublicKeyB64,
+    Expression<String>? publicKeyFingerprint,
+    Expression<String>? devicePrivateKeyB64,
+    Expression<DateTime>? lastSyncedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (endpoint != null) 'endpoint': endpoint,
+      if (serverPublicKeyB64 != null)
+        'server_public_key_b64': serverPublicKeyB64,
+      if (publicKeyFingerprint != null)
+        'public_key_fingerprint': publicKeyFingerprint,
+      if (devicePrivateKeyB64 != null)
+        'device_private_key_b64': devicePrivateKeyB64,
+      if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  McpPeersTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? label,
+    Value<String>? endpoint,
+    Value<String>? serverPublicKeyB64,
+    Value<String>? publicKeyFingerprint,
+    Value<String>? devicePrivateKeyB64,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return McpPeersTableCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      endpoint: endpoint ?? this.endpoint,
+      serverPublicKeyB64: serverPublicKeyB64 ?? this.serverPublicKeyB64,
+      publicKeyFingerprint: publicKeyFingerprint ?? this.publicKeyFingerprint,
+      devicePrivateKeyB64: devicePrivateKeyB64 ?? this.devicePrivateKeyB64,
+      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (endpoint.present) {
+      map['endpoint'] = Variable<String>(endpoint.value);
+    }
+    if (serverPublicKeyB64.present) {
+      map['server_public_key_b64'] = Variable<String>(serverPublicKeyB64.value);
+    }
+    if (publicKeyFingerprint.present) {
+      map['public_key_fingerprint'] = Variable<String>(
+        publicKeyFingerprint.value,
+      );
+    }
+    if (devicePrivateKeyB64.present) {
+      map['device_private_key_b64'] = Variable<String>(
+        devicePrivateKeyB64.value,
+      );
+    }
+    if (lastSyncedAt.present) {
+      map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('McpPeersTableCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('endpoint: $endpoint, ')
+          ..write('serverPublicKeyB64: $serverPublicKeyB64, ')
+          ..write('publicKeyFingerprint: $publicKeyFingerprint, ')
+          ..write('devicePrivateKeyB64: $devicePrivateKeyB64, ')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
@@ -3795,6 +4340,7 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
       $AgentEndpointsTableTable(this);
   late final $AgentMessagesTableTable agentMessagesTable =
       $AgentMessagesTableTable(this);
+  late final $McpPeersTableTable mcpPeersTable = $McpPeersTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3806,6 +4352,7 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     s3ProfilesTable,
     agentEndpointsTable,
     agentMessagesTable,
+    mcpPeersTable,
   ];
 }
 
@@ -5766,6 +6313,290 @@ typedef $$AgentMessagesTableTableProcessedTableManager =
       AgentMessagesTableData,
       PrefetchHooks Function()
     >;
+typedef $$McpPeersTableTableCreateCompanionBuilder =
+    McpPeersTableCompanion Function({
+      required String id,
+      required String label,
+      required String endpoint,
+      required String serverPublicKeyB64,
+      required String publicKeyFingerprint,
+      required String devicePrivateKeyB64,
+      Value<DateTime?> lastSyncedAt,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$McpPeersTableTableUpdateCompanionBuilder =
+    McpPeersTableCompanion Function({
+      Value<String> id,
+      Value<String> label,
+      Value<String> endpoint,
+      Value<String> serverPublicKeyB64,
+      Value<String> publicKeyFingerprint,
+      Value<String> devicePrivateKeyB64,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$McpPeersTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $McpPeersTableTable> {
+  $$McpPeersTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get endpoint => $composableBuilder(
+    column: $table.endpoint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get serverPublicKeyB64 => $composableBuilder(
+    column: $table.serverPublicKeyB64,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get publicKeyFingerprint => $composableBuilder(
+    column: $table.publicKeyFingerprint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get devicePrivateKeyB64 => $composableBuilder(
+    column: $table.devicePrivateKeyB64,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$McpPeersTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $McpPeersTableTable> {
+  $$McpPeersTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get endpoint => $composableBuilder(
+    column: $table.endpoint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get serverPublicKeyB64 => $composableBuilder(
+    column: $table.serverPublicKeyB64,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get publicKeyFingerprint => $composableBuilder(
+    column: $table.publicKeyFingerprint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get devicePrivateKeyB64 => $composableBuilder(
+    column: $table.devicePrivateKeyB64,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$McpPeersTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $McpPeersTableTable> {
+  $$McpPeersTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<String> get endpoint =>
+      $composableBuilder(column: $table.endpoint, builder: (column) => column);
+
+  GeneratedColumn<String> get serverPublicKeyB64 => $composableBuilder(
+    column: $table.serverPublicKeyB64,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get publicKeyFingerprint => $composableBuilder(
+    column: $table.publicKeyFingerprint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get devicePrivateKeyB64 => $composableBuilder(
+    column: $table.devicePrivateKeyB64,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$McpPeersTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $McpPeersTableTable,
+          McpPeersTableData,
+          $$McpPeersTableTableFilterComposer,
+          $$McpPeersTableTableOrderingComposer,
+          $$McpPeersTableTableAnnotationComposer,
+          $$McpPeersTableTableCreateCompanionBuilder,
+          $$McpPeersTableTableUpdateCompanionBuilder,
+          (
+            McpPeersTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $McpPeersTableTable,
+              McpPeersTableData
+            >,
+          ),
+          McpPeersTableData,
+          PrefetchHooks Function()
+        > {
+  $$McpPeersTableTableTableManager(
+    _$NoklyrDatabase db,
+    $McpPeersTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$McpPeersTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$McpPeersTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$McpPeersTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<String> endpoint = const Value.absent(),
+                Value<String> serverPublicKeyB64 = const Value.absent(),
+                Value<String> publicKeyFingerprint = const Value.absent(),
+                Value<String> devicePrivateKeyB64 = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => McpPeersTableCompanion(
+                id: id,
+                label: label,
+                endpoint: endpoint,
+                serverPublicKeyB64: serverPublicKeyB64,
+                publicKeyFingerprint: publicKeyFingerprint,
+                devicePrivateKeyB64: devicePrivateKeyB64,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String label,
+                required String endpoint,
+                required String serverPublicKeyB64,
+                required String publicKeyFingerprint,
+                required String devicePrivateKeyB64,
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => McpPeersTableCompanion.insert(
+                id: id,
+                label: label,
+                endpoint: endpoint,
+                serverPublicKeyB64: serverPublicKeyB64,
+                publicKeyFingerprint: publicKeyFingerprint,
+                devicePrivateKeyB64: devicePrivateKeyB64,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$McpPeersTableTable, McpPeersTableData>(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $McpPeersTableTable,
+                    McpPeersTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$McpPeersTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $McpPeersTableTable,
+      McpPeersTableData,
+      $$McpPeersTableTableFilterComposer,
+      $$McpPeersTableTableOrderingComposer,
+      $$McpPeersTableTableAnnotationComposer,
+      $$McpPeersTableTableCreateCompanionBuilder,
+      $$McpPeersTableTableUpdateCompanionBuilder,
+      (
+        McpPeersTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $McpPeersTableTable,
+          McpPeersTableData
+        >,
+      ),
+      McpPeersTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -5782,4 +6613,6 @@ class $NoklyrDatabaseManager {
       $$AgentEndpointsTableTableTableManager(_db, _db.agentEndpointsTable);
   $$AgentMessagesTableTableTableManager get agentMessagesTable =>
       $$AgentMessagesTableTableTableManager(_db, _db.agentMessagesTable);
+  $$McpPeersTableTableTableManager get mcpPeersTable =>
+      $$McpPeersTableTableTableManager(_db, _db.mcpPeersTable);
 }

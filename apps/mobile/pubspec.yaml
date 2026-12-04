@@ -47,6 +47,7 @@ dependencies:
   http: ^1.6.0
   xml: ^7.1.0
   file_picker: ^13.4.1
+  pinenacl: ^0.6.0
 
 dev_dependencies:
   flutter_test:

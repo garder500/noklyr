@@ -1,17 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 
-/// Vault tab: encrypted storage status, SSH keys manager, paired MCP nodes, and settings.
+/// Vault tab: encrypted storage status, SSH keys manager, paired MCP nodes & E2E sync, and theme settings.
 class VaultView extends StatelessWidget {
   const VaultView({
     super.key,
     required this.themeController,
     required this.nodesViewModel,
+    required this.storageViewModel,
+    required this.vaultViewModel,
   });
 
   final ThemeController themeController;
   final NodesViewModel nodesViewModel;
+  final StorageViewModel storageViewModel;
+  final VaultViewModel vaultViewModel;
 
   Future<void> _showImportKeyDialog(BuildContext context) async {
     final labelCtrl = TextEditingController();
@@ -86,6 +92,71 @@ class VaultView extends StatelessWidget {
     );
   }
 
+  Future<void> _showPairMcpDialog(BuildContext context) async {
+    final labelCtrl = TextEditingController();
+    final uriCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pair noklyr-mcp Node'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Run `noklyr-mcp pair --endpoint http://<ip>:8787` on your VPS/Pi and paste the pairing URI:',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: labelCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Node label (optional)',
+                  hintText: 'vps-prod-mcp',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: uriCtrl,
+                maxLines: 3,
+                style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                decoration: const InputDecoration(
+                  labelText: 'Pairing URI',
+                  hintText: 'noklyr://pair?v=1&ep=...&pk=...&tok=...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final raw = uriCtrl.text.trim();
+              if (raw.isEmpty) return;
+              try {
+                await vaultViewModel.pairFromUri(
+                  rawUri: raw,
+                  customLabel: labelCtrl.text.trim(),
+                );
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              } catch (_) {
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              }
+            },
+            child: const Text('Pair (X25519)'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -95,9 +166,20 @@ class VaultView extends StatelessWidget {
         title: const Text('Vault'),
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([themeController, nodesViewModel]),
+        listenable: Listenable.merge([
+          themeController,
+          nodesViewModel,
+          storageViewModel,
+          vaultViewModel,
+        ]),
         builder: (context, _) {
           final keys = nodesViewModel.keys;
+          final peers = vaultViewModel.peers;
+          final sharedSshCount =
+              nodesViewModel.allNodes.where((n) => n.shareWithMcp).length;
+          final sharedS3Count =
+              storageViewModel.profiles.where((p) => p.shareWithMcp).length;
+
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -141,6 +223,35 @@ class VaultView extends StatelessWidget {
                   ),
                 ),
               ),
+
+              if (vaultViewModel.statusMessage != null) ...[
+                const SizedBox(height: 10),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      vaultViewModel.statusMessage!,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                          .copyWith(color: const Color(0xFF4ADE80)),
+                    ),
+                  ),
+                ),
+              ],
+
+              if (vaultViewModel.error != null) ...[
+                const SizedBox(height: 10),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      vaultViewModel.error!,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                          .copyWith(color: colorScheme.error),
+                    ),
+                  ),
+                ),
+              ],
+
               const SizedBox(height: 16),
               Card(
                 child: Column(
@@ -188,11 +299,66 @@ class VaultView extends StatelessWidget {
                       leading: const Icon(Icons.qr_code_scanner_outlined),
                       title: const Text('Paired MCP Nodes'),
                       subtitle: Text(
-                        '0 nodes paired · X25519 E2E sync (v0.2)',
+                        '${peers.length} paired · $sharedSshCount SSH, $sharedS3Count S3 opt-in',
                         style: NoklyrTheme.monoStyle(context, fontSize: 11),
                       ),
-                      trailing: const Icon(Icons.chevron_right, size: 18),
+                      trailing: OutlinedButton(
+                        onPressed: vaultViewModel.isBusy
+                            ? null
+                            : () => _showPairMcpDialog(context),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                        ),
+                        child: const Text('+ Pair'),
+                      ),
                     ),
+                    for (final peer in peers) ...[
+                      const Divider(),
+                      ListTile(
+                        dense: true,
+                        title: Text(
+                          peer.label,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                              .copyWith(color: colorScheme.onSurface),
+                        ),
+                        subtitle: Text(
+                          '${peer.endpoint}\n${peer.publicKeyFingerprint}',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FilledButton(
+                              onPressed: vaultViewModel.isBusy
+                                  ? null
+                                  : () => vaultViewModel.syncPeer(
+                                        peer: peer,
+                                        sshNodes: nodesViewModel.allNodes,
+                                        sshKeys: nodesViewModel.keys,
+                                        s3Profiles: storageViewModel.profiles,
+                                      ),
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                              ),
+                              child: const Text('Sync'),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              onPressed: () =>
+                                  vaultViewModel.deletePeer(peer.id),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const Divider(),
                     SwitchListTile(
                       secondary: Icon(

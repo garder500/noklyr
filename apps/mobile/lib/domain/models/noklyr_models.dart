@@ -535,13 +535,35 @@ class McpPeer {
     required this.id,
     required this.label,
     required this.endpoint,
+    required this.serverPublicKeyB64,
     required this.publicKeyFingerprint,
+    required this.devicePrivateKeyB64,
     this.lastSyncedAt,
+    required this.createdAt,
   });
 
   final String id;
   final String label;
   final String endpoint;
+  final String serverPublicKeyB64;
   final String publicKeyFingerprint;
+  final String devicePrivateKeyB64;
   final DateTime? lastSyncedAt;
+  final DateTime createdAt;
+
+  McpPeer copyWith({
+    String? label,
+    DateTime? lastSyncedAt,
+  }) {
+    return McpPeer(
+      id: id,
+      label: label ?? this.label,
+      endpoint: endpoint,
+      serverPublicKeyB64: serverPublicKeyB64,
+      publicKeyFingerprint: publicKeyFingerprint,
+      devicePrivateKeyB64: devicePrivateKeyB64,
+      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      createdAt: createdAt,
+    );
+  }
 }

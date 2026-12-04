@@ -8,6 +8,7 @@ import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/nodes_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/storage/views/storage_view.dart';
+import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 import 'package:noklyr/ui/features/vault/views/vault_view.dart';
 
 /// Main 4-tab cockpit navigation shell for Noklyr.
@@ -19,6 +20,7 @@ class NoklyrShell extends StatefulWidget {
     required this.nodesViewModel,
     required this.storageViewModel,
     required this.agentViewModel,
+    required this.vaultViewModel,
     required this.sessionManager,
   });
 
@@ -27,6 +29,7 @@ class NoklyrShell extends StatefulWidget {
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
   final AgentViewModel agentViewModel;
+  final VaultViewModel vaultViewModel;
   final SshSessionManager sessionManager;
 
   @override
@@ -51,6 +54,8 @@ class _NoklyrShellState extends State<NoklyrShell> {
       VaultView(
         themeController: widget.themeController,
         nodesViewModel: widget.nodesViewModel,
+        storageViewModel: widget.storageViewModel,
+        vaultViewModel: widget.vaultViewModel,
       ),
     ];
 

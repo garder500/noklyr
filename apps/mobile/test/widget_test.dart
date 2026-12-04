@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
@@ -10,6 +11,7 @@ import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 
 void main() {
   testWidgets(
@@ -31,6 +33,10 @@ void main() {
       await agentVm.initialize();
       addTearDown(agentVm.dispose);
 
+      final mcpRepo = McpPeersRepository(database: db);
+      final vaultVm = VaultViewModel(repository: mcpRepo);
+      await vaultVm.initialize();
+
       final sessionManager = SshSessionManager();
       addTearDown(sessionManager.dispose);
 
@@ -43,6 +49,7 @@ void main() {
           nodesViewModel: nodesVm,
           storageViewModel: storageVm,
           agentViewModel: agentVm,
+          vaultViewModel: vaultVm,
           sessionManager: sessionManager,
         ),
       );
