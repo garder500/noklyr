@@ -33,6 +33,12 @@ class RunError extends RunEvent {
   final String message;
 }
 
+/// Transient status label shown while a background phase runs (e.g. compaction).
+class RunStatus extends RunEvent {
+  const RunStatus(this.status);
+  final String? status;
+}
+
 enum RunOutcome { completed, awaitingApproval, stopped, stepLimit, error }
 
 /// Always the last event of a run.
@@ -50,6 +56,10 @@ class RunFinished extends RunEvent {
 /// - Pending approvals live in the DB (approval rows, keyed by row id), so
 ///   [resume] works from a fresh engine after the app was killed.
 /// - [stop] always ends the run with [RunOutcome.stopped].
+/// Builds optional dynamic context appended to remote assistants' system prompt.
+typedef RuntimeContextProvider =
+    Future<String?> Function(AgentEndpoint endpoint);
+
 class HarnessEngine {
   HarnessEngine({
     required this.repository,
@@ -58,6 +68,7 @@ class HarnessEngine {
     this.flushInterval = const Duration(milliseconds: 250),
     Uuid? uuid,
     Compactor? compactor,
+    this.runtimeContext,
   }) : _uuid = uuid ?? const Uuid(),
        compactor =
            compactor ?? Compactor(repository: repository, models: models);
@@ -71,9 +82,13 @@ class HarnessEngine {
   /// Summarizes older turns when the context fills up (see [Compactor]).
   final Compactor compactor;
 
+  /// Optional runtime context appended to non-local assistants' system prompt.
+  final RuntimeContextProvider? runtimeContext;
+
   static final _overflow = RegExp(
-    r'context[_ ]length|context window|maximum context|prompt is too long|'
-    r'too many tokens|reduce the length',
+    r'context[_ ]length|context window|maximum context|maximum prompt|'
+    r'prompt is too long|input is too long|too many tokens|'
+    r'reduce the length|exceeds the maximum|token limit|tokens exceed',
     caseSensitive: false,
   );
 
@@ -81,8 +96,32 @@ class HarnessEngine {
   bool _cancelled = false;
   StreamSubscription<AgentStreamEvent>? _sub;
   Completer<void>? _streamDone;
+  void Function(RunEvent)? _activeEmit;
+  final List<void Function()> _activeCancels = [];
+  final Map<String, ({Completer<bool> completer, AgentMessage card})>
+      _liveApprovals = {};
 
   bool get isRunning => _running;
+
+  /// Resolves an in-flight sub-call approval card (e.g. a `CONFIRM` tool called
+  /// inside `execute_code`) without starting a new run. Returns true if handled.
+  Future<bool> resolveLiveApproval(
+    String approvalMessageId, {
+    required bool approved,
+  }) async {
+    final entry = _liveApprovals.remove(approvalMessageId);
+    if (entry == null) return false;
+    final decided = entry.card.copyWith(
+      approvalStatus:
+          approved ? ApprovalStatus.approved : ApprovalStatus.denied,
+    );
+    await repository.updateMessage(decided);
+    _activeEmit?.call(RunMessage(decided));
+    if (!entry.completer.isCompleted) {
+      entry.completer.complete(approved);
+    }
+    return true;
+  }
 
   /// Saves the user prompt and runs the loop.
   Stream<RunEvent> start({
@@ -117,13 +156,20 @@ class HarnessEngine {
         card.approvalStatus != ApprovalStatus.pending) {
       return RunOutcome.completed;
     }
+    final isStaleLive = card.approvalId?.startsWith('live_') ?? false;
     final decided = card.copyWith(
-      approvalStatus: approved
+      approvalStatus: (!isStaleLive && approved)
           ? ApprovalStatus.approved
           : ApprovalStatus.denied,
     );
     await repository.updateMessage(decided);
     emit(RunMessage(decided));
+
+    // Stale live-script approval from before an app restart: its parent
+    // execute_code call has already ended/been marked interrupted.
+    if (isStaleLive) {
+      return RunOutcome.completed;
+    }
 
     // Card from before the harness (no stepId): handle it alone; legacy
     // call ids repeat (local_call_0) so they cannot identify a step.
@@ -174,6 +220,7 @@ class HarnessEngine {
         input: c.toolInput ?? '{}',
         target: c.toolTarget,
         tool: ok ? tool : null,
+        alreadyApprovedByUser: ok,
         presetOutput: ok
             ? (tool == null
                   ? 'Error: Tool "${c.toolName}" is no longer available.'
@@ -197,20 +244,27 @@ class HarnessEngine {
   Future<bool> _compact(
     AgentEndpoint endpoint,
     String conversationId,
-    void Function(RunEvent) emit,
-  ) async {
-    final row = await compactor.compact(
-      endpoint: endpoint,
-      conversationId: conversationId,
-    );
-    if (row == null) return false;
-    emit(RunMessage(row));
-    final conv = await repository.getConversation(conversationId);
-    if (conv != null) emit(RunConversation(conv));
-    return true;
+    void Function(RunEvent) emit, {
+    bool allowMaskOnly = true,
+  }) async {
+    emit(const RunStatus('Compacting context...'));
+    try {
+      final row = await compactor.compact(
+        endpoint: endpoint,
+        conversationId: conversationId,
+        allowMaskOnly: allowMaskOnly,
+      );
+      if (row == null) return false;
+      emit(RunMessage(row));
+      final conv = await repository.getConversation(conversationId);
+      if (conv != null) emit(RunConversation(conv));
+      return true;
+    } finally {
+      emit(const RunStatus(null));
+    }
   }
 
-  /// Stops the current run (model stream and remaining tool calls).
+  /// Stops the current run (model stream, active sandbox, and tool calls).
   Future<void> stop() async {
     if (!_running) return;
     _cancelled = true;
@@ -218,6 +272,29 @@ class HarnessEngine {
     _sub = null;
     final done = _streamDone;
     if (done != null && !done.isCompleted) done.complete();
+
+    final cancels = List<void Function()>.from(_activeCancels);
+    _activeCancels.clear();
+    for (final fn in cancels) {
+      try {
+        fn();
+      } catch (_) {}
+    }
+
+    if (_liveApprovals.isNotEmpty) {
+      final pending = _liveApprovals.values.toList();
+      _liveApprovals.clear();
+      for (final entry in pending) {
+        final denied = entry.card.copyWith(
+          approvalStatus: ApprovalStatus.denied,
+        );
+        await repository.updateMessage(denied);
+        _activeEmit?.call(RunMessage(denied));
+        if (!entry.completer.isCompleted) {
+          entry.completer.complete(false);
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -239,6 +316,7 @@ class HarnessEngine {
       }
       _running = true;
       _cancelled = false;
+      _activeEmit = emit;
       var outcome = RunOutcome.error;
       try {
         outcome = await body(emit);
@@ -249,6 +327,9 @@ class HarnessEngine {
       } finally {
         _running = false;
         _sub = null;
+        _activeEmit = null;
+        _activeCancels.clear();
+        _liveApprovals.clear();
         emit(RunFinished(outcome));
         await ctl.close();
       }
@@ -273,7 +354,11 @@ class HarnessEngine {
       final denied = m.copyWith(approvalStatus: ApprovalStatus.denied);
       await repository.updateMessage(denied);
       emit(RunMessage(denied));
-      if (m.stepId == null) continue; // legacy card: no tool_use to answer
+      if (m.stepId == null ||
+          m.toolCallId == null ||
+          (m.approvalId?.startsWith('live_') ?? false)) {
+        continue; // legacy card or live sub-call card: no top-level tool_use
+      }
       final row = await repository.saveMessage(
         endpointId: endpoint.id,
         conversationId: conversationId,
@@ -297,6 +382,22 @@ class HarnessEngine {
     List<AgentAttachment> attachments = const [],
   }) async {
     final catalog = await tools.catalog(endpoint);
+    final toolSuffix = tools is ContextualToolHost
+        ? await (tools as ContextualToolHost).systemPromptSuffix(endpoint)
+        : null;
+    final runtimeSuffix =
+        (endpoint.kind != AgentBackendKind.localOnDevice &&
+            endpoint.kind != AgentBackendKind.remoteGateway &&
+            runtimeContext != null)
+        ? await runtimeContext!(endpoint)
+        : null;
+    final suffixParts = <String>[
+      if (toolSuffix != null && toolSuffix.trim().isNotEmpty)
+        toolSuffix.trim(),
+      if (runtimeSuffix != null && runtimeSuffix.trim().isNotEmpty)
+        runtimeSuffix.trim(),
+    ];
+    final systemSuffix = suffixParts.isEmpty ? null : suffixParts.join('\n\n');
     final maxSteps = endpoint.maxSteps < 1 ? 1 : endpoint.maxSteps;
 
     var retriedOverflow = false;
@@ -316,6 +417,7 @@ class HarnessEngine {
       final calls = <AgentToolCallEvent>[];
       String? error;
       String? reasoningJson;
+      String? stopReason;
       await _streamStep(
         endpoint,
         conversationId,
@@ -326,19 +428,27 @@ class HarnessEngine {
           history: history,
           tools: catalog,
           attachments: step == 0 ? attachments : const [],
+          systemPromptSuffix: systemSuffix,
         ),
         onToolCall: calls.add,
         onError: (e) => error = e,
         onReasoning: (r) => reasoningJson = r,
+        onStopReason: (sr) => stopReason = sr,
       );
       if (_cancelled) return RunOutcome.stopped;
       if (error != null) {
-        // Context overflow: compact, then retry this step once.
+        // Context overflow: compact via LLM summary, then retry this step once.
         if (!retriedOverflow &&
             calls.isEmpty &&
             endpoint.kind != AgentBackendKind.localOnDevice &&
+            endpoint.autoCompactEnabled &&
             _overflow.hasMatch(error!) &&
-            await _compact(endpoint, conversationId, emit)) {
+            await _compact(
+              endpoint,
+              conversationId,
+              emit,
+              allowMaskOnly: false,
+            )) {
           retriedOverflow = true;
           step--;
           continue;
@@ -347,6 +457,31 @@ class HarnessEngine {
         return RunOutcome.error;
       }
       if (calls.isEmpty) return RunOutcome.completed;
+
+      if (stopReason == 'max_tokens' || stopReason == 'length') {
+        final isLocal = endpoint.kind == AgentBackendKind.localOnDevice;
+        for (var i = 0; i < calls.length; i++) {
+          final call = calls[i];
+          final callId = (isLocal || call.toolCallId == null)
+              ? 'call_${stepId.substring(0, 8)}_$i'
+              : call.toolCallId!;
+          await _runTool(
+            endpoint,
+            conversationId,
+            emit,
+            stepId: stepId,
+            reasoningJson: reasoningJson,
+            callId: callId,
+            name: call.name,
+            input: call.input,
+            target: null,
+            tool: null,
+            presetOutput:
+                'Error: tool call was truncated because the response hit the $stopReason limit. Do not rely on partial arguments/code; split into smaller steps or shorter code and retry.',
+          );
+        }
+        continue;
+      }
 
       final awaiting = await _handleBatch(
         endpoint,
@@ -384,6 +519,7 @@ class HarnessEngine {
     required void Function(AgentToolCallEvent) onToolCall,
     required void Function(String) onError,
     void Function(String reasoningJson)? onReasoning,
+    void Function(String? stopReason)? onStopReason,
   }) async {
     AgentMessage? assistant;
     final buf = StringBuffer();
@@ -431,7 +567,8 @@ class HarnessEngine {
               onReasoning?.call(jsonEncode({'field': field, 'text': text}));
             case AgentErrorEvent(:final message):
               onError(message);
-            case AgentDoneEvent():
+            case AgentDoneEvent(:final stopReason):
+              onStopReason?.call(stopReason);
             case AgentToolResultEvent():
             case AgentApprovalRequestEvent():
               break;
@@ -613,6 +750,7 @@ class HarnessEngine {
     required HarnessToolDefinition? tool,
     String? presetOutput,
     String? reasoningJson,
+    bool alreadyApprovedByUser = false,
   }) async {
     var row = await repository.saveMessage(
       reasoningJson: reasoningJson,
@@ -630,10 +768,67 @@ class HarnessEngine {
     emit(RunMessage(row));
     if (presetOutput != null || tool == null) return;
     String output;
+    void Function()? registeredCancel;
     try {
-      output = await tools.execute(tool, _decodeArgs(input));
+      if (tools is ContextualToolHost) {
+        final host = tools as ContextualToolHost;
+        output = await host.executeWithContext(
+          endpoint,
+          tool,
+          _decodeArgs(input),
+          ToolExecutionContext(
+            alreadyApprovedByUser: alreadyApprovedByUser,
+            isCancelled: () => _cancelled,
+            onCancel: (fn) {
+              registeredCancel = fn;
+              _activeCancels.add(fn);
+            },
+            onProgressUpdate: (content) async {
+              if (_cancelled) return;
+              row = row.copyWith(content: content);
+              await repository.updateMessage(row);
+              emit(RunMessage(row));
+            },
+            requestApproval: ({
+              required String toolName,
+              required String inputJson,
+              String? target,
+            }) async {
+              final liveId = 'live_${_uuid.v4()}';
+              final card = await repository.saveMessage(
+                endpointId: endpoint.id,
+                conversationId: conversationId,
+                role: AgentMessageRole.approval,
+                content: toolName,
+                toolCallId: null,
+                toolName: toolName,
+                toolTarget: target,
+                toolInput: inputJson,
+                approvalId: liveId,
+                approvalStatus: ApprovalStatus.pending,
+                stepId: stepId,
+                reasoningJson: reasoningJson,
+              );
+              final completer = Completer<bool>();
+              _liveApprovals[card.id] = (completer: completer, card: card);
+              emit(RunMessage(card));
+              try {
+                return await completer.future;
+              } finally {
+                _liveApprovals.remove(card.id);
+              }
+            },
+          ),
+        );
+      } else {
+        output = await tools.execute(tool, _decodeArgs(input));
+      }
     } catch (e) {
       output = 'Tool execution error: $e';
+    } finally {
+      if (registeredCancel != null) {
+        _activeCancels.remove(registeredCancel);
+      }
     }
     if (_cancelled && output.isEmpty) output = 'Cancelled by the user.';
     row = row.copyWith(toolOutput: output);

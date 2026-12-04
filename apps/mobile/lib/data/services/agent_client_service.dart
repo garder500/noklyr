@@ -74,12 +74,21 @@ class AgentUsageEvent extends AgentStreamEvent {
 }
 
 final class AgentDoneEvent extends AgentStreamEvent {
-  const AgentDoneEvent();
+  const AgentDoneEvent({this.stopReason});
+  final String? stopReason;
 }
 
 final class AgentErrorEvent extends AgentStreamEvent {
   const AgentErrorEvent(this.message);
   final String message;
+}
+
+/// Metadata parsed from an OpenAI/Anthropic/Ollama `/models` entry.
+class RemoteModelInfo {
+  const RemoteModelInfo({required this.id, this.contextWindow});
+
+  final String id;
+  final int? contextWindow;
 }
 
 /// Modular AI Agent transport service supporting:
@@ -93,9 +102,9 @@ class AgentClientService {
   final http.Client _http;
   final Map<String, WebSocket> _sockets = {};
 
-  /// Dynamically fetches available model IDs from an OpenAI-compatible or
-  /// Anthropic-compatible `/v1/models` endpoint.
-  Future<List<String>> fetchModels({
+  /// Dynamically fetches available model IDs and optional context window lengths
+  /// from an OpenAI-compatible, Anthropic-compatible, or Ollama `/models` endpoint.
+  Future<List<RemoteModelInfo>> fetchModelsInfo({
     required AgentBackendKind kind,
     required String baseUrl,
     String? apiKey,
@@ -123,7 +132,22 @@ class AgentClientService {
       throw Exception('HTTP ${response.statusCode}: ${response.body}');
     }
 
-    return parseModelsListResponse(response.body);
+    return parseModelsInfoResponse(response.body);
+  }
+
+  /// Dynamically fetches available model IDs from an OpenAI-compatible or
+  /// Anthropic-compatible `/v1/models` endpoint.
+  Future<List<String>> fetchModels({
+    required AgentBackendKind kind,
+    required String baseUrl,
+    String? apiKey,
+  }) async {
+    final infos = await fetchModelsInfo(
+      kind: kind,
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+    );
+    return infos.map((m) => m.id).toList();
   }
 
   static Uri _resolveModelsUri(String baseUrl) {
@@ -141,29 +165,95 @@ class AgentClientService {
     return Uri.parse('$trimmed/v1/models');
   }
 
-  /// Parses model IDs from OpenAI/Anthropic `{"data": [{"id": ...}]}` or
-  /// Ollama `{"models": [{"name": ...}]}` JSON responses.
-  static List<String> parseModelsListResponse(String rawJson) {
+  /// Parses model IDs and optional context window sizes from OpenAI/Anthropic
+  /// `{"data": [{"id": ...}]}` or Ollama `{"models": [{"name": ...}]}` JSON.
+  static List<RemoteModelInfo> parseModelsInfoResponse(String rawJson) {
     final decoded = jsonDecode(rawJson);
-    final ids = <String>[];
+    final byId = <String, RemoteModelInfo>{};
+
+    void addItem(String? id, Map<String, dynamic> item) {
+      final clean = id?.trim();
+      if (clean == null || clean.isEmpty) return;
+      final ctx = _extractContextWindow(item);
+      final existing = byId[clean];
+      if (existing == null || (existing.contextWindow == null && ctx != null)) {
+        byId[clean] = RemoteModelInfo(id: clean, contextWindow: ctx);
+      }
+    }
+
     if (decoded is Map<String, dynamic>) {
       final data = decoded['data'];
       if (data is List) {
         for (final item in data.whereType<Map<String, dynamic>>()) {
-          final id = item['id']?.toString();
-          if (id != null && id.isNotEmpty) ids.add(id);
+          addItem(item['id']?.toString(), item);
         }
       }
       final models = decoded['models'];
-      if (ids.isEmpty && models is List) {
+      if (byId.isEmpty && models is List) {
         for (final item in models.whereType<Map<String, dynamic>>()) {
-          final name = (item['id'] ?? item['name'])?.toString();
-          if (name != null && name.isNotEmpty) ids.add(name);
+          addItem((item['id'] ?? item['name'])?.toString(), item);
         }
       }
     }
-    ids.sort();
-    return ids;
+
+    final list = byId.values.toList()..sort((a, b) => a.id.compareTo(b.id));
+    return list;
+  }
+
+  static int? _extractContextWindow(Map<String, dynamic> item) {
+    int? asValidInt(Object? raw) {
+      if (raw is int) return raw >= 512 ? raw : null;
+      if (raw is num) {
+        final v = raw.toInt();
+        return v >= 512 ? v : null;
+      }
+      if (raw is String) {
+        final v = int.tryParse(raw.trim());
+        return (v != null && v >= 512) ? v : null;
+      }
+      return null;
+    }
+
+    const keys = [
+      'context_length',
+      'context_window',
+      'max_context_length',
+      'max_model_len',
+      'max_input_tokens',
+      'input_token_limit',
+      'n_ctx_train',
+    ];
+    for (final k in keys) {
+      final v = asValidInt(item[k]);
+      if (v != null) return v;
+    }
+
+    final topProvider = item['top_provider'];
+    if (topProvider is Map) {
+      final v = asValidInt(topProvider['context_length']);
+      if (v != null) return v;
+    }
+
+    final architecture = item['architecture'];
+    if (architecture is Map) {
+      final v = asValidInt(architecture['context_length']);
+      if (v != null) return v;
+    }
+
+    final limits = item['limits'];
+    if (limits is Map) {
+      for (final k in const ['context', 'context_window']) {
+        final v = asValidInt(limits[k]);
+        if (v != null) return v;
+      }
+    }
+    return null;
+  }
+
+  /// Parses model IDs from OpenAI/Anthropic `{"data": [{"id": ...}]}` or
+  /// Ollama `{"models": [{"name": ...}]}` JSON responses.
+  static List<String> parseModelsListResponse(String rawJson) {
+    return parseModelsInfoResponse(rawJson).map((m) => m.id).toList();
   }
 
   // ---------------------------------------------------------------------------
@@ -178,13 +268,16 @@ class AgentClientService {
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
     List<AgentAttachment> latestAttachments = const [],
+    String? systemPromptSuffix,
     int maxTokens = 4096,
   }) {
-    final systemText =
+    final baseSystem =
         (endpoint.systemPrompt != null &&
             endpoint.systemPrompt!.trim().isNotEmpty)
         ? endpoint.systemPrompt!.trim()
         : 'You are Noklyr, a concise local-first infrastructure & personal AI assistant.';
+    final suffix = systemPromptSuffix?.trim() ?? '';
+    final systemText = suffix.isEmpty ? baseSystem : '$baseSystem\n\n$suffix';
 
     final anthropicTools = <Map<String, dynamic>>[];
     for (var i = 0; i < tools.length; i++) {
@@ -309,6 +402,7 @@ class AgentClientService {
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
     List<AgentAttachment> latestAttachments = const [],
+    String? systemPromptSuffix,
   }) async* {
     final uri = _resolveAnthropicUri(endpoint.baseUrl);
     final request = http.Request('POST', uri)
@@ -326,6 +420,7 @@ class AgentClientService {
         history: history,
         tools: tools,
         latestAttachments: latestAttachments,
+        systemPromptSuffix: systemPromptSuffix,
       ),
     );
 
@@ -338,6 +433,7 @@ class AgentClientService {
 
     String? activeToolId;
     String? activeToolName;
+    String? stopReason;
     final activeToolInputBuf = StringBuffer();
 
     final lineStream = response.stream
@@ -407,6 +503,11 @@ class AgentClientService {
             }
 
           case 'message_delta':
+            final delta = decoded['delta'];
+            if (delta is Map<String, dynamic>) {
+              final sr = delta['stop_reason']?.toString();
+              if (sr != null && sr.isNotEmpty) stopReason = sr;
+            }
             final u = decoded['usage'];
             if (u is Map<String, dynamic>) {
               yield AgentUsageEvent(
@@ -415,7 +516,19 @@ class AgentClientService {
             }
 
           case 'message_stop':
-            yield const AgentDoneEvent();
+            if (activeToolName != null && stopReason == 'max_tokens') {
+              yield AgentToolCallEvent(
+                toolCallId: activeToolId,
+                name: activeToolName,
+                input: activeToolInputBuf.isEmpty
+                    ? '{}'
+                    : activeToolInputBuf.toString(),
+              );
+              activeToolId = null;
+              activeToolName = null;
+              activeToolInputBuf.clear();
+            }
+            yield AgentDoneEvent(stopReason: stopReason);
             return;
 
           case 'error':
@@ -427,7 +540,14 @@ class AgentClientService {
         // Ignore non-JSON SSE keepalives.
       }
     }
-    yield const AgentDoneEvent();
+    if (activeToolName != null && stopReason == 'max_tokens') {
+      yield AgentToolCallEvent(
+        toolCallId: activeToolId,
+        name: activeToolName,
+        input: activeToolInputBuf.isEmpty ? '{}' : activeToolInputBuf.toString(),
+      );
+    }
+    yield AgentDoneEvent(stopReason: stopReason);
   }
 
   // ---------------------------------------------------------------------------
@@ -435,13 +555,20 @@ class AgentClientService {
   // ---------------------------------------------------------------------------
 
   /// Token saver for remote models: JSON tool results are re-written as compact
-  /// "key: value" text (no quotes/braces/indentation, nulls dropped). Deterministic,
-  /// so the provider's prompt cache still hits on later turns.
-  static String _compactForRemote(String output) => ToolResultFormatter.format(
-    output,
-    maxString: 4000,
-    collapseWhitespace: false,
-  );
+  /// text (tables for 4+ flat rows, `key: value`, nulls dropped), plain logs are
+  /// ANSI/dedup cleaned, and oversized results use head+tail truncation.
+  /// Deterministic, so the provider's prompt cache still hits on later turns.
+  static String compactToolOutputForRemote(String output) =>
+      ToolResultFormatter.format(
+        output,
+        maxString: 4000,
+        collapseWhitespace: false,
+        maxChars: 12000,
+        cleanText: true,
+      );
+
+  static String _compactForRemote(String output) =>
+      compactToolOutputForRemote(output);
 
   /// Reasoning ("thinking") of the response that issued each tool call, with
   /// the field name the provider used (`reasoning_content`: DeepSeek, Kimi,
@@ -457,6 +584,7 @@ class AgentClientService {
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
     List<AgentAttachment> latestAttachments = const [],
+    String? systemPromptSuffix,
     Map<String, String> Function(String callId)? reasoningFor,
   }) {
     reasoningFor ??= (_) => const {};
@@ -466,28 +594,41 @@ class AgentClientService {
       'function': {'name': c.name, 'arguments': c.input},
     };
 
+    final baseSystem = endpoint.systemPrompt?.trim() ?? '';
+    final suffix = systemPromptSuffix?.trim() ?? '';
+    final systemContent = switch ((baseSystem.isNotEmpty, suffix.isNotEmpty)) {
+      (true, true) => '$baseSystem\n\n$suffix',
+      (true, false) => baseSystem,
+      (false, true) => suffix,
+      (false, false) => '',
+    };
+
+    final transcript = buildTranscript(history);
+    final lastUserIdx = transcript.lastIndexWhere((e) => e is TUser);
+
     final messages = <Map<String, dynamic>>[
-      if (endpoint.systemPrompt != null &&
-          endpoint.systemPrompt!.trim().isNotEmpty)
-        {'role': 'system', 'content': endpoint.systemPrompt!.trim()},
-      for (final e in buildTranscript(history))
-        ...switch (e) {
+      if (systemContent.isNotEmpty)
+        {'role': 'system', 'content': systemContent},
+      for (var i = 0; i < transcript.length; i++)
+        ...switch (transcript[i]) {
           TUser(:final text) => [
             {'role': 'user', 'content': text},
           ],
           TAssistant(calls: final cs) when cs.isEmpty => [
-            {'role': 'assistant', 'content': e.text},
+            {'role': 'assistant', 'content': (transcript[i] as TAssistant).text},
           ],
-          TAssistant(calls: final cs) => [
+          final TAssistant a => [
             {
               'role': 'assistant',
-              'content': e.text.isEmpty ? null : e.text,
-              // Thinking models (DeepSeek, Kimi...) need their reasoning back
-              // with the tool calls: persisted per step, else in memory.
-              ...(e.reasoning ?? reasoningFor(cs.first.id)),
-              'tool_calls': [for (final c in cs) toolCall(c)],
+              'content': a.text.isEmpty ? null : a.text,
+              // Thinking models (DeepSeek, Kimi...) require reasoning_content
+              // while finishing the current turn's tool-call loop; omit it
+              // on completed prior turns to save context tokens.
+              if (a.legacy || i > lastUserIdx)
+                ...(a.reasoning ?? reasoningFor(a.calls.first.id)),
+              'tool_calls': [for (final c in a.calls) toolCall(c)],
             },
-            for (final c in cs)
+            for (final c in a.calls)
               {
                 'role': 'tool',
                 'tool_call_id': c.id,
@@ -539,6 +680,7 @@ class AgentClientService {
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
     List<AgentAttachment> latestAttachments = const [],
+    String? systemPromptSuffix,
   }) async* {
     final uri = _resolveOpenAiUri(endpoint.baseUrl);
     final isDeepSeek = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
@@ -566,6 +708,7 @@ class AgentClientService {
         history: history,
         tools: tools,
         latestAttachments: latestAttachments,
+        systemPromptSuffix: systemPromptSuffix,
         reasoningFor: reasoningFor,
       ),
     );
@@ -581,6 +724,7 @@ class AgentClientService {
     final pendingCalls = <int, ({String id, String name, StringBuffer args})>{};
     final reasoning = StringBuffer();
     var reasoningField = 'reasoning_content';
+    String? finishReason;
 
     final lineStream = response.stream
         .transform(utf8.decoder)
@@ -620,7 +764,10 @@ class AgentClientService {
 
         final choices = decoded['choices'];
         if (choices is! List || choices.isEmpty) continue;
-        final delta = (choices.first as Map<String, dynamic>)['delta'];
+        final firstChoice = choices.first as Map<String, dynamic>;
+        final fr = firstChoice['finish_reason']?.toString();
+        if (fr != null && fr.isNotEmpty) finishReason = fr;
+        final delta = firstChoice['delta'];
         if (delta is! Map<String, dynamic>) continue;
 
         final content = delta['content'];
@@ -676,7 +823,7 @@ class AgentClientService {
         input: entry.args.isEmpty ? '{}' : entry.args.toString(),
       );
     }
-    yield const AgentDoneEvent();
+    yield AgentDoneEvent(stopReason: finishReason);
   }
 
   // ---------------------------------------------------------------------------

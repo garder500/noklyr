@@ -89,6 +89,8 @@ class AgentEndpointsTable extends Table {
   TextColumn get systemPrompt => text().nullable()();
   TextColumn get executionMode =>
       text().withDefault(const Constant('policy'))();
+  TextColumn get toolCallingMode =>
+      text().withDefault(const Constant('code'))();
   IntColumn get maxSteps => integer().withDefault(const Constant(8))();
   BoolColumn get enableLocalSshTools =>
       boolean().withDefault(const Constant(true))();
@@ -101,6 +103,13 @@ class AgentEndpointsTable extends Table {
 
   /// Model context window in tokens (null = auto from the known-models table).
   IntColumn get contextWindow => integer().nullable()();
+  BoolColumn get autoCompactEnabled =>
+      boolean().withDefault(const Constant(true))();
+  IntColumn get autoCompactThresholdPercent =>
+      integer().withDefault(const Constant(80))();
+  TextColumn get responseStyle =>
+      text().withDefault(const Constant('concise'))();
+  TextColumn get compactionModel => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -356,7 +365,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -447,6 +456,32 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             await m.addColumn(
               agentEndpointsTable,
               agentEndpointsTable.contextWindow,
+            );
+          }
+          if (from < 14) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.toolCallingMode,
+            );
+          }
+          if (from < 15) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.autoCompactEnabled,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.autoCompactThresholdPercent,
+            );
+          }
+          if (from < 16) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.responseStyle,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.compactionModel,
             );
           }
         },

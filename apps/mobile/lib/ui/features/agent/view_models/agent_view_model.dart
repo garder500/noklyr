@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:noklyr/data/harness/code_mode/code_mode_host.dart';
+import 'package:noklyr/data/harness/code_mode/code_sandbox.dart';
 import 'package:noklyr/data/harness/harness_engine.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
+import 'package:noklyr/data/harness/runtime_context_builder.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
@@ -22,6 +25,7 @@ class AgentViewModel extends ChangeNotifier {
     required this._toolsRegistry,
     AgentClientService? clientService,
     ExternalMcpClient? mcpClient,
+    CodeSandbox? codeSandbox,
     HarnessEngine? engine,
   }) : _client = clientService ?? AgentClientService(),
        _mcpClient = mcpClient ?? ExternalMcpClient() {
@@ -29,8 +33,12 @@ class AgentViewModel extends ChangeNotifier {
         engine ??
         HarnessEngine(
           repository: _repository,
-          tools: LocalToolsHost(_toolsRegistry),
+          tools: CodeModeToolHost(
+            inner: LocalToolsHost(_toolsRegistry),
+            sandbox: codeSandbox ?? WebViewCodeSandbox(),
+          ),
           models: ClientModelGateway(_client),
+          runtimeContext: RuntimeContextBuilder(registry: _toolsRegistry).build,
         );
   }
 
@@ -52,6 +60,7 @@ class AgentViewModel extends ChangeNotifier {
 
   bool _isLoading = false;
   bool _isStreaming = false;
+  String? _streamingStatus;
   String? _error;
 
   /// Remote gateway (WS) turn subscription; harness runs go through _engine.
@@ -64,6 +73,7 @@ class AgentViewModel extends ChangeNotifier {
   List<HarnessToolDefinition> get activeTools => _activeTools;
   bool get isLoading => _isLoading;
   bool get isStreaming => _isStreaming;
+  String? get streamingStatus => _streamingStatus;
   String? get error => _error;
 
   AgentEndpoint? get selectedEndpoint {
@@ -135,6 +145,19 @@ class AgentViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> toggleToolCallingMode() async {
+    final ep = selectedEndpoint;
+    if (ep == null || _isStreaming) return;
+    if (ep.kind != AgentBackendKind.anthropic &&
+        ep.kind != AgentBackendKind.openAiCompatible) {
+      return;
+    }
+    final updated = ep.copyWith(toolCallingMode: ep.toolCallingMode.toggled);
+    await _repository.updateEndpoint(updated);
+    _endpoints = await _repository.listEndpoints();
+    notifyListeners();
+  }
+
   Future<List<String>> fetchAvailableModels({
     required AgentBackendKind kind,
     required String baseUrl,
@@ -143,10 +166,38 @@ class AgentViewModel extends ChangeNotifier {
     return _client.fetchModels(kind: kind, baseUrl: baseUrl, apiKey: apiKey);
   }
 
-  Future<void> updateSelectedModel(String model) async {
+  Future<List<RemoteModelInfo>> fetchAvailableModelsInfo({
+    required AgentBackendKind kind,
+    required String baseUrl,
+    String? apiKey,
+  }) {
+    return _client.fetchModelsInfo(
+      kind: kind,
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+    );
+  }
+
+  Future<void> updateSelectedModel(
+    String model, {
+    int? detectedContextWindow,
+  }) async {
     final ep = selectedEndpoint;
-    if (ep == null || model.trim().isEmpty) return;
-    final updated = ep.copyWith(model: model.trim());
+    final nextModel = model.trim();
+    if (ep == null || nextModel.isEmpty) return;
+    final int? nextContextWindow;
+    if (detectedContextWindow != null && detectedContextWindow >= 512) {
+      nextContextWindow = detectedContextWindow;
+    } else if (nextModel != (ep.model ?? '').trim()) {
+      // Clear stale manual override so the newly selected model uses its default.
+      nextContextWindow = 0;
+    } else {
+      nextContextWindow = ep.contextWindow;
+    }
+    final updated = ep.copyWith(
+      model: nextModel,
+      contextWindow: nextContextWindow,
+    );
     await _repository.updateEndpoint(updated);
     _endpoints = await _repository.listEndpoints();
     notifyListeners();
@@ -160,7 +211,9 @@ class AgentViewModel extends ChangeNotifier {
     String? apiKey,
     String? systemPrompt,
     AgentExecutionMode executionMode = AgentExecutionMode.policy,
+    ToolCallingMode toolCallingMode = ToolCallingMode.code,
     int maxSteps = 8,
+    int? contextWindow,
     bool enableLocalSshTools = true,
     bool enableLocalS3Tools = true,
     bool enableLocalMemoryTools = true,
@@ -174,7 +227,9 @@ class AgentViewModel extends ChangeNotifier {
       apiKey: apiKey,
       systemPrompt: systemPrompt,
       executionMode: executionMode,
+      toolCallingMode: toolCallingMode,
       maxSteps: maxSteps,
+      contextWindow: contextWindow,
       enableLocalSshTools: enableLocalSshTools,
       enableLocalS3Tools: enableLocalS3Tools,
       enableLocalMemoryTools: enableLocalMemoryTools,
@@ -286,23 +341,51 @@ class AgentViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets the selected assistant's context window (null = automatic).
-  Future<void> setContextWindow(int? tokens) async {
+  /// Updates the selected assistant's context window / auto-compaction / output settings.
+  Future<void> setContextSettings({
+    int? contextWindow,
+    bool updateContextWindow = false,
+    bool? autoCompactEnabled,
+    int? autoCompactThresholdPercent,
+    ResponseStyle? responseStyle,
+    String? compactionModel,
+    bool updateCompactionModel = false,
+  }) async {
     final ep = selectedEndpoint;
     if (ep == null) return;
     // copyWith cannot clear a field: 0 means automatic.
-    await _repository.updateEndpoint(ep.copyWith(contextWindow: tokens ?? 0));
+    final nextWindow = updateContextWindow ? (contextWindow ?? 0) : null;
+    final nextThreshold = autoCompactThresholdPercent?.clamp(10, 95);
+    final trimmedCompactionModel = compactionModel?.trim();
+    final clearCompactionModel =
+        updateCompactionModel &&
+        (trimmedCompactionModel == null || trimmedCompactionModel.isEmpty);
+    await _repository.updateEndpoint(
+      ep.copyWith(
+        contextWindow: nextWindow,
+        autoCompactEnabled: autoCompactEnabled,
+        autoCompactThresholdPercent: nextThreshold,
+        responseStyle: responseStyle,
+        compactionModel: clearCompactionModel ? null : trimmedCompactionModel,
+        clearCompactionModel: clearCompactionModel,
+      ),
+    );
     _endpoints = await _repository.listEndpoints();
     notifyListeners();
   }
 
+  /// Sets the selected assistant's context window (null = automatic).
+  Future<void> setContextWindow(int? tokens) =>
+      setContextSettings(contextWindow: tokens, updateContextWindow: true);
+
   /// Summarizes older turns with the model (older messages stay visible).
-  Future<void> compactConversation() async {
+  /// Returns `true` if a compaction summary row was created.
+  Future<bool> compactConversation() async {
     final ep = selectedEndpoint;
     final conv = selectedConversation;
-    if (ep == null || conv == null || _isStreaming) return;
-    if (ep.kind == AgentBackendKind.remoteGateway) return;
-    await _consumeRun(
+    if (ep == null || conv == null || _isStreaming) return false;
+    if (ep.kind == AgentBackendKind.remoteGateway) return false;
+    return _consumeRun(
       _engine.compactNow(endpoint: ep, conversationId: conv.id),
       conv.id,
     );
@@ -471,12 +554,18 @@ class AgentViewModel extends ChangeNotifier {
   }
 
   /// Renders a harness run: upserts messages, refreshes token counters.
-  Future<void> _consumeRun(Stream<RunEvent> run, String conversationId) async {
+  /// Returns `true` when at least one compaction summary row was emitted.
+  Future<bool> _consumeRun(Stream<RunEvent> run, String conversationId) async {
     _isStreaming = true;
+    _streamingStatus = null;
+    var compacted = false;
     notifyListeners();
     await for (final e in run) {
       switch (e) {
         case RunMessage(:final message):
+          if (message.role == AgentMessageRole.compaction) {
+            compacted = true;
+          }
           if (message.conversationId != _selectedConversationId) continue;
           final i = _messages.indexWhere((m) => m.id == message.id);
           _messages = i == -1
@@ -487,10 +576,13 @@ class AgentViewModel extends ChangeNotifier {
             for (final c in _conversations)
               c.id == conversation.id ? conversation : c,
           ];
+        case RunStatus(:final status):
+          _streamingStatus = status;
         case RunError(:final message):
           _error = message;
         case RunFinished():
           _isStreaming = false;
+          _streamingStatus = null;
           if (_selectedEndpointId != null) {
             _conversations = await _repository.listConversations(
               _selectedEndpointId!,
@@ -500,7 +592,9 @@ class AgentViewModel extends ChangeNotifier {
       notifyListeners();
     }
     _isStreaming = false;
+    _streamingStatus = null;
     notifyListeners();
+    return compacted;
   }
 
   Future<void> _runGatewayTurn(
@@ -618,9 +712,15 @@ class AgentViewModel extends ChangeNotifier {
       return;
     }
 
-    // Harness assistants: the engine records the decision (DB is the source
-    // of truth, so this also works for cards left from before a restart).
+    // Harness assistants: resolve in-flight live sub-call approvals first,
+    // else record the decision and resume from DB.
     if (ep.kind != AgentBackendKind.remoteGateway) {
+      if (await _engine.resolveLiveApproval(
+        approvalMessage.id,
+        approved: approved,
+      )) {
+        return;
+      }
       await _consumeRun(
         _engine.resume(
           endpoint: ep,

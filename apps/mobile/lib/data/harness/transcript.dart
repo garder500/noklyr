@@ -59,13 +59,64 @@ class TCall {
 
 const kInterruptedResult = '[no result: the tool call was interrupted]';
 
-/// The compaction row first, then the rows it kept verbatim.
+bool isMaskCompaction(AgentMessage m) {
+  if (m.role != AgentMessageRole.compaction) return false;
+  try {
+    final d = jsonDecode(m.toolInput ?? '');
+    return d is Map && d['mode'] == 'mask';
+  } catch (_) {
+    return false;
+  }
+}
+
+String? compactionMaskBefore(AgentMessage m) {
+  try {
+    final d = jsonDecode(m.toolInput ?? '');
+    if (d is Map && d['mode'] == 'mask' && d['maskBefore'] is String) {
+      return d['maskBefore'] as String;
+    }
+  } catch (_) {}
+  return null;
+}
+
+String prunedToolStub(AgentMessage m) {
+  final chars = m.toolOutput?.length ?? 0;
+  final size = chars >= 1000
+      ? '${(chars / 1000).toStringAsFixed(1)}k chars'
+      : '$chars chars';
+  return '[pruned: ${m.toolName ?? 'tool'} output ($size); findings summarized in assistant reply]';
+}
+
+bool isPrunableToolRow(AgentMessage m) =>
+    m.role == AgentMessageRole.tool &&
+    m.toolOutput != null &&
+    (m.toolName == 'search_tools' || m.toolOutput!.length > 1200);
+
+/// Returns `maskBefore` row id of the latest zero-LLM observation-mask row
+/// that occurred after the last full LLM compaction, if any.
+String? activeMaskBoundaryId(List<AgentMessage> rows) {
+  final fullIdx = rows.lastIndexWhere(
+    (m) => m.role == AgentMessageRole.compaction && !isMaskCompaction(m),
+  );
+  final maskIdx = rows.lastIndexWhere(isMaskCompaction);
+  if (maskIdx < 0 || maskIdx < fullIdx) return null;
+  return compactionMaskBefore(rows[maskIdx]);
+}
+
+/// The last full compaction row first, then the non-compaction rows it kept verbatim.
 ///
 /// A compaction row is saved AFTER the turns it keeps, so it records the id
 /// of the first kept row in `toolInput`: `{"keepFrom": "<row id>"}`.
 List<AgentMessage> rowsSinceCompaction(List<AgentMessage> rows) {
-  final i = rows.lastIndexWhere((m) => m.role == AgentMessageRole.compaction);
-  if (i < 0) return rows;
+  final i = rows.lastIndexWhere(
+    (m) => m.role == AgentMessageRole.compaction && !isMaskCompaction(m),
+  );
+  if (i < 0) {
+    return [
+      for (final m in rows)
+        if (!isMaskCompaction(m)) m,
+    ];
+  }
   final c = rows[i];
   final keepFrom = compactionKeepFrom(c);
   final k = keepFrom == null ? -1 : rows.indexWhere((m) => m.id == keepFrom);
@@ -97,8 +148,14 @@ String compactionPreamble(String summary) =>
 List<TranscriptEntry> buildTranscript(List<AgentMessage> rows) {
   final out = <TranscriptEntry>[];
   final steps = <String, TAssistant>{};
+  final active = rowsSinceCompaction(rows);
+  final maskBoundaryId = activeMaskBoundaryId(rows);
+  final maskBoundaryIdx = maskBoundaryId == null
+      ? -1
+      : active.indexWhere((m) => m.id == maskBoundaryId);
 
-  for (final m in rowsSinceCompaction(rows)) {
+  for (var idx = 0; idx < active.length; idx++) {
+    final m = active[idx];
     switch (m.role) {
       case AgentMessageRole.compaction:
         out.add(TUser(compactionPreamble(m.content)));
@@ -120,11 +177,17 @@ List<TranscriptEntry> buildTranscript(List<AgentMessage> rows) {
           e.reasoning ??= _reasoning(m.reasoningJson);
         }
       case AgentMessageRole.tool:
+        final output =
+            (maskBoundaryIdx > 0 &&
+                idx < maskBoundaryIdx &&
+                isPrunableToolRow(m))
+            ? prunedToolStub(m)
+            : (m.toolOutput ?? kInterruptedResult);
         final call = TCall(
           id: m.toolCallId ?? m.id,
           name: m.toolName ?? 'tool',
           input: m.toolInput ?? '{}',
-          output: m.toolOutput ?? kInterruptedResult,
+          output: output,
           isError: m.toolOutput == null,
         );
         final step = m.stepId;

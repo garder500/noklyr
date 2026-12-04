@@ -10,6 +10,7 @@ abstract interface class ModelGateway {
     required List<AgentMessage> history,
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
+    String? systemPromptSuffix,
   });
 
   Future<String> complete({
@@ -24,6 +25,29 @@ abstract interface class ModelGateway {
     required String system,
     required String user,
   });
+}
+
+typedef LiveApprovalRequester = Future<bool> Function({
+  required String toolName,
+  required String inputJson,
+  String? target,
+});
+
+/// Runtime hooks passed to a [ContextualToolHost] during a single tool call.
+class ToolExecutionContext {
+  const ToolExecutionContext({
+    required this.onProgressUpdate,
+    required this.requestApproval,
+    required this.isCancelled,
+    required this.onCancel,
+    this.alreadyApprovedByUser = false,
+  });
+
+  final Future<void> Function(String content) onProgressUpdate;
+  final LiveApprovalRequester requestApproval;
+  final bool Function() isCancelled;
+  final void Function(void Function() cancel) onCancel;
+  final bool alreadyApprovedByUser;
 }
 
 /// Tool side of the harness: catalog, policy decision, execution.
@@ -45,6 +69,19 @@ abstract interface class ToolHost {
   List<String> get issues;
 }
 
+/// Optional extension of [ToolHost] for hosts that augment the system prompt
+/// and handle interactive live execution (e.g. Code Mode).
+abstract interface class ContextualToolHost implements ToolHost {
+  Future<String?> systemPromptSuffix(AgentEndpoint endpoint);
+
+  Future<String> executeWithContext(
+    AgentEndpoint endpoint,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+    ToolExecutionContext context,
+  );
+}
+
 /// [ModelGateway] over the existing [AgentClientService] stream functions.
 class ClientModelGateway implements ModelGateway {
   ClientModelGateway(this.client);
@@ -57,12 +94,14 @@ class ClientModelGateway implements ModelGateway {
     required List<AgentMessage> history,
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
+    String? systemPromptSuffix,
   }) => switch (endpoint.kind) {
     AgentBackendKind.anthropic => client.streamAnthropic(
       endpoint: endpoint,
       history: history,
       tools: tools,
       latestAttachments: attachments,
+      systemPromptSuffix: systemPromptSuffix,
     ),
     AgentBackendKind.localOnDevice => client.streamLocalOnDevice(
       endpoint: endpoint,
@@ -74,6 +113,7 @@ class ClientModelGateway implements ModelGateway {
       history: history,
       tools: tools,
       latestAttachments: attachments,
+      systemPromptSuffix: systemPromptSuffix,
     ),
     AgentBackendKind.remoteGateway => Stream.value(
       const AgentErrorEvent('Gateway assistants are not run by the harness.'),

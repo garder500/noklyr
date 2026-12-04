@@ -4,14 +4,19 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -19,9 +24,21 @@ import org.json.JSONObject
  * Native Android headless WebView bridge for:
  * 1. `scrapeUrl`: Renders JS-heavy / SPA web pages and extracts clean text/Markdown.
  * 2. `evalJs`: Executes dynamic async JavaScript snippets in a sandboxed V8/WebView context.
+ * 3. `startCodeSession` / `cancelCodeSession`: Hardened bidirectional Code Mode sandbox.
  */
-class WebViewBridge(private val context: Context) {
+class WebViewBridge(
+    private val context: Context,
+    private val channel: MethodChannel? = null,
+) {
+    private class CodeSession(
+        val sessionId: String,
+        val webView: WebView,
+        val result: MethodChannel.Result,
+        val done: AtomicBoolean = AtomicBoolean(false),
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val codeSessions = mutableMapOf<String, CodeSession>()
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -45,6 +62,22 @@ class WebViewBridge(private val context: Context) {
                     return
                 }
                 evalJs(script, argsJson, timeoutMs.toLong(), result)
+            }
+
+            "startCodeSession" -> {
+                val sessionId = call.argument<String>("sessionId")
+                val sdkPreludeJs = call.argument<String>("sdkPreludeJs") ?: ""
+                val code = call.argument<String>("code")
+                if (sessionId.isNullOrBlank() || code.isNullOrBlank()) {
+                    result.error("INVALID_ARG", "sessionId and code are required", null)
+                    return
+                }
+                startCodeSession(sessionId, sdkPreludeJs, code, result)
+            }
+
+            "cancelCodeSession" -> {
+                val sessionId = call.argument<String>("sessionId") ?: ""
+                cancelCodeSession(sessionId, result)
             }
 
             else -> result.notImplemented()
@@ -249,6 +282,270 @@ class WebViewBridge(private val context: Context) {
             """.trimIndent()
 
             webView.loadDataWithBaseURL("https://noklyr.local/", html, "text/html", "UTF-8", null)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    private fun startCodeSession(
+        sessionId: String,
+        sdkPreludeJs: String,
+        code: String,
+        result: MethodChannel.Result,
+    ) {
+        mainHandler.post {
+            val webView = WebView(context)
+            val settings = webView.settings
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+
+            val session = CodeSession(
+                sessionId = sessionId,
+                webView = webView,
+                result = result,
+            )
+            codeSessions[sessionId] = session
+
+            fun destroySessionWebView() {
+                try {
+                    webView.stopLoading()
+                    webView.removeJavascriptInterface("NoklyrCodeHost")
+                    webView.destroy()
+                } catch (_: Exception) {
+                }
+            }
+
+            fun finishSession(payloadJson: String) {
+                if (!session.done.compareAndSet(false, true)) return
+                mainHandler.post {
+                    codeSessions.remove(sessionId)
+                    destroySessionWebView()
+                    result.success(payloadJson)
+                }
+            }
+
+            // Block every subresource, external URL, and navigation away from the local sandbox origin.
+            webView.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    val url = request?.url
+                    val scheme = url?.scheme?.lowercase()
+                    val host = url?.host?.lowercase()
+                    if (
+                        request?.isForMainFrame == true &&
+                        (scheme == "data" || scheme == "about" || host == "noklyr.local")
+                    ) {
+                        return null
+                    }
+                    Log.w(
+                        "NoklyrCodeMode",
+                        "Blocked WebView request mainFrame=${request?.isForMainFrame} url=${url?.toString()?.take(120)}",
+                    )
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        403,
+                        "Forbidden",
+                        emptyMap(),
+                        ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): Boolean = true
+            }
+
+            webView.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
+                    if (cm != null) {
+                        val level = cm.messageLevel()
+                        val msg = "JS[${level?.name}] ${cm.message()} (${cm.sourceId()}:${cm.lineNumber()})"
+                        if (level == ConsoleMessage.MessageLevel.ERROR) {
+                            Log.e("NoklyrCodeMode", msg)
+                        } else if (level == ConsoleMessage.MessageLevel.WARNING) {
+                            Log.w("NoklyrCodeMode", msg)
+                        }
+                    }
+                    return true
+                }
+            }
+
+            webView.addJavascriptInterface(
+                object {
+                    @JavascriptInterface
+                    fun callTool(reqId: String, toolName: String, argsJson: String) {
+                        mainHandler.post {
+                            val active = codeSessions[sessionId]
+                            if (active == null || active.done.get()) return@post
+                            val ch = channel
+                            if (ch == null) {
+                                val js = "window.__noklyrDeliver(${JSONObject.quote(reqId)}, false, ${JSONObject.quote("MethodChannel unavailable")});"
+                                active.webView.evaluateJavascript(js, null)
+                                return@post
+                            }
+                            ch.invokeMethod(
+                                "codeModeToolCall",
+                                mapOf(
+                                    "sessionId" to sessionId,
+                                    "reqId" to reqId,
+                                    "toolName" to toolName,
+                                    "argsJson" to argsJson,
+                                ),
+                                object : MethodChannel.Result {
+                                    override fun success(res: Any?) {
+                                        if (active.done.get()) return
+                                        val map = res as? Map<*, *>
+                                        val ok = map?.get("ok") == true
+                                        val payload = if (ok) {
+                                            map["result"]?.toString() ?: ""
+                                        } else {
+                                            map?.get("error")?.toString() ?: "Tool call failed"
+                                        }
+                                        val js = "window.__noklyrDeliver(${JSONObject.quote(reqId)}, $ok, ${JSONObject.quote(payload)});"
+                                        active.webView.evaluateJavascript(js, null)
+                                    }
+
+                                    override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+                                        if (active.done.get()) return
+                                        val msg = errorMessage ?: errorCode
+                                        val js = "window.__noklyrDeliver(${JSONObject.quote(reqId)}, false, ${JSONObject.quote(msg)});"
+                                        active.webView.evaluateJavascript(js, null)
+                                    }
+
+                                    override fun notImplemented() {
+                                        if (active.done.get()) return
+                                        val js = "window.__noklyrDeliver(${JSONObject.quote(reqId)}, false, ${JSONObject.quote("codeModeToolCall not implemented")});"
+                                        active.webView.evaluateJavascript(js, null)
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun finish(payloadJson: String) {
+                        finishSession(payloadJson)
+                    }
+                },
+                "NoklyrCodeHost",
+            )
+
+            val safePrelude = JSONObject.quote(sdkPreludeJs).replace("</", "<\\/")
+            val safeCode = JSONObject.quote(code).replace("</", "<\\/")
+            val html = """
+                <!doctype html>
+                <html><body><script>
+                (async () => {
+                  const logs = [];
+                  const fmt = (v) => typeof v === 'string' ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })();
+                  console.log = (...a) => logs.push(a.map(fmt).join(' '));
+                  console.warn = (...a) => logs.push('[warn] ' + a.map(fmt).join(' '));
+                  console.error = (...a) => logs.push('[error] ' + a.map(fmt).join(' '));
+
+                  const __netErr = () => {
+                    throw new Error('Direct network access is disabled in Code Mode. Use noklyr.* or mcp.* tools.');
+                  };
+                  globalThis.fetch = async () => __netErr();
+                  globalThis.XMLHttpRequest = function() { __netErr(); };
+                  globalThis.WebSocket = function() { __netErr(); };
+                  globalThis.EventSource = function() { __netErr(); };
+                  if (globalThis.navigator) {
+                    try {
+                      Object.defineProperty(globalThis.navigator, 'sendBeacon', { value: () => false, configurable: true });
+                    } catch (_) {}
+                  }
+
+                  const __pending = new Map();
+                  let __seq = 0;
+                  window.__noklyrDeliver = (reqId, ok, payload) => {
+                    const entry = __pending.get(reqId);
+                    if (!entry) return;
+                    __pending.delete(reqId);
+                    if (ok) entry.resolve(payload);
+                    else entry.reject(new Error(String(payload)));
+                  };
+                  globalThis.__noklyrCall = (toolName, args) => new Promise((resolve, reject) => {
+                    const reqId = 'r_' + (++__seq);
+                    __pending.set(reqId, { resolve, reject });
+                    try {
+                      NoklyrCodeHost.callTool(reqId, String(toolName), JSON.stringify(args || {}));
+                    } catch (err) {
+                      __pending.delete(reqId);
+                      reject(err);
+                    }
+                  });
+
+                  const finishErr = (err) => {
+                    NoklyrCodeHost.finish(JSON.stringify({
+                      ok: false,
+                      error: err && err.stack ? String(err.stack) : String(err || 'Unknown sandbox error'),
+                      logs,
+                    }));
+                  };
+                  window.addEventListener('error', (ev) => {
+                    finishErr((ev && (ev.error || ev.message)) || 'Uncaught script error');
+                  });
+                  window.addEventListener('unhandledrejection', (ev) => {
+                    finishErr((ev && ev.reason) || 'Unhandled promise rejection');
+                  });
+
+                  try {
+                    const initSdk = new Function($safePrelude);
+                    initSdk();
+                    const fn = new Function('return (async () => {\n' + $safeCode + '\n})();');
+                    const out = await fn();
+                    NoklyrCodeHost.finish(JSON.stringify({
+                      ok: true,
+                      result: out === undefined ? null : out,
+                      logs,
+                    }));
+                  } catch (err) {
+                    finishErr(err);
+                  }
+                })();
+                </script></body></html>
+            """.trimIndent()
+
+            webView.loadDataWithBaseURL("https://noklyr.local/", html, "text/html", "UTF-8", null)
+        }
+    }
+
+    private fun cancelCodeSession(
+        sessionId: String,
+        result: MethodChannel.Result,
+    ) {
+        mainHandler.post {
+            val session = codeSessions.remove(sessionId)
+            if (session != null) {
+                try {
+                    session.webView.stopLoading()
+                    session.webView.removeJavascriptInterface("NoklyrCodeHost")
+                    session.webView.destroy()
+                } catch (_: Exception) {
+                }
+                if (session.done.compareAndSet(false, true)) {
+                    session.result.success(
+                        JSONObject(
+                            mapOf(
+                                "ok" to false,
+                                "error" to "Cancelled by the user.",
+                                "logs" to emptyList<String>(),
+                            ),
+                        ).toString(),
+                    )
+                }
+                result.success(true)
+            } else {
+                result.success(false)
+            }
         }
     }
 }

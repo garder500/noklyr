@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/local_model_download_manager.dart';
+import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -45,6 +47,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
 
   AgentBackendKind _kind = AgentBackendKind.anthropic;
   AgentExecutionMode _executionMode = AgentExecutionMode.policy;
+  ToolCallingMode _toolCallingMode = ToolCallingMode.code;
   bool _enableSsh = true;
   bool _enableS3 = true;
   bool _enableMemory = true;
@@ -79,7 +82,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   final _hfTokenCtrl = TextEditingController();
   final _dlManager = LocalModelDownloadManager.instance;
 
-  List<String> _fetchedModels = const [];
+  List<RemoteModelInfo> _fetchedModels = const [];
   bool _fetchingModels = false;
   String? _fetchModelsError;
   bool _saving = false;
@@ -110,7 +113,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       _fetchModelsError = null;
     });
     try {
-      final models = await widget.viewModel.fetchAvailableModels(
+      final models = await widget.viewModel.fetchAvailableModelsInfo(
         kind: _kind,
         baseUrl: url,
         apiKey: _apiKeyCtrl.text.trim(),
@@ -119,7 +122,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       setState(() {
         _fetchedModels = models;
         if (models.isNotEmpty && _modelCtrl.text.trim().isEmpty) {
-          _modelCtrl.text = models.first;
+          _modelCtrl.text = models.first.id;
         }
       });
     } catch (e) {
@@ -212,14 +215,20 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
+      final selectedModel = _modelCtrl.text.trim();
+      final matched = _fetchedModels
+          .where((m) => m.id == selectedModel)
+          .firstOrNull;
       final created = await widget.viewModel.addEndpoint(
         label: _labelCtrl.text.trim(),
         baseUrl: _urlCtrl.text.trim(),
         kind: _kind,
-        model: _modelCtrl.text.trim(),
+        model: selectedModel,
         apiKey: _apiKeyCtrl.text.trim(),
         systemPrompt: _systemPromptCtrl.text.trim(),
         executionMode: _executionMode,
+        toolCallingMode: _toolCallingMode,
+        contextWindow: matched?.contextWindow,
         enableLocalSshTools: _enableSsh,
         enableLocalS3Tools: _enableS3,
         enableLocalMemoryTools: _enableMemory,
@@ -753,10 +762,13 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                 const SizedBox(width: 6),
                             itemBuilder: (ctx, i) {
                               final m = _fetchedModels[i];
-                              final selected = _modelCtrl.text.trim() == m;
+                              final selected = _modelCtrl.text.trim() == m.id;
+                              final label = m.contextWindow != null
+                                  ? '${m.id} (${ContextMeter.short(m.contextWindow!)})'
+                                  : m.id;
                               return ChoiceChip(
                                 label: Text(
-                                  m,
+                                  label,
                                   style:
                                       NoklyrTheme.monoStyle(
                                         ctx,
@@ -770,7 +782,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                 selected: selected,
                                 selectedColor: cs.primary,
                                 onSelected: (_) =>
-                                    setState(() => _modelCtrl.text = m),
+                                    setState(() => _modelCtrl.text = m.id),
                               );
                             },
                           ),
@@ -829,6 +841,34 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                 setState(() => _executionMode = set.first),
                           ),
                         ),
+                        if (_kind == AgentBackendKind.anthropic ||
+                            _kind == AgentBackendKind.openAiCompatible) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            'TOOL ARCHITECTURE',
+                            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<ToolCallingMode>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment(
+                                  value: ToolCallingMode.code,
+                                  label: Text('Code Mode (JS)'),
+                                ),
+                                ButtonSegment(
+                                  value: ToolCallingMode.classic,
+                                  label: Text('Classic'),
+                                ),
+                              ],
+                              selected: {_toolCallingMode},
+                              onSelectionChanged: (set) =>
+                                  setState(() => _toolCallingMode = set.first),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,

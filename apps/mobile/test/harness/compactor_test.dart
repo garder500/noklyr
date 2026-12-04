@@ -137,5 +137,205 @@ void main() {
       expect(o, contains('Q4 newest'));
     }
   });
+
+  test('autoCompactEnabled: false skips both proactive and overflow compaction', () async {
+    final off = ep.copyWith(contextWindow: 1000, autoCompactEnabled: false);
+    await repo.updateEndpoint(off);
+    await seed();
+    final conv = (await repo.getConversation(convId))!;
+    final highConv = conv.copyWith(contextPromptTokens: 900);
+    await repo.updateConversation(highConv);
+    final rows = await repo.listMessages(convId);
+    expect(Compactor.needsCompaction(off, highConv, rows), isFalse);
+
+    final proactiveModels = FakeModels([() => text('ok')]);
+    await HarnessEngine(
+      repository: repo,
+      tools: FakeTools({}),
+      models: proactiveModels,
+    ).start(endpoint: off, conversationId: convId, prompt: 'Q4').drain<void>();
+    expect(
+      proactiveModels.histories.single.any(
+        (m) => m.role == AgentMessageRole.compaction,
+      ),
+      isFalse,
+    );
+
+    final overflowModels = FakeModels([
+      () => Stream.value(
+        const AgentErrorEvent('HTTP 400: maximum context length exceeded'),
+      ),
+    ]);
+    final events = await HarnessEngine(
+      repository: repo,
+      tools: FakeTools({}),
+      models: overflowModels,
+    ).start(endpoint: off, conversationId: convId, prompt: 'Q5').toList();
+    expect((events.last as RunFinished).outcome, RunOutcome.error);
+    expect(overflowModels.histories, hasLength(1));
+  });
+
+  test('custom autoCompactThresholdPercent (20% of 1M) triggers at 200k', () async {
+    final custom = ep.copyWith(
+      contextWindow: 1000000,
+      autoCompactThresholdPercent: 20,
+    );
+    await say(AgentMessageRole.user, 'hi');
+    final conv = (await repo.getConversation(convId))!;
+    final rows = await repo.listMessages(convId);
+    final settled = conv.copyWith(
+      updatedAt: rows.last.createdAt.add(const Duration(seconds: 1)),
+    );
+    expect(
+      Compactor.needsCompaction(
+        custom,
+        settled.copyWith(contextPromptTokens: 199999),
+        rows,
+      ),
+      isFalse,
+    );
+    expect(
+      Compactor.needsCompaction(
+        custom,
+        settled.copyWith(contextPromptTokens: 200000),
+        rows,
+      ),
+      isTrue,
+    );
+  });
+
+  test('usage-less providers still trigger auto-compaction via active char floor', () async {
+    final small = ep.copyWith(contextWindow: 1000);
+    await repo.saveMessage(
+      endpointId: ep.id,
+      conversationId: convId,
+      role: AgentMessageRole.user,
+      content: 'prompt',
+    );
+    await repo.saveMessage(
+      endpointId: ep.id,
+      conversationId: convId,
+      role: AgentMessageRole.tool,
+      content: 'execute_code',
+      toolCallId: 'c1',
+      toolName: 'execute_code',
+      toolInput: '{"code":"${'x' * 4000}"}',
+      toolOutput: 'ok',
+      stepId: 's1',
+    );
+    final conv = (await repo.getConversation(convId))!;
+    expect(conv.contextPromptTokens, 0);
+    final rows = await repo.listMessages(convId);
+    expect(Compactor.needsCompaction(small, conv, rows), isTrue);
+  });
+
+  test('2-turn chat compacts Q1+A1 while keeping Q2 verbatim', () async {
+    await say(AgentMessageRole.user, 'Q1 detailed question');
+    await say(AgentMessageRole.assistant, 'A1 detailed answer');
+    await say(AgentMessageRole.user, 'Q2 latest prompt');
+
+    final row = await Compactor(
+      repository: repo,
+      models: FakeModels([]),
+    ).compact(endpoint: ep, conversationId: convId);
+    expect(row, isNotNull);
+
+    final rows = await repo.listMessages(convId);
+    final active = rowsSinceCompaction(rows);
+    expect(active.first.role, AgentMessageRole.compaction);
+    expect(active.skip(1).map((m) => m.content), ['Q2 latest prompt']);
+
+    final openAiBody = AgentClientService.buildOpenAiRequestBody(
+      endpoint: ep,
+      history: rows,
+    ).toString();
+    final anthropicBody = AgentClientService.buildAnthropicRequestBody(
+      endpoint: ep,
+      history: rows,
+    ).toString();
+    for (final sent in [openAiBody, anthropicBody]) {
+      expect(sent, contains('summary'));
+      expect(sent, isNot(contains('Q1 detailed question')));
+      expect(sent, contains('Q2 latest prompt'));
+    }
+  });
+
+  test('single-turn multi-step tool loop compacts earlier step while keeping latest step intact', () async {
+    await say(AgentMessageRole.user, 'Inspect all servers');
+    await repo.saveMessage(
+      endpointId: ep.id,
+      conversationId: convId,
+      role: AgentMessageRole.tool,
+      content: 'execute_code',
+      toolCallId: 'call_s1',
+      toolName: 'execute_code',
+      toolInput: '{"code":"step1_secret_code"}',
+      toolOutput: 'step1_huge_output',
+      stepId: 'step_1',
+    );
+    await repo.saveMessage(
+      endpointId: ep.id,
+      conversationId: convId,
+      role: AgentMessageRole.tool,
+      content: 'execute_code',
+      toolCallId: 'call_s2',
+      toolName: 'execute_code',
+      toolInput: '{"code":"step2_latest_code"}',
+      toolOutput: 'step2_latest_output',
+      stepId: 'step_2',
+    );
+
+    final row = await Compactor(
+      repository: repo,
+      models: FakeModels([]),
+    ).compact(endpoint: ep, conversationId: convId);
+    expect(row, isNotNull);
+
+    final rows = await repo.listMessages(convId);
+    final active = rowsSinceCompaction(rows);
+    expect(active.map((m) => m.role).toList(), [
+      AgentMessageRole.compaction,
+      AgentMessageRole.tool,
+    ]);
+    expect(active.last.toolCallId, 'call_s2');
+
+    final openAiBody = AgentClientService.buildOpenAiRequestBody(
+      endpoint: ep,
+      history: rows,
+    );
+    final openAiStr = openAiBody.toString();
+    final anthropicStr = AgentClientService.buildAnthropicRequestBody(
+      endpoint: ep,
+      history: rows,
+    ).toString();
+    for (final sent in [openAiStr, anthropicStr]) {
+      expect(sent, contains('summary'));
+      expect(sent, isNot(contains('step1_secret_code')));
+      expect(sent, contains('step2_latest_code'));
+      expect(sent, contains('step2_latest_output'));
+    }
+
+    // Second pass with only 1 remaining step cannot compact further.
+    expect(
+      await Compactor(
+        repository: repo,
+        models: FakeModels([]),
+      ).compact(endpoint: ep, conversationId: convId),
+      isNull,
+    );
+  });
+
+  test('HarnessEngine emits live RunStatus during compaction and clears it', () async {
+    await seed();
+    final events = await HarnessEngine(
+      repository: repo,
+      tools: FakeTools({}),
+      models: FakeModels([]),
+    ).compactNow(endpoint: ep, conversationId: convId).toList();
+
+    final statuses = events.whereType<RunStatus>().map((e) => e.status).toList();
+    expect(statuses, ['Compacting context...', null]);
+    expect((events.last as RunFinished).outcome, RunOutcome.completed);
+  });
 }
 

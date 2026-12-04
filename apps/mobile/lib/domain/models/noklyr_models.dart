@@ -89,6 +89,47 @@ enum AgentExecutionMode {
       );
 }
 
+/// Tool-calling architecture for remote assistants (`Code` = search_tools + execute_code JS sandbox,
+/// `Classic` = direct per-tool schemas).
+enum ToolCallingMode {
+  code,
+  classic;
+
+  String get label => switch (this) {
+        ToolCallingMode.code => 'Code',
+        ToolCallingMode.classic => 'Classic',
+      };
+
+  ToolCallingMode get toggled => switch (this) {
+        ToolCallingMode.code => ToolCallingMode.classic,
+        ToolCallingMode.classic => ToolCallingMode.code,
+      };
+
+  static ToolCallingMode fromName(String raw) =>
+      ToolCallingMode.values.firstWhere(
+        (v) => v.name == raw.toLowerCase(),
+        orElse: () => ToolCallingMode.code,
+      );
+}
+
+/// Output verbosity directive injected into remote assistants' cached system prompt.
+enum ResponseStyle {
+  concise,
+  normal,
+  detailed;
+
+  String get label => switch (this) {
+    ResponseStyle.concise => 'Concise',
+    ResponseStyle.normal => 'Normal',
+    ResponseStyle.detailed => 'Detailed',
+  };
+
+  static ResponseStyle fromName(String? raw) => ResponseStyle.values.firstWhere(
+    (v) => v.name == raw?.toLowerCase(),
+    orElse: () => ResponseStyle.concise,
+  );
+}
+
 /// Role of a message in the Agent chat timeline.
 enum AgentMessageRole {
   user,
@@ -487,12 +528,17 @@ class AgentEndpoint {
     this.apiKey,
     this.systemPrompt,
     this.executionMode = AgentExecutionMode.policy,
+    this.toolCallingMode = ToolCallingMode.code,
     this.maxSteps = 8,
     this.enableLocalSshTools = true,
     this.enableLocalS3Tools = true,
     this.enableLocalMemoryTools = true,
     this.enabledMcpServerIds = const [],
     this.contextWindow,
+    this.autoCompactEnabled = true,
+    this.autoCompactThresholdPercent = 80,
+    this.responseStyle = ResponseStyle.concise,
+    this.compactionModel,
     required this.createdAt,
   });
 
@@ -502,17 +548,27 @@ class AgentEndpoint {
 
   /// User-set model context window in tokens; null or 0 = automatic.
   final int? contextWindow;
+  final bool autoCompactEnabled;
+  final int autoCompactThresholdPercent;
+  final ResponseStyle responseStyle;
+  final String? compactionModel;
   final AgentBackendKind kind;
   final String? model;
   final String? apiKey;
   final String? systemPrompt;
   final AgentExecutionMode executionMode;
+  final ToolCallingMode toolCallingMode;
   final int maxSteps;
   final bool enableLocalSshTools;
   final bool enableLocalS3Tools;
   final bool enableLocalMemoryTools;
   final List<String> enabledMcpServerIds;
   final DateTime createdAt;
+
+  bool get usesCodeMode =>
+      toolCallingMode == ToolCallingMode.code &&
+      (kind == AgentBackendKind.anthropic ||
+          kind == AgentBackendKind.openAiCompatible);
 
   AgentEndpoint copyWith({
     String? label,
@@ -522,15 +578,28 @@ class AgentEndpoint {
     String? apiKey,
     String? systemPrompt,
     AgentExecutionMode? executionMode,
+    ToolCallingMode? toolCallingMode,
     int? maxSteps,
     bool? enableLocalSshTools,
     bool? enableLocalS3Tools,
     bool? enableLocalMemoryTools,
     List<String>? enabledMcpServerIds,
     int? contextWindow,
+    bool? autoCompactEnabled,
+    int? autoCompactThresholdPercent,
+    ResponseStyle? responseStyle,
+    String? compactionModel,
+    bool clearCompactionModel = false,
   }) {
     return AgentEndpoint(
       contextWindow: contextWindow ?? this.contextWindow,
+      autoCompactEnabled: autoCompactEnabled ?? this.autoCompactEnabled,
+      autoCompactThresholdPercent:
+          autoCompactThresholdPercent ?? this.autoCompactThresholdPercent,
+      responseStyle: responseStyle ?? this.responseStyle,
+      compactionModel: clearCompactionModel
+          ? null
+          : (compactionModel ?? this.compactionModel),
       id: id,
       label: label ?? this.label,
       baseUrl: baseUrl ?? this.baseUrl,
@@ -539,6 +608,7 @@ class AgentEndpoint {
       apiKey: apiKey ?? this.apiKey,
       systemPrompt: systemPrompt ?? this.systemPrompt,
       executionMode: executionMode ?? this.executionMode,
+      toolCallingMode: toolCallingMode ?? this.toolCallingMode,
       maxSteps: maxSteps ?? this.maxSteps,
       enableLocalSshTools: enableLocalSshTools ?? this.enableLocalSshTools,
       enableLocalS3Tools: enableLocalS3Tools ?? this.enableLocalS3Tools,

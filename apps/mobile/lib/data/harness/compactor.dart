@@ -32,16 +32,40 @@ class Compactor {
   /// Auto-compaction threshold (share of the context window).
   static const autoThreshold = 0.8;
 
-  /// Estimated prompt size before the next request: the last measured prompt
-  /// plus what was added since (tool results of the previous step...).
+  /// Per-assistant auto-compaction trigger threshold (10%–95% of window).
+  static double thresholdFor(AgentEndpoint endpoint) =>
+      endpoint.autoCompactThresholdPercent.clamp(10, 95) / 100.0;
+
+  /// Estimated prompt size before the next request: combines the last
+  /// measured prompt + pending turns, and a character-based floor across active
+  /// rows so providers omitting SSE usage still trigger auto-compaction.
   static int estimateTokens(AgentConversation conv, List<AgentMessage> rows) {
+    final active = rowsSinceCompaction(rows);
+    final maskBoundaryId = activeMaskBoundaryId(rows);
+    final maskBoundaryIdx = maskBoundaryId == null
+        ? -1
+        : active.indexWhere((m) => m.id == maskBoundaryId);
+
     var pendingChars = 0;
-    for (final m in rowsSinceCompaction(rows)) {
+    var activeChars = 0;
+    for (var idx = 0; idx < active.length; idx++) {
+      final m = active[idx];
+      final outLen =
+          (maskBoundaryIdx > 0 &&
+              idx < maskBoundaryIdx &&
+              isPrunableToolRow(m))
+          ? prunedToolStub(m).length
+          : (m.toolOutput?.length ?? 0);
+      final chars = m.content.length + (m.toolInput?.length ?? 0) + outLen;
+      activeChars += chars;
       if (!m.createdAt.isBefore(conv.updatedAt)) {
-        pendingChars += m.content.length + (m.toolOutput?.length ?? 0);
+        pendingChars += chars;
       }
     }
-    return conv.contextPromptTokens + (pendingChars / 3.5).ceil();
+    return math.max(
+      conv.contextPromptTokens + (pendingChars / 3.5).ceil(),
+      (activeChars / 3.5).ceil(),
+    );
   }
 
   static bool needsCompaction(
@@ -51,33 +75,129 @@ class Compactor {
   ) {
     // On-device prompts are already fitted to the tiny window (and their
     // token counts are estimates): no automatic compaction there.
-    if (endpoint.kind == AgentBackendKind.localOnDevice) return false;
+    if (endpoint.kind == AgentBackendKind.localOnDevice ||
+        !endpoint.autoCompactEnabled) {
+      return false;
+    }
     return estimateTokens(conv, rows) >=
-        ContextMeter.windowFor(endpoint) * autoThreshold;
+        ContextMeter.windowFor(endpoint) * thresholdFor(endpoint);
   }
 
-  /// Compacts [conversationId]. Returns the new compaction row, or null when
-  /// there is nothing old enough to summarize.
+  /// Compacts [conversationId]. Stage 1 (`allowMaskOnly: true`) tries zero-LLM
+  /// masking of old large tool/`search_tools` outputs before falling back to
+  /// Stage 2 full LLM summarization. Returns null when nothing is old enough.
   Future<AgentMessage?> compact({
     required AgentEndpoint endpoint,
     required String conversationId,
+    bool allowMaskOnly = true,
   }) async {
     final rows = await repository.listMessages(conversationId);
     final active = rowsSinceCompaction(rows);
 
-    // Keep the last 2 user turns (and everything after) verbatim. Cutting
-    // right before a user message never splits a tool call from its result.
+    // Prefer keeping the last 2 user turns verbatim; fall back to keeping 1
+    // user turn, or keeping the latest tool-loop step when a single prompt ran
+    // many heavy tool steps. Cutting at a user message or stepId boundary
+    // never splits a tool call from its result.
     final userIdx = [
       for (var i = 0; i < active.length; i++)
         if (active[i].role == AgentMessageRole.user) i,
     ];
-    if (userIdx.length < 2) return null;
-    final cut = userIdx[userIdx.length - 2];
-    final old = active.sublist(0, cut);
-    if (old.where((m) => m.role != AgentMessageRole.compaction).isEmpty) {
-      return null;
+    bool hasCompactable(int cutIdx) =>
+        cutIdx > 0 &&
+        active
+            .sublist(0, cutIdx)
+            .any((m) => m.role != AgentMessageRole.compaction);
+
+    int? cut;
+    if (userIdx.length >= 2 && hasCompactable(userIdx[userIdx.length - 2])) {
+      cut = userIdx[userIdx.length - 2];
+    } else if (userIdx.length >= 2 && hasCompactable(userIdx.last)) {
+      cut = userIdx.last;
+    } else if (userIdx.length <= 1) {
+      final scanFrom = userIdx.isEmpty ? 0 : userIdx.single + 1;
+      final stepStarts = <int>[];
+      String? lastStep;
+      for (var i = scanFrom; i < active.length; i++) {
+        final step = active[i].stepId;
+        if (step != null && step != lastStep) {
+          stepStarts.add(i);
+          lastStep = step;
+        }
+      }
+      if (stepStarts.length >= 2 && hasCompactable(stepStarts.last)) {
+        cut = stepStarts.last;
+      }
     }
+    if (cut == null) return null;
+    final old = active.sublist(0, cut);
     final keepFrom = active[cut];
+
+    if (allowMaskOnly) {
+      final existingMaskId = activeMaskBoundaryId(rows);
+      final existingMaskIdx = existingMaskId == null
+          ? 0
+          : math.max(0, active.indexWhere((m) => m.id == existingMaskId));
+
+      var prunableCount = 0;
+      var savedChars = 0;
+      for (var idx = existingMaskIdx; idx < cut; idx++) {
+        final m = active[idx];
+        if (isPrunableToolRow(m)) {
+          final rawLen = m.toolOutput!.length;
+          final stubLen = prunedToolStub(m).length;
+          if (rawLen > stubLen) {
+            prunableCount++;
+            savedChars += rawLen - stubLen;
+          }
+        }
+      }
+
+      if (prunableCount > 0 && savedChars >= 2000) {
+        var totalActiveChars = 0;
+        for (var idx = 0; idx < active.length; idx++) {
+          final m = active[idx];
+          final alreadyMasked = idx < existingMaskIdx && isPrunableToolRow(m);
+          final outLen = alreadyMasked
+              ? prunedToolStub(m).length
+              : (m.toolOutput?.length ?? 0);
+          totalActiveChars +=
+              m.content.length + (m.toolInput?.length ?? 0) + outLen;
+        }
+        final postMaskFromChars =
+            ((totalActiveChars - savedChars) / 3.5).ceil();
+        final conv = await repository.getConversation(conversationId);
+        final savedTokens = (savedChars / 3.5).round();
+        final postMaskEst = math.max(
+          postMaskFromChars,
+          math.max(0, (conv?.contextPromptTokens ?? 0) - savedTokens),
+        );
+        final limit = ContextMeter.windowFor(endpoint) * thresholdFor(endpoint);
+        if (postMaskEst < limit * 0.9) {
+          final maskRow = await repository.saveMessage(
+            endpointId: endpoint.id,
+            conversationId: conversationId,
+            role: AgentMessageRole.compaction,
+            content:
+                'Pruned $prunableCount large tool output(s) (~${ContextMeter.short(savedTokens)} tokens freed, no LLM call). All user and assistant messages remain verbatim.',
+            toolInput: jsonEncode({
+              'mode': 'mask',
+              'maskBefore': keepFrom.id,
+              'prunedCount': prunableCount,
+              'savedChars': savedChars,
+            }),
+          );
+          if (conv != null) {
+            await repository.updateConversation(
+              conv.copyWith(
+                contextPromptTokens: postMaskEst,
+                updatedAt: DateTime.now(),
+              ),
+            );
+          }
+          return maskRow;
+        }
+      }
+    }
 
     // The summary request must itself fit the window: keep the most recent
     // part of the old turns within ~50% of it.
@@ -85,11 +205,17 @@ class Compactor {
     final maxChars = math.min(60000, (window * 3.5 * 0.5).floor());
     final rendered = _render(old, maxChars);
 
+    final summaryEp =
+        (endpoint.compactionModel != null &&
+            endpoint.compactionModel!.trim().isNotEmpty)
+        ? endpoint.copyWith(model: endpoint.compactionModel!.trim())
+        : endpoint;
+
     String summary;
     var method = 'llm';
     try {
       summary = (await models.complete(
-        endpoint: endpoint,
+        endpoint: summaryEp,
         system: kCompactionSystemPrompt,
         user: rendered,
       )).trim();
@@ -117,7 +243,11 @@ class Compactor {
       final kept = rowsSinceCompaction([...rows, row]);
       final chars = kept.fold<int>(
         0,
-        (n, m) => n + m.content.length + (m.toolOutput?.length ?? 0),
+        (n, m) =>
+            n +
+            m.content.length +
+            (m.toolInput?.length ?? 0) +
+            (m.toolOutput?.length ?? 0),
       );
       await repository.updateConversation(
         conv.copyWith(

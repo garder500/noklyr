@@ -2671,6 +2671,18 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('policy'),
   );
+  static const VerificationMeta _toolCallingModeMeta = const VerificationMeta(
+    'toolCallingMode',
+  );
+  @override
+  late final GeneratedColumn<String> toolCallingMode = GeneratedColumn<String>(
+    'tool_calling_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('code'),
+  );
   static const VerificationMeta _maxStepsMeta = const VerificationMeta(
     'maxSteps',
   );
@@ -2749,6 +2761,55 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _autoCompactEnabledMeta =
+      const VerificationMeta('autoCompactEnabled');
+  @override
+  late final GeneratedColumn<bool> autoCompactEnabled = GeneratedColumn<bool>(
+    'auto_compact_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("auto_compact_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _autoCompactThresholdPercentMeta =
+      const VerificationMeta('autoCompactThresholdPercent');
+  @override
+  late final GeneratedColumn<int> autoCompactThresholdPercent =
+      GeneratedColumn<int>(
+        'auto_compact_threshold_percent',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(80),
+      );
+  static const VerificationMeta _responseStyleMeta = const VerificationMeta(
+    'responseStyle',
+  );
+  @override
+  late final GeneratedColumn<String> responseStyle = GeneratedColumn<String>(
+    'response_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('concise'),
+  );
+  static const VerificationMeta _compactionModelMeta = const VerificationMeta(
+    'compactionModel',
+  );
+  @override
+  late final GeneratedColumn<String> compactionModel = GeneratedColumn<String>(
+    'compaction_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -2770,12 +2831,17 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     apiKey,
     systemPrompt,
     executionMode,
+    toolCallingMode,
     maxSteps,
     enableLocalSshTools,
     enableLocalS3Tools,
     enableLocalMemoryTools,
     enabledMcpServerIdsJson,
     contextWindow,
+    autoCompactEnabled,
+    autoCompactThresholdPercent,
+    responseStyle,
+    compactionModel,
     createdAt,
   ];
   @override
@@ -2849,6 +2915,15 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         ),
       );
     }
+    if (data.containsKey('tool_calling_mode')) {
+      context.handle(
+        _toolCallingModeMeta,
+        toolCallingMode.isAcceptableOrUnknown(
+          data['tool_calling_mode']!,
+          _toolCallingModeMeta,
+        ),
+      );
+    }
     if (data.containsKey('max_steps')) {
       context.handle(
         _maxStepsMeta,
@@ -2897,6 +2972,42 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         contextWindow.isAcceptableOrUnknown(
           data['context_window']!,
           _contextWindowMeta,
+        ),
+      );
+    }
+    if (data.containsKey('auto_compact_enabled')) {
+      context.handle(
+        _autoCompactEnabledMeta,
+        autoCompactEnabled.isAcceptableOrUnknown(
+          data['auto_compact_enabled']!,
+          _autoCompactEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('auto_compact_threshold_percent')) {
+      context.handle(
+        _autoCompactThresholdPercentMeta,
+        autoCompactThresholdPercent.isAcceptableOrUnknown(
+          data['auto_compact_threshold_percent']!,
+          _autoCompactThresholdPercentMeta,
+        ),
+      );
+    }
+    if (data.containsKey('response_style')) {
+      context.handle(
+        _responseStyleMeta,
+        responseStyle.isAcceptableOrUnknown(
+          data['response_style']!,
+          _responseStyleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('compaction_model')) {
+      context.handle(
+        _compactionModelMeta,
+        compactionModel.isAcceptableOrUnknown(
+          data['compaction_model']!,
+          _compactionModelMeta,
         ),
       );
     }
@@ -2952,6 +3063,10 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.string,
         data['${effectivePrefix}execution_mode'],
       )!,
+      toolCallingMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_calling_mode'],
+      )!,
       maxSteps: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}max_steps'],
@@ -2976,6 +3091,22 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.int,
         data['${effectivePrefix}context_window'],
       ),
+      autoCompactEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}auto_compact_enabled'],
+      )!,
+      autoCompactThresholdPercent: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}auto_compact_threshold_percent'],
+      )!,
+      responseStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}response_style'],
+      )!,
+      compactionModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}compaction_model'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -2999,6 +3130,7 @@ class AgentEndpointsTableData extends DataClass
   final String? apiKey;
   final String? systemPrompt;
   final String executionMode;
+  final String toolCallingMode;
   final int maxSteps;
   final bool enableLocalSshTools;
   final bool enableLocalS3Tools;
@@ -3007,6 +3139,10 @@ class AgentEndpointsTableData extends DataClass
 
   /// Model context window in tokens (null = auto from the known-models table).
   final int? contextWindow;
+  final bool autoCompactEnabled;
+  final int autoCompactThresholdPercent;
+  final String responseStyle;
+  final String? compactionModel;
   final DateTime createdAt;
   const AgentEndpointsTableData({
     required this.id,
@@ -3017,12 +3153,17 @@ class AgentEndpointsTableData extends DataClass
     this.apiKey,
     this.systemPrompt,
     required this.executionMode,
+    required this.toolCallingMode,
     required this.maxSteps,
     required this.enableLocalSshTools,
     required this.enableLocalS3Tools,
     required this.enableLocalMemoryTools,
     required this.enabledMcpServerIdsJson,
     this.contextWindow,
+    required this.autoCompactEnabled,
+    required this.autoCompactThresholdPercent,
+    required this.responseStyle,
+    this.compactionModel,
     required this.createdAt,
   });
   @override
@@ -3042,6 +3183,7 @@ class AgentEndpointsTableData extends DataClass
       map['system_prompt'] = Variable<String>(systemPrompt);
     }
     map['execution_mode'] = Variable<String>(executionMode);
+    map['tool_calling_mode'] = Variable<String>(toolCallingMode);
     map['max_steps'] = Variable<int>(maxSteps);
     map['enable_local_ssh_tools'] = Variable<bool>(enableLocalSshTools);
     map['enable_local_s3_tools'] = Variable<bool>(enableLocalS3Tools);
@@ -3051,6 +3193,14 @@ class AgentEndpointsTableData extends DataClass
     );
     if (!nullToAbsent || contextWindow != null) {
       map['context_window'] = Variable<int>(contextWindow);
+    }
+    map['auto_compact_enabled'] = Variable<bool>(autoCompactEnabled);
+    map['auto_compact_threshold_percent'] = Variable<int>(
+      autoCompactThresholdPercent,
+    );
+    map['response_style'] = Variable<String>(responseStyle);
+    if (!nullToAbsent || compactionModel != null) {
+      map['compaction_model'] = Variable<String>(compactionModel);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
@@ -3072,6 +3222,7 @@ class AgentEndpointsTableData extends DataClass
           ? const Value.absent()
           : Value(systemPrompt),
       executionMode: Value(executionMode),
+      toolCallingMode: Value(toolCallingMode),
       maxSteps: Value(maxSteps),
       enableLocalSshTools: Value(enableLocalSshTools),
       enableLocalS3Tools: Value(enableLocalS3Tools),
@@ -3080,6 +3231,12 @@ class AgentEndpointsTableData extends DataClass
       contextWindow: contextWindow == null && nullToAbsent
           ? const Value.absent()
           : Value(contextWindow),
+      autoCompactEnabled: Value(autoCompactEnabled),
+      autoCompactThresholdPercent: Value(autoCompactThresholdPercent),
+      responseStyle: Value(responseStyle),
+      compactionModel: compactionModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(compactionModel),
       createdAt: Value(createdAt),
     );
   }
@@ -3098,6 +3255,7 @@ class AgentEndpointsTableData extends DataClass
       apiKey: serializer.fromJson<String?>(json['apiKey']),
       systemPrompt: serializer.fromJson<String?>(json['systemPrompt']),
       executionMode: serializer.fromJson<String>(json['executionMode']),
+      toolCallingMode: serializer.fromJson<String>(json['toolCallingMode']),
       maxSteps: serializer.fromJson<int>(json['maxSteps']),
       enableLocalSshTools: serializer.fromJson<bool>(
         json['enableLocalSshTools'],
@@ -3110,6 +3268,12 @@ class AgentEndpointsTableData extends DataClass
         json['enabledMcpServerIdsJson'],
       ),
       contextWindow: serializer.fromJson<int?>(json['contextWindow']),
+      autoCompactEnabled: serializer.fromJson<bool>(json['autoCompactEnabled']),
+      autoCompactThresholdPercent: serializer.fromJson<int>(
+        json['autoCompactThresholdPercent'],
+      ),
+      responseStyle: serializer.fromJson<String>(json['responseStyle']),
+      compactionModel: serializer.fromJson<String?>(json['compactionModel']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -3125,6 +3289,7 @@ class AgentEndpointsTableData extends DataClass
       'apiKey': serializer.toJson<String?>(apiKey),
       'systemPrompt': serializer.toJson<String?>(systemPrompt),
       'executionMode': serializer.toJson<String>(executionMode),
+      'toolCallingMode': serializer.toJson<String>(toolCallingMode),
       'maxSteps': serializer.toJson<int>(maxSteps),
       'enableLocalSshTools': serializer.toJson<bool>(enableLocalSshTools),
       'enableLocalS3Tools': serializer.toJson<bool>(enableLocalS3Tools),
@@ -3133,6 +3298,12 @@ class AgentEndpointsTableData extends DataClass
         enabledMcpServerIdsJson,
       ),
       'contextWindow': serializer.toJson<int?>(contextWindow),
+      'autoCompactEnabled': serializer.toJson<bool>(autoCompactEnabled),
+      'autoCompactThresholdPercent': serializer.toJson<int>(
+        autoCompactThresholdPercent,
+      ),
+      'responseStyle': serializer.toJson<String>(responseStyle),
+      'compactionModel': serializer.toJson<String?>(compactionModel),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -3146,12 +3317,17 @@ class AgentEndpointsTableData extends DataClass
     Value<String?> apiKey = const Value.absent(),
     Value<String?> systemPrompt = const Value.absent(),
     String? executionMode,
+    String? toolCallingMode,
     int? maxSteps,
     bool? enableLocalSshTools,
     bool? enableLocalS3Tools,
     bool? enableLocalMemoryTools,
     String? enabledMcpServerIdsJson,
     Value<int?> contextWindow = const Value.absent(),
+    bool? autoCompactEnabled,
+    int? autoCompactThresholdPercent,
+    String? responseStyle,
+    Value<String?> compactionModel = const Value.absent(),
     DateTime? createdAt,
   }) => AgentEndpointsTableData(
     id: id ?? this.id,
@@ -3162,6 +3338,7 @@ class AgentEndpointsTableData extends DataClass
     apiKey: apiKey.present ? apiKey.value : this.apiKey,
     systemPrompt: systemPrompt.present ? systemPrompt.value : this.systemPrompt,
     executionMode: executionMode ?? this.executionMode,
+    toolCallingMode: toolCallingMode ?? this.toolCallingMode,
     maxSteps: maxSteps ?? this.maxSteps,
     enableLocalSshTools: enableLocalSshTools ?? this.enableLocalSshTools,
     enableLocalS3Tools: enableLocalS3Tools ?? this.enableLocalS3Tools,
@@ -3172,6 +3349,13 @@ class AgentEndpointsTableData extends DataClass
     contextWindow: contextWindow.present
         ? contextWindow.value
         : this.contextWindow,
+    autoCompactEnabled: autoCompactEnabled ?? this.autoCompactEnabled,
+    autoCompactThresholdPercent:
+        autoCompactThresholdPercent ?? this.autoCompactThresholdPercent,
+    responseStyle: responseStyle ?? this.responseStyle,
+    compactionModel: compactionModel.present
+        ? compactionModel.value
+        : this.compactionModel,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
@@ -3188,6 +3372,9 @@ class AgentEndpointsTableData extends DataClass
       executionMode: data.executionMode.present
           ? data.executionMode.value
           : this.executionMode,
+      toolCallingMode: data.toolCallingMode.present
+          ? data.toolCallingMode.value
+          : this.toolCallingMode,
       maxSteps: data.maxSteps.present ? data.maxSteps.value : this.maxSteps,
       enableLocalSshTools: data.enableLocalSshTools.present
           ? data.enableLocalSshTools.value
@@ -3204,6 +3391,18 @@ class AgentEndpointsTableData extends DataClass
       contextWindow: data.contextWindow.present
           ? data.contextWindow.value
           : this.contextWindow,
+      autoCompactEnabled: data.autoCompactEnabled.present
+          ? data.autoCompactEnabled.value
+          : this.autoCompactEnabled,
+      autoCompactThresholdPercent: data.autoCompactThresholdPercent.present
+          ? data.autoCompactThresholdPercent.value
+          : this.autoCompactThresholdPercent,
+      responseStyle: data.responseStyle.present
+          ? data.responseStyle.value
+          : this.responseStyle,
+      compactionModel: data.compactionModel.present
+          ? data.compactionModel.value
+          : this.compactionModel,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -3219,12 +3418,17 @@ class AgentEndpointsTableData extends DataClass
           ..write('apiKey: $apiKey, ')
           ..write('systemPrompt: $systemPrompt, ')
           ..write('executionMode: $executionMode, ')
+          ..write('toolCallingMode: $toolCallingMode, ')
           ..write('maxSteps: $maxSteps, ')
           ..write('enableLocalSshTools: $enableLocalSshTools, ')
           ..write('enableLocalS3Tools: $enableLocalS3Tools, ')
           ..write('enableLocalMemoryTools: $enableLocalMemoryTools, ')
           ..write('enabledMcpServerIdsJson: $enabledMcpServerIdsJson, ')
           ..write('contextWindow: $contextWindow, ')
+          ..write('autoCompactEnabled: $autoCompactEnabled, ')
+          ..write('autoCompactThresholdPercent: $autoCompactThresholdPercent, ')
+          ..write('responseStyle: $responseStyle, ')
+          ..write('compactionModel: $compactionModel, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -3240,12 +3444,17 @@ class AgentEndpointsTableData extends DataClass
     apiKey,
     systemPrompt,
     executionMode,
+    toolCallingMode,
     maxSteps,
     enableLocalSshTools,
     enableLocalS3Tools,
     enableLocalMemoryTools,
     enabledMcpServerIdsJson,
     contextWindow,
+    autoCompactEnabled,
+    autoCompactThresholdPercent,
+    responseStyle,
+    compactionModel,
     createdAt,
   );
   @override
@@ -3260,12 +3469,18 @@ class AgentEndpointsTableData extends DataClass
           other.apiKey == this.apiKey &&
           other.systemPrompt == this.systemPrompt &&
           other.executionMode == this.executionMode &&
+          other.toolCallingMode == this.toolCallingMode &&
           other.maxSteps == this.maxSteps &&
           other.enableLocalSshTools == this.enableLocalSshTools &&
           other.enableLocalS3Tools == this.enableLocalS3Tools &&
           other.enableLocalMemoryTools == this.enableLocalMemoryTools &&
           other.enabledMcpServerIdsJson == this.enabledMcpServerIdsJson &&
           other.contextWindow == this.contextWindow &&
+          other.autoCompactEnabled == this.autoCompactEnabled &&
+          other.autoCompactThresholdPercent ==
+              this.autoCompactThresholdPercent &&
+          other.responseStyle == this.responseStyle &&
+          other.compactionModel == this.compactionModel &&
           other.createdAt == this.createdAt);
 }
 
@@ -3279,12 +3494,17 @@ class AgentEndpointsTableCompanion
   final Value<String?> apiKey;
   final Value<String?> systemPrompt;
   final Value<String> executionMode;
+  final Value<String> toolCallingMode;
   final Value<int> maxSteps;
   final Value<bool> enableLocalSshTools;
   final Value<bool> enableLocalS3Tools;
   final Value<bool> enableLocalMemoryTools;
   final Value<String> enabledMcpServerIdsJson;
   final Value<int?> contextWindow;
+  final Value<bool> autoCompactEnabled;
+  final Value<int> autoCompactThresholdPercent;
+  final Value<String> responseStyle;
+  final Value<String?> compactionModel;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentEndpointsTableCompanion({
@@ -3296,12 +3516,17 @@ class AgentEndpointsTableCompanion
     this.apiKey = const Value.absent(),
     this.systemPrompt = const Value.absent(),
     this.executionMode = const Value.absent(),
+    this.toolCallingMode = const Value.absent(),
     this.maxSteps = const Value.absent(),
     this.enableLocalSshTools = const Value.absent(),
     this.enableLocalS3Tools = const Value.absent(),
     this.enableLocalMemoryTools = const Value.absent(),
     this.enabledMcpServerIdsJson = const Value.absent(),
     this.contextWindow = const Value.absent(),
+    this.autoCompactEnabled = const Value.absent(),
+    this.autoCompactThresholdPercent = const Value.absent(),
+    this.responseStyle = const Value.absent(),
+    this.compactionModel = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -3314,12 +3539,17 @@ class AgentEndpointsTableCompanion
     this.apiKey = const Value.absent(),
     this.systemPrompt = const Value.absent(),
     this.executionMode = const Value.absent(),
+    this.toolCallingMode = const Value.absent(),
     this.maxSteps = const Value.absent(),
     this.enableLocalSshTools = const Value.absent(),
     this.enableLocalS3Tools = const Value.absent(),
     this.enableLocalMemoryTools = const Value.absent(),
     this.enabledMcpServerIdsJson = const Value.absent(),
     this.contextWindow = const Value.absent(),
+    this.autoCompactEnabled = const Value.absent(),
+    this.autoCompactThresholdPercent = const Value.absent(),
+    this.responseStyle = const Value.absent(),
+    this.compactionModel = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -3336,12 +3566,17 @@ class AgentEndpointsTableCompanion
     Expression<String>? apiKey,
     Expression<String>? systemPrompt,
     Expression<String>? executionMode,
+    Expression<String>? toolCallingMode,
     Expression<int>? maxSteps,
     Expression<bool>? enableLocalSshTools,
     Expression<bool>? enableLocalS3Tools,
     Expression<bool>? enableLocalMemoryTools,
     Expression<String>? enabledMcpServerIdsJson,
     Expression<int>? contextWindow,
+    Expression<bool>? autoCompactEnabled,
+    Expression<int>? autoCompactThresholdPercent,
+    Expression<String>? responseStyle,
+    Expression<String>? compactionModel,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -3354,6 +3589,7 @@ class AgentEndpointsTableCompanion
       if (apiKey != null) 'api_key': apiKey,
       if (systemPrompt != null) 'system_prompt': systemPrompt,
       if (executionMode != null) 'execution_mode': executionMode,
+      if (toolCallingMode != null) 'tool_calling_mode': toolCallingMode,
       if (maxSteps != null) 'max_steps': maxSteps,
       if (enableLocalSshTools != null)
         'enable_local_ssh_tools': enableLocalSshTools,
@@ -3364,6 +3600,12 @@ class AgentEndpointsTableCompanion
       if (enabledMcpServerIdsJson != null)
         'enabled_mcp_server_ids_json': enabledMcpServerIdsJson,
       if (contextWindow != null) 'context_window': contextWindow,
+      if (autoCompactEnabled != null)
+        'auto_compact_enabled': autoCompactEnabled,
+      if (autoCompactThresholdPercent != null)
+        'auto_compact_threshold_percent': autoCompactThresholdPercent,
+      if (responseStyle != null) 'response_style': responseStyle,
+      if (compactionModel != null) 'compaction_model': compactionModel,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3378,12 +3620,17 @@ class AgentEndpointsTableCompanion
     Value<String?>? apiKey,
     Value<String?>? systemPrompt,
     Value<String>? executionMode,
+    Value<String>? toolCallingMode,
     Value<int>? maxSteps,
     Value<bool>? enableLocalSshTools,
     Value<bool>? enableLocalS3Tools,
     Value<bool>? enableLocalMemoryTools,
     Value<String>? enabledMcpServerIdsJson,
     Value<int?>? contextWindow,
+    Value<bool>? autoCompactEnabled,
+    Value<int>? autoCompactThresholdPercent,
+    Value<String>? responseStyle,
+    Value<String?>? compactionModel,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -3396,6 +3643,7 @@ class AgentEndpointsTableCompanion
       apiKey: apiKey ?? this.apiKey,
       systemPrompt: systemPrompt ?? this.systemPrompt,
       executionMode: executionMode ?? this.executionMode,
+      toolCallingMode: toolCallingMode ?? this.toolCallingMode,
       maxSteps: maxSteps ?? this.maxSteps,
       enableLocalSshTools: enableLocalSshTools ?? this.enableLocalSshTools,
       enableLocalS3Tools: enableLocalS3Tools ?? this.enableLocalS3Tools,
@@ -3404,6 +3652,11 @@ class AgentEndpointsTableCompanion
       enabledMcpServerIdsJson:
           enabledMcpServerIdsJson ?? this.enabledMcpServerIdsJson,
       contextWindow: contextWindow ?? this.contextWindow,
+      autoCompactEnabled: autoCompactEnabled ?? this.autoCompactEnabled,
+      autoCompactThresholdPercent:
+          autoCompactThresholdPercent ?? this.autoCompactThresholdPercent,
+      responseStyle: responseStyle ?? this.responseStyle,
+      compactionModel: compactionModel ?? this.compactionModel,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -3436,6 +3689,9 @@ class AgentEndpointsTableCompanion
     if (executionMode.present) {
       map['execution_mode'] = Variable<String>(executionMode.value);
     }
+    if (toolCallingMode.present) {
+      map['tool_calling_mode'] = Variable<String>(toolCallingMode.value);
+    }
     if (maxSteps.present) {
       map['max_steps'] = Variable<int>(maxSteps.value);
     }
@@ -3458,6 +3714,20 @@ class AgentEndpointsTableCompanion
     if (contextWindow.present) {
       map['context_window'] = Variable<int>(contextWindow.value);
     }
+    if (autoCompactEnabled.present) {
+      map['auto_compact_enabled'] = Variable<bool>(autoCompactEnabled.value);
+    }
+    if (autoCompactThresholdPercent.present) {
+      map['auto_compact_threshold_percent'] = Variable<int>(
+        autoCompactThresholdPercent.value,
+      );
+    }
+    if (responseStyle.present) {
+      map['response_style'] = Variable<String>(responseStyle.value);
+    }
+    if (compactionModel.present) {
+      map['compaction_model'] = Variable<String>(compactionModel.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3478,12 +3748,17 @@ class AgentEndpointsTableCompanion
           ..write('apiKey: $apiKey, ')
           ..write('systemPrompt: $systemPrompt, ')
           ..write('executionMode: $executionMode, ')
+          ..write('toolCallingMode: $toolCallingMode, ')
           ..write('maxSteps: $maxSteps, ')
           ..write('enableLocalSshTools: $enableLocalSshTools, ')
           ..write('enableLocalS3Tools: $enableLocalS3Tools, ')
           ..write('enableLocalMemoryTools: $enableLocalMemoryTools, ')
           ..write('enabledMcpServerIdsJson: $enabledMcpServerIdsJson, ')
           ..write('contextWindow: $contextWindow, ')
+          ..write('autoCompactEnabled: $autoCompactEnabled, ')
+          ..write('autoCompactThresholdPercent: $autoCompactThresholdPercent, ')
+          ..write('responseStyle: $responseStyle, ')
+          ..write('compactionModel: $compactionModel, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -11564,12 +11839,17 @@ typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
       Value<String?> apiKey,
       Value<String?> systemPrompt,
       Value<String> executionMode,
+      Value<String> toolCallingMode,
       Value<int> maxSteps,
       Value<bool> enableLocalSshTools,
       Value<bool> enableLocalS3Tools,
       Value<bool> enableLocalMemoryTools,
       Value<String> enabledMcpServerIdsJson,
       Value<int?> contextWindow,
+      Value<bool> autoCompactEnabled,
+      Value<int> autoCompactThresholdPercent,
+      Value<String> responseStyle,
+      Value<String?> compactionModel,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -11583,12 +11863,17 @@ typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
       Value<String?> apiKey,
       Value<String?> systemPrompt,
       Value<String> executionMode,
+      Value<String> toolCallingMode,
       Value<int> maxSteps,
       Value<bool> enableLocalSshTools,
       Value<bool> enableLocalS3Tools,
       Value<bool> enableLocalMemoryTools,
       Value<String> enabledMcpServerIdsJson,
       Value<int?> contextWindow,
+      Value<bool> autoCompactEnabled,
+      Value<int> autoCompactThresholdPercent,
+      Value<String> responseStyle,
+      Value<String?> compactionModel,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -11642,6 +11927,11 @@ class $$AgentEndpointsTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get toolCallingMode => $composableBuilder(
+    column: $table.toolCallingMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get maxSteps => $composableBuilder(
     column: $table.maxSteps,
     builder: (column) => ColumnFilters(column),
@@ -11669,6 +11959,26 @@ class $$AgentEndpointsTableTableFilterComposer
 
   ColumnFilters<int> get contextWindow => $composableBuilder(
     column: $table.contextWindow,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get autoCompactEnabled => $composableBuilder(
+    column: $table.autoCompactEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get autoCompactThresholdPercent => $composableBuilder(
+    column: $table.autoCompactThresholdPercent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get responseStyle => $composableBuilder(
+    column: $table.responseStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get compactionModel => $composableBuilder(
+    column: $table.compactionModel,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11727,6 +12037,11 @@ class $$AgentEndpointsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get toolCallingMode => $composableBuilder(
+    column: $table.toolCallingMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get maxSteps => $composableBuilder(
     column: $table.maxSteps,
     builder: (column) => ColumnOrderings(column),
@@ -11754,6 +12069,26 @@ class $$AgentEndpointsTableTableOrderingComposer
 
   ColumnOrderings<int> get contextWindow => $composableBuilder(
     column: $table.contextWindow,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get autoCompactEnabled => $composableBuilder(
+    column: $table.autoCompactEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get autoCompactThresholdPercent => $composableBuilder(
+    column: $table.autoCompactThresholdPercent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get responseStyle => $composableBuilder(
+    column: $table.responseStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get compactionModel => $composableBuilder(
+    column: $table.compactionModel,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -11800,6 +12135,11 @@ class $$AgentEndpointsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get toolCallingMode => $composableBuilder(
+    column: $table.toolCallingMode,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get maxSteps =>
       $composableBuilder(column: $table.maxSteps, builder: (column) => column);
 
@@ -11825,6 +12165,26 @@ class $$AgentEndpointsTableTableAnnotationComposer
 
   GeneratedColumn<int> get contextWindow => $composableBuilder(
     column: $table.contextWindow,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get autoCompactEnabled => $composableBuilder(
+    column: $table.autoCompactEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get autoCompactThresholdPercent => $composableBuilder(
+    column: $table.autoCompactThresholdPercent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get responseStyle => $composableBuilder(
+    column: $table.responseStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get compactionModel => $composableBuilder(
+    column: $table.compactionModel,
     builder: (column) => column,
   );
 
@@ -11883,12 +12243,17 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String?> apiKey = const Value.absent(),
                 Value<String?> systemPrompt = const Value.absent(),
                 Value<String> executionMode = const Value.absent(),
+                Value<String> toolCallingMode = const Value.absent(),
                 Value<int> maxSteps = const Value.absent(),
                 Value<bool> enableLocalSshTools = const Value.absent(),
                 Value<bool> enableLocalS3Tools = const Value.absent(),
                 Value<bool> enableLocalMemoryTools = const Value.absent(),
                 Value<String> enabledMcpServerIdsJson = const Value.absent(),
                 Value<int?> contextWindow = const Value.absent(),
+                Value<bool> autoCompactEnabled = const Value.absent(),
+                Value<int> autoCompactThresholdPercent = const Value.absent(),
+                Value<String> responseStyle = const Value.absent(),
+                Value<String?> compactionModel = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion(
@@ -11900,12 +12265,17 @@ class $$AgentEndpointsTableTableTableManager
                 apiKey: apiKey,
                 systemPrompt: systemPrompt,
                 executionMode: executionMode,
+                toolCallingMode: toolCallingMode,
                 maxSteps: maxSteps,
                 enableLocalSshTools: enableLocalSshTools,
                 enableLocalS3Tools: enableLocalS3Tools,
                 enableLocalMemoryTools: enableLocalMemoryTools,
                 enabledMcpServerIdsJson: enabledMcpServerIdsJson,
                 contextWindow: contextWindow,
+                autoCompactEnabled: autoCompactEnabled,
+                autoCompactThresholdPercent: autoCompactThresholdPercent,
+                responseStyle: responseStyle,
+                compactionModel: compactionModel,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -11919,12 +12289,17 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String?> apiKey = const Value.absent(),
                 Value<String?> systemPrompt = const Value.absent(),
                 Value<String> executionMode = const Value.absent(),
+                Value<String> toolCallingMode = const Value.absent(),
                 Value<int> maxSteps = const Value.absent(),
                 Value<bool> enableLocalSshTools = const Value.absent(),
                 Value<bool> enableLocalS3Tools = const Value.absent(),
                 Value<bool> enableLocalMemoryTools = const Value.absent(),
                 Value<String> enabledMcpServerIdsJson = const Value.absent(),
                 Value<int?> contextWindow = const Value.absent(),
+                Value<bool> autoCompactEnabled = const Value.absent(),
+                Value<int> autoCompactThresholdPercent = const Value.absent(),
+                Value<String> responseStyle = const Value.absent(),
+                Value<String?> compactionModel = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion.insert(
@@ -11936,12 +12311,17 @@ class $$AgentEndpointsTableTableTableManager
                 apiKey: apiKey,
                 systemPrompt: systemPrompt,
                 executionMode: executionMode,
+                toolCallingMode: toolCallingMode,
                 maxSteps: maxSteps,
                 enableLocalSshTools: enableLocalSshTools,
                 enableLocalS3Tools: enableLocalS3Tools,
                 enableLocalMemoryTools: enableLocalMemoryTools,
                 enabledMcpServerIdsJson: enabledMcpServerIdsJson,
                 contextWindow: contextWindow,
+                autoCompactEnabled: autoCompactEnabled,
+                autoCompactThresholdPercent: autoCompactThresholdPercent,
+                responseStyle: responseStyle,
+                compactionModel: compactionModel,
                 createdAt: createdAt,
                 rowid: rowid,
               ),

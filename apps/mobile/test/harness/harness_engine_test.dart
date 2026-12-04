@@ -22,6 +22,7 @@ class FakeModels implements ModelGateway {
     required List<AgentMessage> history,
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
+    String? systemPromptSuffix,
   }) {
     histories.add(history);
     if (histories.length > scripts.length) {

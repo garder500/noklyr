@@ -36,12 +36,19 @@ class AgentRepository {
     String? apiKey,
     String? systemPrompt,
     AgentExecutionMode executionMode = AgentExecutionMode.policy,
+    ToolCallingMode toolCallingMode = ToolCallingMode.code,
     int maxSteps = 8,
+    int? contextWindow,
+    bool autoCompactEnabled = true,
+    int autoCompactThresholdPercent = 80,
+    ResponseStyle responseStyle = ResponseStyle.concise,
+    String? compactionModel,
     bool enableLocalSshTools = true,
     bool enableLocalS3Tools = true,
     bool enableLocalMemoryTools = true,
     List<String> enabledMcpServerIds = const [],
   }) async {
+    final cleanCompactionModel = compactionModel?.trim();
     final endpoint = AgentEndpoint(
       id: _uuid.v4(),
       label: label.trim(),
@@ -52,7 +59,16 @@ class AgentRepository {
       systemPrompt:
           systemPrompt?.trim().isEmpty == true ? null : systemPrompt?.trim(),
       executionMode: executionMode,
+      toolCallingMode: toolCallingMode,
       maxSteps: maxSteps,
+      contextWindow: contextWindow,
+      autoCompactEnabled: autoCompactEnabled,
+      autoCompactThresholdPercent: autoCompactThresholdPercent,
+      responseStyle: responseStyle,
+      compactionModel:
+          (cleanCompactionModel == null || cleanCompactionModel.isEmpty)
+          ? null
+          : cleanCompactionModel,
       enableLocalSshTools: enableLocalSshTools,
       enableLocalS3Tools: enableLocalS3Tools,
       enableLocalMemoryTools: enableLocalMemoryTools,
@@ -306,34 +322,50 @@ class AgentRepository {
       apiKey: row.apiKey,
       systemPrompt: row.systemPrompt,
       executionMode: AgentExecutionMode.fromName(row.executionMode),
+      toolCallingMode: ToolCallingMode.fromName(row.toolCallingMode),
       maxSteps: row.maxSteps,
       enableLocalSshTools: row.enableLocalSshTools,
       enableLocalS3Tools: row.enableLocalS3Tools,
       enableLocalMemoryTools: row.enableLocalMemoryTools,
       enabledMcpServerIds: mcpIds,
       contextWindow: row.contextWindow,
+      autoCompactEnabled: row.autoCompactEnabled,
+      autoCompactThresholdPercent: row.autoCompactThresholdPercent,
+      responseStyle: ResponseStyle.fromName(row.responseStyle),
+      compactionModel: row.compactionModel,
       createdAt: row.createdAt,
     );
   }
 
-  AgentEndpointsTableCompanion _toEndpointCompanion(AgentEndpoint ep) =>
-      AgentEndpointsTableCompanion(
-        id: Value(ep.id),
-        label: Value(ep.label),
-        baseUrl: Value(ep.baseUrl),
-        kind: Value(ep.kind.name),
-        model: Value(ep.model),
-        apiKey: Value(ep.apiKey),
-        systemPrompt: Value(ep.systemPrompt),
-        executionMode: Value(ep.executionMode.name),
-        maxSteps: Value(ep.maxSteps),
-        contextWindow: Value(ep.contextWindow),
-        enableLocalSshTools: Value(ep.enableLocalSshTools),
-        enableLocalS3Tools: Value(ep.enableLocalS3Tools),
-        enableLocalMemoryTools: Value(ep.enableLocalMemoryTools),
-        enabledMcpServerIdsJson: Value(jsonEncode(ep.enabledMcpServerIds)),
-        createdAt: Value(ep.createdAt),
-      );
+  AgentEndpointsTableCompanion _toEndpointCompanion(AgentEndpoint ep) {
+    final cleanCompactionModel = ep.compactionModel?.trim();
+    return AgentEndpointsTableCompanion(
+      id: Value(ep.id),
+      label: Value(ep.label),
+      baseUrl: Value(ep.baseUrl),
+      kind: Value(ep.kind.name),
+      model: Value(ep.model),
+      apiKey: Value(ep.apiKey),
+      systemPrompt: Value(ep.systemPrompt),
+      executionMode: Value(ep.executionMode.name),
+      toolCallingMode: Value(ep.toolCallingMode.name),
+      maxSteps: Value(ep.maxSteps),
+      contextWindow: Value(ep.contextWindow),
+      autoCompactEnabled: Value(ep.autoCompactEnabled),
+      autoCompactThresholdPercent: Value(ep.autoCompactThresholdPercent),
+      responseStyle: Value(ep.responseStyle.name),
+      compactionModel: Value(
+        (cleanCompactionModel == null || cleanCompactionModel.isEmpty)
+            ? null
+            : cleanCompactionModel,
+      ),
+      enableLocalSshTools: Value(ep.enableLocalSshTools),
+      enableLocalS3Tools: Value(ep.enableLocalS3Tools),
+      enableLocalMemoryTools: Value(ep.enableLocalMemoryTools),
+      enabledMcpServerIdsJson: Value(jsonEncode(ep.enabledMcpServerIds)),
+      createdAt: Value(ep.createdAt),
+    );
+  }
 
   AgentConversation _mapConversation(AgentConversationsTableData row) =>
       AgentConversation(

@@ -7,7 +7,7 @@ import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 void main() {
-  test('v12 -> v13 adds stepId / reasoningJson / contextWindow, keeps data', () async {
+  test('v12 -> v16 adds stepId / reasoningJson / contextWindow / toolCallingMode / autoCompact / responseStyle / compactionModel, keeps data', () async {
     final dir = Directory.systemTemp.createTempSync('noklyr_mig');
     final file = File('${dir.path}/db.sqlite');
 
@@ -23,10 +23,15 @@ void main() {
     await db.customStatement('ALTER TABLE agent_messages_table DROP COLUMN step_id');
     await db.customStatement('ALTER TABLE agent_messages_table DROP COLUMN reasoning_json');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN context_window');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN tool_calling_mode');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_enabled');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
     await db.customStatement('PRAGMA user_version = 12');
     await db.close();
 
-    // 2) Reopen: onUpgrade(12 -> 13) must add the columns.
+    // 2) Reopen: onUpgrade(12 -> 16) must add all v13..v16 columns.
     db = NoklyrDatabase(NativeDatabase(file));
     repo = AgentRepository(database: db);
     final msgs = await repo.listMessages(conv.id);
@@ -42,8 +47,129 @@ void main() {
     expect(back.reasoningJson, contains('reasoning_content'));
     final e2 = (await repo.listEndpoints()).single;
     expect(e2.contextWindow, isNull);
-    await repo.updateEndpoint(e2.copyWith(contextWindow: 64000));
-    expect((await repo.listEndpoints()).single.contextWindow, 64000);
+    expect(e2.toolCallingMode, ToolCallingMode.code);
+    expect(e2.autoCompactEnabled, isTrue);
+    expect(e2.autoCompactThresholdPercent, 80);
+    expect(e2.responseStyle, ResponseStyle.concise);
+    expect(e2.compactionModel, isNull);
+    await repo.updateEndpoint(
+      e2.copyWith(
+        contextWindow: 64000,
+        toolCallingMode: ToolCallingMode.classic,
+        autoCompactEnabled: false,
+        autoCompactThresholdPercent: 25,
+        responseStyle: ResponseStyle.detailed,
+        compactionModel: 'deepseek-chat',
+      ),
+    );
+    final e3 = (await repo.listEndpoints()).single;
+    expect(e3.contextWindow, 64000);
+    expect(e3.toolCallingMode, ToolCallingMode.classic);
+    expect(e3.autoCompactEnabled, isFalse);
+    expect(e3.autoCompactThresholdPercent, 25);
+    expect(e3.responseStyle, ResponseStyle.detailed);
+    expect(e3.compactionModel, 'deepseek-chat');
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v13 -> v16 adds toolCallingMode, autoCompact, responseStyle and compactionModel defaults', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v13');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    var repo = AgentRepository(database: db);
+    final ep = await repo.createEndpoint(
+      label: 'E13', baseUrl: 'https://x', kind: AgentBackendKind.anthropic);
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN tool_calling_mode');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_enabled');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('PRAGMA user_version = 13');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    repo = AgentRepository(database: db);
+    final loaded = (await repo.listEndpoints()).single;
+    expect(loaded.id, ep.id);
+    expect(loaded.toolCallingMode, ToolCallingMode.code);
+    expect(loaded.autoCompactEnabled, isTrue);
+    expect(loaded.autoCompactThresholdPercent, 80);
+    expect(loaded.responseStyle, ResponseStyle.concise);
+    expect(loaded.compactionModel, isNull);
+    await repo.updateEndpoint(loaded.copyWith(toolCallingMode: ToolCallingMode.classic));
+    expect((await repo.listEndpoints()).single.toolCallingMode, ToolCallingMode.classic);
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v14 -> v16 adds autoCompact, responseStyle and compactionModel', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v14');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    var repo = AgentRepository(database: db);
+    final ep = await repo.createEndpoint(
+      label: 'E14', baseUrl: 'https://x', kind: AgentBackendKind.openAiCompatible);
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_enabled');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('PRAGMA user_version = 14');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    repo = AgentRepository(database: db);
+    final loaded = (await repo.listEndpoints()).single;
+    expect(loaded.id, ep.id);
+    expect(loaded.autoCompactEnabled, isTrue);
+    expect(loaded.autoCompactThresholdPercent, 80);
+    expect(loaded.responseStyle, ResponseStyle.concise);
+    expect(loaded.compactionModel, isNull);
+    await repo.updateEndpoint(
+      loaded.copyWith(autoCompactEnabled: false, autoCompactThresholdPercent: 50),
+    );
+    final updated = (await repo.listEndpoints()).single;
+    expect(updated.autoCompactEnabled, isFalse);
+    expect(updated.autoCompactThresholdPercent, 50);
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v15 -> v16 adds responseStyle and compactionModel and supports clear', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v15');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    var repo = AgentRepository(database: db);
+    final ep = await repo.createEndpoint(
+      label: 'E15', baseUrl: 'https://x', kind: AgentBackendKind.anthropic);
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('PRAGMA user_version = 15');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    repo = AgentRepository(database: db);
+    final loaded = (await repo.listEndpoints()).single;
+    expect(loaded.id, ep.id);
+    expect(loaded.responseStyle, ResponseStyle.concise);
+    expect(loaded.compactionModel, isNull);
+
+    await repo.updateEndpoint(
+      loaded.copyWith(
+        responseStyle: ResponseStyle.normal,
+        compactionModel: 'claude-haiku-4-5',
+      ),
+    );
+    final withModel = (await repo.listEndpoints()).single;
+    expect(withModel.responseStyle, ResponseStyle.normal);
+    expect(withModel.compactionModel, 'claude-haiku-4-5');
+
+    await repo.updateEndpoint(withModel.copyWith(clearCompactionModel: true));
+    final cleared = (await repo.listEndpoints()).single;
+    expect(cleared.compactionModel, isNull);
     await db.close();
     dir.deleteSync(recursive: true);
   });

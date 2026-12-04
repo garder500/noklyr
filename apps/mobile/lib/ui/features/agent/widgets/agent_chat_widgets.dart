@@ -2,8 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/harness/code_mode/code_mode_catalog.dart';
+import 'package:noklyr/data/harness/code_mode/code_mode_trace.dart';
+import 'package:noklyr/data/harness/transcript.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
 
 /// Pretty-prints JSON strings with 2-space indentation; falls back to raw text.
 String formatPayload(String raw) {
@@ -66,184 +70,25 @@ void _copyText(BuildContext context, String text) {
   );
 }
 
-/// Renders prose with inline `` `code` `` pills, `**bold**`, and fenced ``` code blocks.
+/// Renders full GitHub Flavored Markdown prose for assistant responses and summaries.
 class EditorialProse extends StatelessWidget {
-  const EditorialProse({super.key, required this.text});
+  const EditorialProse({
+    super.key,
+    required this.text,
+    this.baseFontSize = 14,
+    this.textColor,
+  });
 
   final String text;
+  final double baseFontSize;
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final segments = _splitCodeBlocks(text);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < segments.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          if (segments[i].isCodeBlock)
-            _FencedCodeBox(
-              code: segments[i].content,
-              language: segments[i].language,
-            )
-          else
-            _InlineRichText(text: segments[i].content, cs: cs),
-        ],
-      ],
-    );
-  }
-
-  List<({bool isCodeBlock, String content, String? language})> _splitCodeBlocks(
-    String input,
-  ) {
-    final result = <({bool isCodeBlock, String content, String? language})>[];
-    final regex = RegExp(r'```([a-zA-Z0-9_-]*)\n([\s\S]*?)```');
-    var lastEnd = 0;
-    for (final match in regex.allMatches(input)) {
-      if (match.start > lastEnd) {
-        final before = input.substring(lastEnd, match.start).trim();
-        if (before.isNotEmpty) {
-          result.add((isCodeBlock: false, content: before, language: null));
-        }
-      }
-      final lang = match.group(1)?.trim();
-      final code = (match.group(2) ?? '').trimRight();
-      result.add((
-        isCodeBlock: true,
-        content: code,
-        language: (lang == null || lang.isEmpty) ? null : lang,
-      ));
-      lastEnd = match.end;
-    }
-    if (lastEnd < input.length) {
-      final tail = input.substring(lastEnd).trim();
-      if (tail.isNotEmpty) {
-        result.add((isCodeBlock: false, content: tail, language: null));
-      }
-    }
-    if (result.isEmpty) {
-      result.add((isCodeBlock: false, content: input, language: null));
-    }
-    return result;
-  }
-}
-
-class _InlineRichText extends StatelessWidget {
-  const _InlineRichText({required this.text, required this.cs});
-
-  final String text;
-  final ColorScheme cs;
-
-  @override
-  Widget build(BuildContext context) {
-    final baseStyle = Theme.of(context).textTheme.bodyMedium
-        ?.copyWith(color: cs.onSurface, height: 1.5, fontSize: 14);
-    final spans = <InlineSpan>[];
-    final tokenRegex = RegExp(r'(`[^`\n]+`|\*\*[^*\n]+\*\*)');
-    var last = 0;
-
-    for (final m in tokenRegex.allMatches(text)) {
-      if (m.start > last) {
-        spans.add(TextSpan(text: text.substring(last, m.start)));
-      }
-      final token = m.group(0)!;
-      if (token.startsWith('`') && token.endsWith('`')) {
-        final code = token.substring(1, token.length - 1);
-        spans.add(
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 2),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: cs.outline, width: 0.8),
-              ),
-              child: Text(
-                code,
-                style: NoklyrTheme.monoStyle(
-                  context,
-                  fontSize: 12,
-                ).copyWith(color: cs.onSurface),
-              ),
-            ),
-          ),
-        );
-      } else if (token.startsWith('**') && token.endsWith('**')) {
-        spans.add(
-          TextSpan(
-            text: token.substring(2, token.length - 2),
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        );
-      }
-      last = m.end;
-    }
-    if (last < text.length) {
-      spans.add(TextSpan(text: text.substring(last)));
-    }
-
-    return SelectableText.rich(TextSpan(style: baseStyle, children: spans));
-  }
-}
-
-class _FencedCodeBox extends StatelessWidget {
-  const _FencedCodeBox({required this.code, this.language});
-
-  final String code;
-  final String? language;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: cs.outline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: cs.outline)),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  (language ?? 'code').toUpperCase(),
-                  style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                ),
-                const Spacer(),
-                InkWell(
-                  onTap: () => _copyText(context, code),
-                  child: Icon(
-                    Icons.copy_outlined,
-                    size: 14,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(10),
-            child: SelectableText(
-              code,
-              style: NoklyrTheme.monoStyle(
-                context,
-                fontSize: 11.5,
-              ).copyWith(color: cs.onSurface, height: 1.45),
-            ),
-          ),
-        ],
-      ),
+    return EditorialMarkdown(
+      text: text,
+      baseFontSize: baseFontSize,
+      textColor: textColor,
     );
   }
 }
@@ -673,6 +518,17 @@ class EditorialApprovalInspector extends StatelessWidget {
   final AgentMessage message;
   final void Function(bool approved) onDecide;
 
+  String? _extractCodeInput(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> && decoded['code'] is String) {
+        return decoded['code'] as String;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -682,8 +538,12 @@ class EditorialApprovalInspector extends StatelessWidget {
       ApprovalStatus.approved => const Color(0xFF4ADE80),
       ApprovalStatus.denied => const Color(0xFFF87171),
     };
-    final title = humanizeToolName(message.toolName);
-    final summary = summarizeToolArgs(message.toolInput, message.toolTarget);
+    final isCodeExec = message.toolName == CodeModeCatalog.executeToolName;
+    final codeInput = isCodeExec ? _extractCodeInput(message.toolInput) : null;
+    final title = isCodeExec ? 'Execute JS' : humanizeToolName(message.toolName);
+    final summary = isCodeExec
+        ? 'sandbox script'
+        : summarizeToolArgs(message.toolInput, message.toolTarget);
 
     return Container(
       width: double.infinity,
@@ -749,7 +609,13 @@ class EditorialApprovalInspector extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (message.toolInput != null &&
+                if (codeInput != null && codeInput.trim().isNotEmpty)
+                  _PayloadSection(
+                    label: 'SCRIPT (JS)',
+                    content: codeInput,
+                    maxHeight: 200,
+                  )
+                else if (message.toolInput != null &&
                     message.toolInput!.trim().isNotEmpty)
                   _PayloadSection(
                     label: 'SENT',
@@ -785,6 +651,289 @@ class EditorialApprovalInspector extends StatelessWidget {
   }
 }
 
+/// Collapsible Code Mode execution card with live sub-call trace and
+/// expandable JS script + output payload.
+class CodeExecutionCard extends StatefulWidget {
+  const CodeExecutionCard({super.key, required this.message});
+
+  final AgentMessage message;
+
+  @override
+  State<CodeExecutionCard> createState() => _CodeExecutionCardState();
+}
+
+class _CodeExecutionCardState extends State<CodeExecutionCard> {
+  bool _expanded = false;
+
+  String _extractCode(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> && decoded['code'] != null) {
+        return decoded['code'].toString();
+      }
+    } catch (_) {}
+    return raw;
+  }
+
+  String _formatMs(int? ms) {
+    if (ms == null) return '';
+    if (ms < 1000) return '${ms}ms';
+    return '${(ms / 1000).toStringAsFixed(1)}s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final msg = widget.message;
+    final trace = CodeRunTrace.tryParse(msg.content);
+    final isRunning = msg.toolOutput == null;
+    final isOk = trace == null || trace.status == 'done';
+    final dotColor = isRunning
+        ? const Color(0xFFFBBF24)
+        : (isOk ? const Color(0xFF4ADE80) : const Color(0xFFF87171));
+
+    final calls = trace?.calls ?? const <CodeSubCallTrace>[];
+    final dur = _formatMs(trace?.durationMs);
+    final headerText = isRunning
+        ? (calls.isEmpty
+            ? 'Code · Running…'
+            : 'Code · ${calls.length} call${calls.length == 1 ? '' : 's'}…')
+        : 'Code · ${calls.length} call${calls.length == 1 ? '' : 's'}${dur.isEmpty ? '' : ' · $dur'}';
+
+    final code = _extractCode(msg.toolInput);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isRunning) ...[
+                  const SizedBox(
+                    width: 10,
+                    height: 10,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: Color(0xFFFBBF24),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                ] else ...[
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: dotColor,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+                Flexible(
+                  child: Text(
+                    headerText,
+                    overflow: TextOverflow.ellipsis,
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
+                        .copyWith(
+                          color: cs.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  _expanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  size: 16,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (calls.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 14, top: 2, bottom: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final c in calls)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 1),
+                    child: Row(
+                      children: [
+                        Text(
+                          switch (c.status) {
+                            CodeSubCallStatus.ok => '✓',
+                            CodeSubCallStatus.running => '⋯',
+                            CodeSubCallStatus.confirm => '?',
+                            CodeSubCallStatus.denied ||
+                            CodeSubCallStatus.error => '✕',
+                          },
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                              .copyWith(
+                                color: switch (c.status) {
+                                  CodeSubCallStatus.ok =>
+                                    const Color(0xFF4ADE80),
+                                  CodeSubCallStatus.running ||
+                                  CodeSubCallStatus.confirm =>
+                                    const Color(0xFFFBBF24),
+                                  CodeSubCallStatus.denied ||
+                                  CodeSubCallStatus.error =>
+                                    const Color(0xFFF87171),
+                                },
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${c.sdk.replaceFirst(RegExp(r'^noklyr\.'), '')}'
+                            '${c.target != null && c.target!.isNotEmpty ? ' · ${c.target}' : ''}'
+                            '${c.durationMs != null ? ' (${_formatMs(c.durationMs)})' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (_expanded) ...[
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: cs.outline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (code.trim().isNotEmpty) ...[
+                  _PayloadSection(
+                    label: 'SCRIPT (JS)',
+                    content: code,
+                    maxHeight: 220,
+                  ),
+                  if (msg.toolOutput != null &&
+                      msg.toolOutput!.trim().isNotEmpty)
+                    const SizedBox(height: 12),
+                ],
+                if (msg.toolOutput != null && msg.toolOutput!.trim().isNotEmpty)
+                  _PayloadSection(
+                    label: 'RETURNED',
+                    content: formatPayload(msg.toolOutput!),
+                    maxHeight: 240,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Compact pill for `search_tools` lookups in Code Mode.
+class SearchToolsPill extends StatefulWidget {
+  const SearchToolsPill({super.key, required this.message});
+
+  final AgentMessage message;
+
+  @override
+  State<SearchToolsPill> createState() => _SearchToolsPillState();
+}
+
+class _SearchToolsPillState extends State<SearchToolsPill> {
+  bool _expanded = false;
+
+  String _summary() {
+    String q = '';
+    String ns = '';
+    try {
+      final decoded = jsonDecode(widget.message.toolInput ?? '{}');
+      if (decoded is Map<String, dynamic>) {
+        q = decoded['query']?.toString().trim() ?? '';
+        ns = decoded['namespace']?.toString().trim() ?? '';
+      }
+    } catch (_) {}
+    final label = [
+      if (ns.isNotEmpty) ns,
+      if (q.isNotEmpty) '"$q"',
+    ].join(' ');
+    final out = widget.message.toolOutput ?? '';
+    final m = RegExp(r'^// Matched (\d+)').firstMatch(out);
+    final countHint = m != null ? ' → ${m.group(1)} match(es)' : '';
+    return 'Search tools${label.isEmpty ? '' : ' · $label'}$countHint';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final msg = widget.message;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.search, size: 13, color: cs.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _summary(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  _expanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  size: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_expanded && msg.toolOutput != null) ...[
+          const SizedBox(height: 6),
+          _PayloadSection(
+            label: 'SIGNATURES',
+            content: msg.toolOutput!,
+            maxHeight: 200,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// Docked bottom composer matching the single-box obsidian layout:
 /// Top: multi-line borderless input ("Your message")
 /// Bottom toolbar: Left [Model ⌄] [Mode] · Right [ctx %] [Attach] [Send/Stop]
@@ -794,13 +943,16 @@ class DockedAgentComposer extends StatelessWidget {
     required this.controller,
     required this.modelLabel,
     required this.executionModeLabel,
+    this.toolModeLabel,
     required this.contextPercent,
+    this.autoCompactThresholdPercent,
     required this.isStreaming,
     required this.pendingAttachments,
     required this.onRemoveAttachment,
     required this.onPickAttachment,
     required this.onTapModel,
     required this.onCycleMode,
+    this.onToggleToolMode,
     required this.onTapContext,
     required this.onSend,
     required this.onStop,
@@ -809,13 +961,16 @@ class DockedAgentComposer extends StatelessWidget {
   final TextEditingController controller;
   final String modelLabel;
   final String executionModeLabel;
+  final String? toolModeLabel;
   final int contextPercent;
+  final int? autoCompactThresholdPercent;
   final bool isStreaming;
   final List<AgentAttachment> pendingAttachments;
   final void Function(int index) onRemoveAttachment;
   final VoidCallback onPickAttachment;
   final VoidCallback? onTapModel;
   final VoidCallback? onCycleMode;
+  final VoidCallback? onToggleToolMode;
   final VoidCallback onTapContext;
   final VoidCallback onSend;
   final VoidCallback onStop;
@@ -894,59 +1049,62 @@ class DockedAgentComposer extends StatelessWidget {
                 child: Row(
                   children: [
                     // Model selector pill
-                    Flexible(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: onTapModel,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: cs.outline),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  modelLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style:
-                                      NoklyrTheme.monoStyle(
-                                        context,
-                                        fontSize: 11,
-                                      ).copyWith(
-                                        color: cs.onSurface,
-                                        fontWeight: FontWeight.w500,
-                                      ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: onTapModel,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: cs.outline),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    modelLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style:
+                                        NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                        ).copyWith(
+                                          color: cs.onSurface,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                  ),
                                 ),
-                              ),
-                              if (onTapModel != null) ...[
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.keyboard_arrow_down,
-                                  size: 14,
-                                  color: cs.onSurfaceVariant,
-                                ),
+                                if (onTapModel != null) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.keyboard_arrow_down,
+                                    size: 14,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                     if (onCycleMode != null) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       InkWell(
                         borderRadius: BorderRadius.circular(6),
                         onTap: onCycleMode,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 7,
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
@@ -963,12 +1121,43 @@ class DockedAgentComposer extends StatelessWidget {
                         ),
                       ),
                     ],
-                    const Spacer(),
-                    const SizedBox(width: 6),
+                    if (toolModeLabel != null && onToggleToolMode != null) ...[
+                      const SizedBox(width: 5),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: onToggleToolMode,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: cs.outline),
+                          ),
+                          child: Text(
+                            toolModeLabel!,
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 10,
+                            ).copyWith(
+                              color: toolModeLabel == 'Code'
+                                  ? cs.onSurface
+                                  : cs.onSurfaceVariant,
+                              fontWeight: toolModeLabel == 'Code'
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 5),
 
                     // Context % micro badge (tap to compact)
                     Tooltip(
-                      message: 'Context usage ($clampedPct%) · Tap for details',
+                      message:
+                          'Context usage ($clampedPct%) · Auto-compact ${autoCompactThresholdPercent != null ? 'at $autoCompactThresholdPercent%' : 'off'}',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(6),
                         onTap: onTapContext,
@@ -1009,7 +1198,9 @@ class DockedAgentComposer extends StatelessWidget {
                                     1,
                                   ),
                                   child: Container(
-                                    color: clampedPct > 80
+                                    color:
+                                        clampedPct >=
+                                            (autoCompactThresholdPercent ?? 80)
                                         ? const Color(0xFFFBBF24)
                                         : cs.onSurface,
                                   ),
@@ -1119,7 +1310,9 @@ class _CompactionDividerState extends State<CompactionDivider> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text(
-                    'Context compacted · earlier turns summarized ${_open ? '▴' : '▾'}',
+                    isMaskCompaction(widget.message)
+                        ? 'Tool outputs pruned · zero-LLM save ${_open ? '▴' : '▾'}'
+                        : 'Context compacted · earlier turns summarized ${_open ? '▴' : '▾'}',
                     style: NoklyrTheme.monoStyle(
                       context,
                       fontSize: 10,
@@ -1140,9 +1333,10 @@ class _CompactionDividerState extends State<CompactionDivider> {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: cs.outline),
               ),
-              child: SelectableText(
-                widget.message.content,
-                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+              child: EditorialProse(
+                text: widget.message.content,
+                baseFontSize: 12.5,
+                textColor: cs.onSurfaceVariant,
               ),
             ),
         ],

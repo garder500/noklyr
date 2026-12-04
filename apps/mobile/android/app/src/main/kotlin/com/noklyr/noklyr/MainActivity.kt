@@ -7,6 +7,8 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
@@ -43,6 +45,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -71,6 +74,7 @@ class MainActivity : FlutterActivity() {
     private val mlKitChannelName = "com.noklyr.app/mlkit"
     private val voiceChannelName = "com.noklyr.app/voice"
     private val localLlmChannelName = "com.noklyr.app/local_llm"
+    private val mediaChannelName = "com.noklyr.app/media"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
@@ -96,6 +100,52 @@ class MainActivity : FlutterActivity() {
     private var pendingLiveCameraPermission: MethodChannel.Result? = null
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
+
+    private fun compressImageBytes(
+        bytes: ByteArray,
+        maxDim: Int,
+        quality: Int,
+    ): Pair<ByteArray, String?> {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val origW = bounds.outWidth
+        val origH = bounds.outHeight
+        if (origW <= 0 || origH <= 0) return Pair(bytes, null)
+
+        val origMax = maxOf(origW, origH)
+        var inSampleSize = 1
+        while (origMax / (inSampleSize * 2) >= maxDim) {
+            inSampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+            ?: return Pair(bytes, null)
+
+        var scaled: Bitmap = decoded
+        try {
+            val w = decoded.width
+            val h = decoded.height
+            val curMax = maxOf(w, h)
+            if (curMax > maxDim) {
+                val ratio = maxDim.toFloat() / curMax.toFloat()
+                val dstW = (w * ratio).toInt().coerceAtLeast(1)
+                val dstH = (h * ratio).toInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(decoded, dstW, dstH, true)
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 95), out)
+            val compressed = out.toByteArray()
+            return if (compressed.isNotEmpty() && (compressed.size < bytes.size || origMax > maxDim)) {
+                Pair(compressed, "image/jpeg")
+            } else {
+                Pair(bytes, null)
+            }
+        } finally {
+            if (scaled !== decoded && !scaled.isRecycled) scaled.recycle()
+            if (!decoded.isRecycled) decoded.recycle()
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -148,7 +198,40 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
-        webViewBridge = WebViewBridge(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, mediaChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "compressImage" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val maxDim = (call.argument<Number>("maxDim")?.toInt() ?: 1280).coerceIn(128, 4096)
+                        val quality = (call.argument<Number>("quality")?.toInt() ?: 82).coerceIn(10, 95)
+                        scope.launch(Dispatchers.Default) {
+                            try {
+                                val (outBytes, outMime) = compressImageBytes(bytes, maxDim, quality)
+                                mainHandler.post {
+                                    result.success(
+                                        mapOf(
+                                            "bytes" to outBytes,
+                                            "mimeType" to outMime,
+                                        ),
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                mainHandler.post {
+                                    result.error("COMPRESS_ERROR", e.message ?: "Image compression failed", null)
+                                }
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        val webViewChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, webViewChannelName)
+        webViewBridge = WebViewBridge(applicationContext, webViewChannel)
         mlKitBridge = MlKitNativeBridge(applicationContext)
         localLlmBridge = LocalLlmBridge(applicationContext)
 
@@ -267,11 +350,10 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // 2. Headless WebView (JS Scraping + Dynamic JS Sandbox)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, webViewChannelName)
-            .setMethodCallHandler { call, result ->
-                webViewBridge.handle(call, result)
-            }
+        // 2. Headless WebView (JS Scraping + Dynamic JS Sandbox + Code Mode)
+        webViewChannel.setMethodCallHandler { call, result ->
+            webViewBridge.handle(call, result)
+        }
 
         // 3. ML Kit Vision / NLP + Native Camera Capture + QR Generation
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, mlKitChannelName)

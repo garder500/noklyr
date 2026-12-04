@@ -8,10 +8,103 @@ class ToolResultFormatter {
   const ToolResultFormatter._();
 
   static const _inlineListMax = 500;
+  static final _ansiCsi = RegExp(r'\x1B\[[0-9;?]*[ -/]*[@-~]');
+  static final _ansiOsc = RegExp(r'\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)');
+  static final _trailingSpace = RegExp(r'[ \t]+$');
 
   // Per-call options (format() is synchronous, so static state is safe).
   static int _maxString = 300;
   static bool _collapse = true;
+  static bool _cleanText = false;
+
+  /// Strips ANSI escapes, resolves `\r` progress bar overwrites, trims
+  /// trailing spaces, collapses excessive blank lines, and deduplicates `>= 3`
+  /// consecutive identical non-empty lines into `<line> (×N)`.
+  static String cleanPlainText(String raw) {
+    if (raw.isEmpty) return raw;
+    var text = raw.replaceAll(_ansiOsc, '').replaceAll(_ansiCsi, '');
+    text = text.replaceAll('\r\n', '\n');
+
+    final lines = text.split('\n');
+    final out = <String>[];
+    String? prevLine;
+    var repeatCount = 0;
+    var blankRun = 0;
+
+    void flushRepeat() {
+      if (prevLine == null) return;
+      if (repeatCount >= 3) {
+        out.add('$prevLine (×$repeatCount)');
+      } else {
+        for (var i = 0; i < repeatCount; i++) {
+          out.add(prevLine!);
+        }
+      }
+      prevLine = null;
+      repeatCount = 0;
+    }
+
+    for (final rawLine in lines) {
+      var line = rawLine;
+      if (line.contains('\r')) {
+        line = line.split('\r').last;
+      }
+      line = line.replaceFirst(_trailingSpace, '');
+
+      if (line.isEmpty) {
+        flushRepeat();
+        if (blankRun < 1) {
+          out.add('');
+        }
+        blankRun++;
+        continue;
+      }
+
+      blankRun = 0;
+      if (line == prevLine) {
+        repeatCount++;
+      } else {
+        flushRepeat();
+        prevLine = line;
+        repeatCount = 1;
+      }
+    }
+    flushRepeat();
+
+    return out.join('\n');
+  }
+
+  /// Preserves 60% head + 40% tail when [text] exceeds [maxChars], snapping
+  /// near line boundaries when possible so trailing error lines stay visible.
+  static String headTailTruncate(String text, int maxChars) {
+    if (maxChars <= 0 || text.length <= maxChars) return text;
+    if (maxChars < 120) return text.substring(0, maxChars);
+
+    final usable = (maxChars - 96).clamp(40, maxChars);
+    var headEnd = (usable * 0.6).floor();
+    final minHead = (headEnd * 0.5).floor();
+    final headNl = text.lastIndexOf('\n', headEnd);
+    if (headNl > minHead && headEnd - headNl <= 160) {
+      headEnd = headNl;
+    }
+
+    var tailStart = text.length - (usable - headEnd);
+    final tailLen = text.length - tailStart;
+    final maxTailNl = tailStart + 160;
+    final tailNl = text.indexOf('\n', tailStart);
+    if (tailNl != -1 &&
+        tailNl < maxTailNl &&
+        text.length - tailNl >= (tailLen * 0.5).floor()) {
+      tailStart = tailNl + 1;
+    }
+
+    final omitted = tailStart - headEnd;
+    if (omitted <= 0) return text;
+    final approxTokens = (omitted / 3.5).round();
+    return '${text.substring(0, headEnd)}\n'
+        '... [truncated $omitted chars (~$approxTokens tok); head+tail preserved] ...\n'
+        '${text.substring(tailStart)}';
+  }
 
   /// [maxString]: longer strings are cut (300 for small local models; remote
   /// models get more). [collapseWhitespace]: newlines in strings -> spaces.
@@ -19,15 +112,24 @@ class ToolResultFormatter {
     String raw, {
     int maxString = 300,
     bool collapseWhitespace = true,
+    int? maxChars,
+    bool cleanText = false,
   }) {
     _maxString = maxString;
     _collapse = collapseWhitespace;
+    _cleanText = cleanText;
     final value = _decode(raw.trim());
-    if (value == null) return raw;
+    if (value == null) {
+      final base = cleanText ? cleanPlainText(raw) : raw;
+      return maxChars != null ? headTailTruncate(base, maxChars) : base;
+    }
     final out = StringBuffer();
     _write(_unwrapMcp(value), out, 0, null);
     final s = out.toString().trimRight();
-    return s.isEmpty ? raw : s;
+    final formatted = s.isEmpty
+        ? (cleanText ? cleanPlainText(raw) : raw)
+        : s;
+    return maxChars != null ? headTailTruncate(formatted, maxChars) : formatted;
   }
 
   static Object? _decode(String s) {
@@ -70,10 +172,36 @@ class ToolResultFormatter {
     if (v is Map && v.isEmpty) return '{} (empty)';
     if (v is String && v.trim().isEmpty) return '(empty string)';
     if (v is String) {
-      final t = _collapse ? v.replaceAll(RegExp(r'\s+'), ' ').trim() : v.trim();
+      var t = _collapse ? v.replaceAll(RegExp(r'\s+'), ' ').trim() : v.trim();
+      if (_cleanText && !_collapse) {
+        t = cleanPlainText(t);
+      }
       return t.length > _maxString ? '${t.substring(0, _maxString)}…' : t;
     }
     return '$v';
+  }
+
+  static List<String>? _tabularColumns(List items) {
+    if (items.length < 4) return null;
+    final cols = <String>[];
+    final seen = <String>{};
+    for (final item in items) {
+      if (item is! Map) return null;
+      for (final entry in item.entries) {
+        final v = entry.value;
+        if (_isEmpty(v)) continue;
+        if (!_isScalar(v)) return null;
+        if (v is String && v.contains('\n')) return null;
+        final cell = _scalar(v);
+        if (cell.length > 120) return null;
+        final k = '${entry.key}';
+        if (seen.add(k)) {
+          cols.add(k);
+          if (cols.length > 10) return null;
+        }
+      }
+    }
+    return cols.length >= 2 ? cols : null;
   }
 
   static void _write(Object? v, StringBuffer out, int depth, String? key) {
@@ -91,6 +219,21 @@ class ToolResultFormatter {
       final items = v.where((e) => !_isEmpty(e)).toList();
       if (items.every(_isScalar) && items.length <= _inlineListMax) {
         out.writeln('$pad$label${items.map(_scalar).join(', ')}');
+        return;
+      }
+      final cols = _tabularColumns(items);
+      if (cols != null) {
+        out.writeln(
+          '$pad${key ?? 'items'} (${items.length}) [${cols.join(' | ')}]:',
+        );
+        final rowPad = '$pad  ';
+        for (final row in items.cast<Map>()) {
+          final cells = [
+            for (final c in cols)
+              _isEmpty(row[c]) ? '-' : _scalar(row[c]).replaceAll('|', '¦'),
+          ];
+          out.writeln('$rowPad${cells.join(' | ')}');
+        }
         return;
       }
       if (key != null) out.writeln('$pad$key (${items.length}):');
