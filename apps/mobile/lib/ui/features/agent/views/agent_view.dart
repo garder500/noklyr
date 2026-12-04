@@ -4,8 +4,13 @@ import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
+import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 
-/// AI Agent streaming chat, structured tool-call display & live approval prompts.
+/// Full Mobile AI Agent Harness UI:
+/// - 1-tap Conversations sheet (resume, rename, new thread, delete)
+/// - Antigravity-style Execution Mode pill (Policy / Ask / Auto) in header
+/// - Live Token & Prompt Cache hit % bar + Context Compaction
+/// - External MCP Servers & Assistant management
 class AgentView extends StatefulWidget {
   const AgentView({
     super.key,
@@ -37,6 +42,98 @@ class _AgentViewState extends State<AgentView> {
     );
   }
 
+  void _openExternalMcp() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ExternalMcpServersView(viewModel: widget.viewModel),
+      ),
+    );
+  }
+
+  Future<void> _showConversationsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => ListenableBuilder(
+        listenable: widget.viewModel,
+        builder: (ctx, _) {
+          final convs = widget.viewModel.conversations;
+          final activeId = widget.viewModel.selectedConversation?.id;
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Conversations',
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const Spacer(),
+                      FilledButton(
+                        onPressed: () async {
+                          await widget.viewModel.newConversation();
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        },
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                        ),
+                        child: const Text('+ New Thread'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: convs.length,
+                      separatorBuilder: (_, _) => const Divider(),
+                      itemBuilder: (ctx, idx) {
+                        final c = convs[idx];
+                        final selected = c.id == activeId;
+                        return ListTile(
+                          dense: true,
+                          selected: selected,
+                          title: Text(
+                            c.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            'in:${c.inputTokens} · cache:${c.cacheHitPercent}% · out:${c.outputTokens}',
+                            style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () =>
+                                widget.viewModel.deleteConversation(c.id),
+                          ),
+                          onTap: () async {
+                            await widget.viewModel.selectConversation(c.id);
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _send() async {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty) return;
@@ -61,42 +158,97 @@ class _AgentViewState extends State<AgentView> {
       listenable: widget.viewModel,
       builder: (context, _) {
         final endpoint = widget.viewModel.selectedEndpoint;
+        final conv = widget.viewModel.selectedConversation;
         final messages = widget.viewModel.messages;
+        final tools = widget.viewModel.activeTools;
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Agent'),
+            leading: endpoint == null
+                ? null
+                : IconButton(
+                    tooltip: 'Conversations',
+                    onPressed: _showConversationsSheet,
+                    icon: const Icon(Icons.forum_outlined, size: 20),
+                  ),
+            title: endpoint == null
+                ? const Text('Agent')
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        conv?.title ?? endpoint.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${endpoint.label} · ${endpoint.kind.shortTag}',
+                        style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                      ),
+                    ],
+                  ),
             actions: [
-              if (endpoint != null)
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert, size: 20),
-                  onSelected: (value) {
-                    if (value == 'clear') widget.viewModel.clearChat();
-                    if (value == 'delete') {
+              if (endpoint != null &&
+                  endpoint.kind != AgentBackendKind.remoteGateway)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ActionChip(
+                    label: Text(
+                      endpoint.executionMode.label,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 10)
+                          .copyWith(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onPressed: widget.viewModel.cycleExecutionMode,
+                  ),
+                ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, size: 20),
+                onSelected: (value) {
+                  switch (value) {
+                    case 'new_agent':
+                      _openAddEndpoint();
+                    case 'mcp':
+                      _openExternalMcp();
+                    case 'compact':
+                      widget.viewModel.compactConversation();
+                    case 'clear':
+                      widget.viewModel.clearChat();
+                    case 'delete':
                       widget.viewModel.deleteSelectedEndpoint();
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'clear', child: Text('Clear chat')),
-                    PopupMenuItem(
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'new_agent',
+                    child: Text('+ New Assistant'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'mcp',
+                    child: Text('External MCP Servers'),
+                  ),
+                  if (endpoint != null) ...[
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: 'compact',
+                      child: Text('Compact context'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'clear',
+                      child: Text('Clear thread'),
+                    ),
+                    const PopupMenuItem(
                       value: 'delete',
-                      child: Text('Delete endpoint'),
+                      child: Text('Delete assistant'),
                     ),
                   ],
-                ),
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: FilledButton(
-                  onPressed: _openAddEndpoint,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    minimumSize: Size.zero,
-                  ),
-                  child: const Text('+ Agent'),
-                ),
+                ],
               ),
             ],
           ),
@@ -105,16 +257,16 @@ class _AgentViewState extends State<AgentView> {
               : endpoint == null
                   ? NoklyrEmptyState(
                       icon: Icons.hub_outlined,
-                      badge: 'WS / OpenAI · v0.1',
-                      title: 'No agent endpoint connected',
+                      badge: 'Claude / OpenAI / WS',
+                      title: 'No assistant configured',
                       subtitle:
-                          'Connect a remote agent gateway (ZeroClaw / custom WS/SSE harness) or any OpenAI-compatible API (Ollama, vLLM, OpenRouter) to stream chats and inspect tool calls.',
-                      actionLabel: '+ Add Agent Endpoint',
+                          'Add Anthropic Claude (with Prompt Caching), Ollama / OpenAI-compatible API, or a Remote Gateway. Link local SSH, S3, Memory, and External MCP tools directly on your phone.',
+                      actionLabel: '+ Add Assistant',
                       onAction: _openAddEndpoint,
                     )
                   : Column(
                       children: [
-                        // Endpoint selector strip
+                        // Assistant switcher + Token/Cache telemetry bar
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
@@ -126,35 +278,70 @@ class _AgentViewState extends State<AgentView> {
                               bottom: BorderSide(color: cs.outline),
                             ),
                           ),
-                          child: SizedBox(
-                            height: 34,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: widget.viewModel.endpoints.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 8),
-                              itemBuilder: (context, index) {
-                                final ep = widget.viewModel.endpoints[index];
-                                final selected = ep.id == endpoint.id;
-                                return ChoiceChip(
-                                  label: Text(
-                                    '${ep.label} · ${ep.kind == AgentBackendKind.remoteGateway ? 'WS' : 'API'}',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (widget.viewModel.endpoints.length > 1) ...[
+                                SizedBox(
+                                  height: 32,
+                                  child: ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount:
+                                        widget.viewModel.endpoints.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: 8),
+                                    itemBuilder: (context, index) {
+                                      final ep =
+                                          widget.viewModel.endpoints[index];
+                                      final selected = ep.id == endpoint.id;
+                                      return ChoiceChip(
+                                        label: Text(
+                                          '${ep.label} · ${ep.kind.shortTag}',
+                                          style: NoklyrTheme.monoStyle(
+                                            context,
+                                            fontSize: 10,
+                                          ).copyWith(
+                                            color: selected
+                                                ? cs.onPrimary
+                                                : cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        selected: selected,
+                                        selectedColor: cs.primary,
+                                        onSelected: (_) => widget.viewModel
+                                            .selectEndpoint(ep.id),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                              ],
+                              Row(
+                                children: [
+                                  Text(
+                                    '${tools.length} tools · in:${conv?.inputTokens ?? 0} · cache:${conv?.cacheHitPercent ?? 0}% · out:${conv?.outputTokens ?? 0}',
                                     style: NoklyrTheme.monoStyle(
                                       context,
-                                      fontSize: 11,
-                                    ).copyWith(
-                                      color: selected
-                                          ? cs.onPrimary
-                                          : cs.onSurfaceVariant,
+                                      fontSize: 10,
                                     ),
                                   ),
-                                  selected: selected,
-                                  selectedColor: cs.primary,
-                                  onSelected: (_) =>
-                                      widget.viewModel.selectEndpoint(ep.id),
-                                );
-                              },
-                            ),
+                                  const Spacer(),
+                                  InkWell(
+                                    onTap: _openExternalMcp,
+                                    child: Text(
+                                      'MCP (${widget.viewModel.mcpServers.length})',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 10,
+                                      ).copyWith(
+                                        color: cs.onSurface,
+                                        decoration: TextDecoration.underline,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
 
@@ -165,7 +352,8 @@ class _AgentViewState extends State<AgentView> {
                                   child: Padding(
                                     padding: const EdgeInsets.all(24),
                                     child: Text(
-                                      'Connected to ${endpoint.label}\n${endpoint.baseUrl}',
+                                      '${endpoint.label} (${endpoint.model ?? endpoint.kind.shortTag})\n'
+                                      'Mode: ${endpoint.executionMode.label} · ${tools.length} tools ready',
                                       textAlign: TextAlign.center,
                                       style: NoklyrTheme.monoStyle(
                                         context,
@@ -377,7 +565,7 @@ class _ToolCallCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: SelectableText(
-                  '\$ ${message.toolInput}',
+                  message.toolInput!,
                   style: NoklyrTheme.monoStyle(context, fontSize: 11),
                 ),
               ),
@@ -447,7 +635,7 @@ class _ApprovalCard extends StatelessWidget {
                 ),
                 Text(
                   status == ApprovalStatus.pending
-                      ? 'POLICY: CONFIRM'
+                      ? 'CONFIRM'
                       : status.name.toUpperCase(),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10)
                       .copyWith(color: statusColor, fontWeight: FontWeight.w600),

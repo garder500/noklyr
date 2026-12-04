@@ -1,16 +1,21 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/background_loop_service.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
+import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/main.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 
 void main() {
@@ -29,7 +34,32 @@ void main() {
       await storageVm.initialize();
 
       final agentRepo = AgentRepository(database: db);
-      final agentVm = AgentViewModel(repository: agentRepo);
+      final automationsRepo = AutomationsRepository(database: db);
+      final notifications = NotificationService(enabled: false);
+      final loopService = BackgroundLoopService(
+        automationsRepository: automationsRepo,
+        nodesRepository: repo,
+        agentRepository: agentRepo,
+        notificationService: notifications,
+      );
+      final automationsVm = AutomationsViewModel(
+        repository: automationsRepo,
+        notificationService: notifications,
+        loopService: loopService,
+      );
+      await automationsVm.initialize();
+
+      final toolsRegistry = LocalToolsRegistry(
+        nodesRepository: repo,
+        storageRepository: storageRepo,
+        agentRepository: agentRepo,
+        automationsRepository: automationsRepo,
+        notificationService: notifications,
+      );
+      final agentVm = AgentViewModel(
+        repository: agentRepo,
+        toolsRegistry: toolsRegistry,
+      );
       await agentVm.initialize();
       addTearDown(agentVm.dispose);
 
@@ -50,6 +80,7 @@ void main() {
           storageViewModel: storageVm,
           agentViewModel: agentVm,
           vaultViewModel: vaultVm,
+          automationsViewModel: automationsVm,
           sessionManager: sessionManager,
         ),
       );
@@ -113,7 +144,7 @@ void main() {
 
       await tester.tap(find.text('Agent'));
       await tester.pumpAndSettle();
-      expect(find.text('No agent endpoint connected'), findsOneWidget);
+      expect(find.text('No assistant configured'), findsOneWidget);
 
       await tester.tap(find.text('Vault'));
       await tester.pumpAndSettle();

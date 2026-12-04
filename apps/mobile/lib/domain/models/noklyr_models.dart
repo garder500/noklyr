@@ -36,20 +36,53 @@ enum SshAuthKind {
       );
 }
 
-/// Supported AI Agent backend protocols in v0.1.
+/// Supported AI Agent backend protocols.
 enum AgentBackendKind {
-  remoteGateway,
-  openAiCompatible;
+  anthropic,
+  openAiCompatible,
+  remoteGateway;
 
   String get label => switch (this) {
-        AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
+        AgentBackendKind.anthropic => 'Anthropic Claude API',
         AgentBackendKind.openAiCompatible => 'OpenAI-Compatible API',
+        AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
+      };
+
+  String get shortTag => switch (this) {
+        AgentBackendKind.anthropic => 'CLAUDE',
+        AgentBackendKind.openAiCompatible => 'OPENAI',
+        AgentBackendKind.remoteGateway => 'WS',
       };
 
   static AgentBackendKind fromName(String raw) =>
       AgentBackendKind.values.firstWhere(
         (v) => v.name == raw,
         orElse: () => AgentBackendKind.openAiCompatible,
+      );
+}
+
+/// Execution mode for the mobile Agent Harness (Antigravity-style mode selector).
+enum AgentExecutionMode {
+  policy,
+  ask,
+  auto;
+
+  String get label => switch (this) {
+        AgentExecutionMode.policy => 'Policy',
+        AgentExecutionMode.ask => 'Ask',
+        AgentExecutionMode.auto => 'Auto',
+      };
+
+  AgentExecutionMode get next => switch (this) {
+        AgentExecutionMode.policy => AgentExecutionMode.ask,
+        AgentExecutionMode.ask => AgentExecutionMode.auto,
+        AgentExecutionMode.auto => AgentExecutionMode.policy,
+      };
+
+  static AgentExecutionMode fromName(String raw) =>
+      AgentExecutionMode.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => AgentExecutionMode.policy,
       );
 }
 
@@ -436,7 +469,7 @@ class S3ObjectEntry {
   }
 }
 
-/// Immutable domain model for an AI Agent endpoint.
+/// Immutable domain model for an AI Agent / Assistant endpoint.
 class AgentEndpoint {
   const AgentEndpoint({
     required this.id,
@@ -446,6 +479,12 @@ class AgentEndpoint {
     this.model,
     this.apiKey,
     this.systemPrompt,
+    this.executionMode = AgentExecutionMode.policy,
+    this.maxSteps = 8,
+    this.enableLocalSshTools = true,
+    this.enableLocalS3Tools = true,
+    this.enableLocalMemoryTools = true,
+    this.enabledMcpServerIds = const [],
     required this.createdAt,
   });
 
@@ -456,6 +495,12 @@ class AgentEndpoint {
   final String? model;
   final String? apiKey;
   final String? systemPrompt;
+  final AgentExecutionMode executionMode;
+  final int maxSteps;
+  final bool enableLocalSshTools;
+  final bool enableLocalS3Tools;
+  final bool enableLocalMemoryTools;
+  final List<String> enabledMcpServerIds;
   final DateTime createdAt;
 
   AgentEndpoint copyWith({
@@ -465,6 +510,12 @@ class AgentEndpoint {
     String? model,
     String? apiKey,
     String? systemPrompt,
+    AgentExecutionMode? executionMode,
+    int? maxSteps,
+    bool? enableLocalSshTools,
+    bool? enableLocalS3Tools,
+    bool? enableLocalMemoryTools,
+    List<String>? enabledMcpServerIds,
   }) {
     return AgentEndpoint(
       id: id,
@@ -474,7 +525,70 @@ class AgentEndpoint {
       model: model ?? this.model,
       apiKey: apiKey ?? this.apiKey,
       systemPrompt: systemPrompt ?? this.systemPrompt,
+      executionMode: executionMode ?? this.executionMode,
+      maxSteps: maxSteps ?? this.maxSteps,
+      enableLocalSshTools: enableLocalSshTools ?? this.enableLocalSshTools,
+      enableLocalS3Tools: enableLocalS3Tools ?? this.enableLocalS3Tools,
+      enableLocalMemoryTools:
+          enableLocalMemoryTools ?? this.enableLocalMemoryTools,
+      enabledMcpServerIds: enabledMcpServerIds ?? this.enabledMcpServerIds,
       createdAt: createdAt,
+    );
+  }
+}
+
+/// Saved multi-turn conversation thread with token/cache accounting and deterministic tool snapshot.
+class AgentConversation {
+  const AgentConversation({
+    required this.id,
+    required this.endpointId,
+    required this.title,
+    this.toolSnapshotJson,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheCreationTokens = 0,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String endpointId;
+  final String title;
+  final String? toolSnapshotJson;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheCreationTokens;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  int get cacheHitPercent {
+    final totalInput = inputTokens + cacheReadTokens + cacheCreationTokens;
+    if (totalInput <= 0) return 0;
+    return ((cacheReadTokens / totalInput) * 100).round().clamp(0, 100);
+  }
+
+  AgentConversation copyWith({
+    String? title,
+    String? toolSnapshotJson,
+    int? inputTokens,
+    int? outputTokens,
+    int? cacheReadTokens,
+    int? cacheCreationTokens,
+    DateTime? updatedAt,
+  }) {
+    return AgentConversation(
+      id: id,
+      endpointId: endpointId,
+      title: title ?? this.title,
+      toolSnapshotJson: toolSnapshotJson ?? this.toolSnapshotJson,
+      inputTokens: inputTokens ?? this.inputTokens,
+      outputTokens: outputTokens ?? this.outputTokens,
+      cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
+      cacheCreationTokens: cacheCreationTokens ?? this.cacheCreationTokens,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }
@@ -485,8 +599,10 @@ class AgentMessage {
   const AgentMessage({
     required this.id,
     required this.endpointId,
+    required this.conversationId,
     required this.role,
     required this.content,
+    this.toolCallId,
     this.toolName,
     this.toolTarget,
     this.toolInput,
@@ -498,8 +614,10 @@ class AgentMessage {
 
   final String id;
   final String endpointId;
+  final String conversationId;
   final AgentMessageRole role;
   final String content;
+  final String? toolCallId;
   final String? toolName;
   final String? toolTarget;
   final String? toolInput;
@@ -516,8 +634,10 @@ class AgentMessage {
     return AgentMessage(
       id: id,
       endpointId: endpointId,
+      conversationId: conversationId,
       role: role,
       content: content ?? this.content,
+      toolCallId: toolCallId,
       toolName: toolName,
       toolTarget: toolTarget,
       toolInput: toolInput,
@@ -527,6 +647,203 @@ class AgentMessage {
       createdAt: createdAt,
     );
   }
+}
+
+/// External Streamable HTTP MCP server configured directly inside Noklyr mobile.
+class ExternalMcpServer {
+  const ExternalMcpServer({
+    required this.id,
+    required this.label,
+    required this.url,
+    this.authHeader,
+    this.defaultPolicy = ToolPolicy.confirm,
+    this.cachedToolsJson = '[]',
+    this.lastSyncedAt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String label;
+  final String url;
+  final String? authHeader;
+  final ToolPolicy defaultPolicy;
+  final String cachedToolsJson;
+  final DateTime? lastSyncedAt;
+  final DateTime createdAt;
+
+  ExternalMcpServer copyWith({
+    String? label,
+    String? url,
+    String? authHeader,
+    ToolPolicy? defaultPolicy,
+    String? cachedToolsJson,
+    DateTime? lastSyncedAt,
+  }) {
+    return ExternalMcpServer(
+      id: id,
+      label: label ?? this.label,
+      url: url ?? this.url,
+      authHeader: authHeader ?? this.authHeader,
+      defaultPolicy: defaultPolicy ?? this.defaultPolicy,
+      cachedToolsJson: cachedToolsJson ?? this.cachedToolsJson,
+      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// Persistent encrypted key-value memory entry for the personal mobile assistant.
+class AgentMemoryEntry {
+  const AgentMemoryEntry({
+    required this.key,
+    required this.value,
+    required this.updatedAt,
+  });
+
+  final String key;
+  final String value;
+  final DateTime updatedAt;
+}
+
+/// Source of a tool exposed to the LLM by the Noklyr mobile harness.
+enum HarnessToolSource {
+  localSsh,
+  localS3,
+  localMemory,
+  localAutomation,
+  externalMcp,
+}
+
+/// Type of local background automation or reminder.
+enum AutomationKind {
+  reminder,
+  sshCheck,
+  agentPrompt;
+
+  String get label => switch (this) {
+        AutomationKind.reminder => 'REMINDER',
+        AutomationKind.sshCheck => 'SSH LOOP',
+        AutomationKind.agentPrompt => 'AGENT LOOP',
+      };
+
+  static AutomationKind fromName(String raw) =>
+      AutomationKind.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => AutomationKind.reminder,
+      );
+}
+
+/// Notification trigger rule for background checks.
+enum NotifyCondition {
+  always,
+  onFailure;
+
+  static NotifyCondition fromName(String raw) =>
+      NotifyCondition.values.firstWhere(
+        (v) => v.name == raw,
+        orElse: () => NotifyCondition.always,
+      );
+}
+
+/// Persistent reminder or periodic background loop task stored in the encrypted Vault.
+class AutomationTask {
+  const AutomationTask({
+    required this.id,
+    required this.title,
+    required this.kind,
+    this.enabled = true,
+    this.intervalMinutes,
+    required this.nextRunAt,
+    this.targetNodeId,
+    this.targetEndpointId,
+    required this.commandOrPrompt,
+    this.notifyCondition = NotifyCondition.always,
+    this.lastRunAt,
+    this.lastStatus,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String title;
+  final AutomationKind kind;
+  final bool enabled;
+  final int? intervalMinutes;
+  final DateTime nextRunAt;
+  final String? targetNodeId;
+  final String? targetEndpointId;
+  final String commandOrPrompt;
+  final NotifyCondition notifyCondition;
+  final DateTime? lastRunAt;
+  final String? lastStatus;
+  final DateTime createdAt;
+
+  bool get isRecurring => intervalMinutes != null && intervalMinutes! > 0;
+
+  int get notificationId => id.hashCode & 0x7FFFFFFF;
+
+  AutomationTask copyWith({
+    String? title,
+    bool? enabled,
+    int? intervalMinutes,
+    DateTime? nextRunAt,
+    String? targetNodeId,
+    String? targetEndpointId,
+    String? commandOrPrompt,
+    NotifyCondition? notifyCondition,
+    DateTime? lastRunAt,
+    String? lastStatus,
+  }) {
+    return AutomationTask(
+      id: id,
+      title: title ?? this.title,
+      kind: kind,
+      enabled: enabled ?? this.enabled,
+      intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+      nextRunAt: nextRunAt ?? this.nextRunAt,
+      targetNodeId: targetNodeId ?? this.targetNodeId,
+      targetEndpointId: targetEndpointId ?? this.targetEndpointId,
+      commandOrPrompt: commandOrPrompt ?? this.commandOrPrompt,
+      notifyCondition: notifyCondition ?? this.notifyCondition,
+      lastRunAt: lastRunAt ?? this.lastRunAt,
+      lastStatus: lastStatus ?? this.lastStatus,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// Canonical tool definition sent to Anthropic or OpenAI APIs (sorted deterministically).
+class HarnessToolDefinition {
+  const HarnessToolDefinition({
+    required this.name,
+    required this.description,
+    required this.inputSchema,
+    required this.source,
+    this.mcpServerId,
+    this.remoteToolName,
+  });
+
+  final String name;
+  final String description;
+  final Map<String, dynamic> inputSchema;
+  final HarnessToolSource source;
+  final String? mcpServerId;
+  final String? remoteToolName;
+
+  Map<String, dynamic> toAnthropicJson({bool withCacheControl = false}) => {
+        'name': name,
+        'description': description,
+        'input_schema': inputSchema,
+        if (withCacheControl) 'cache_control': {'type': 'ephemeral'},
+      };
+
+  Map<String, dynamic> toOpenAiJson() => {
+        'type': 'function',
+        'function': {
+          'name': name,
+          'description': description,
+          'parameters': inputSchema,
+        },
+      };
 }
 
 /// Immutable domain model for a paired `noklyr-mcp` companion node.

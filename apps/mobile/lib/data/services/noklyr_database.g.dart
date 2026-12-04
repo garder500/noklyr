@@ -2659,6 +2659,85 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _executionModeMeta = const VerificationMeta(
+    'executionMode',
+  );
+  @override
+  late final GeneratedColumn<String> executionMode = GeneratedColumn<String>(
+    'execution_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('policy'),
+  );
+  static const VerificationMeta _maxStepsMeta = const VerificationMeta(
+    'maxSteps',
+  );
+  @override
+  late final GeneratedColumn<int> maxSteps = GeneratedColumn<int>(
+    'max_steps',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(8),
+  );
+  static const VerificationMeta _enableLocalSshToolsMeta =
+      const VerificationMeta('enableLocalSshTools');
+  @override
+  late final GeneratedColumn<bool> enableLocalSshTools = GeneratedColumn<bool>(
+    'enable_local_ssh_tools',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enable_local_ssh_tools" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _enableLocalS3ToolsMeta =
+      const VerificationMeta('enableLocalS3Tools');
+  @override
+  late final GeneratedColumn<bool> enableLocalS3Tools = GeneratedColumn<bool>(
+    'enable_local_s3_tools',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enable_local_s3_tools" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _enableLocalMemoryToolsMeta =
+      const VerificationMeta('enableLocalMemoryTools');
+  @override
+  late final GeneratedColumn<bool> enableLocalMemoryTools =
+      GeneratedColumn<bool>(
+        'enable_local_memory_tools',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("enable_local_memory_tools" IN (0, 1))',
+        ),
+        defaultValue: const Constant(true),
+      );
+  static const VerificationMeta _enabledMcpServerIdsJsonMeta =
+      const VerificationMeta('enabledMcpServerIdsJson');
+  @override
+  late final GeneratedColumn<String> enabledMcpServerIdsJson =
+      GeneratedColumn<String>(
+        'enabled_mcp_server_ids_json',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -2679,6 +2758,12 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     model,
     apiKey,
     systemPrompt,
+    executionMode,
+    maxSteps,
+    enableLocalSshTools,
+    enableLocalS3Tools,
+    enableLocalMemoryTools,
+    enabledMcpServerIdsJson,
     createdAt,
   ];
   @override
@@ -2743,6 +2828,57 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         ),
       );
     }
+    if (data.containsKey('execution_mode')) {
+      context.handle(
+        _executionModeMeta,
+        executionMode.isAcceptableOrUnknown(
+          data['execution_mode']!,
+          _executionModeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('max_steps')) {
+      context.handle(
+        _maxStepsMeta,
+        maxSteps.isAcceptableOrUnknown(data['max_steps']!, _maxStepsMeta),
+      );
+    }
+    if (data.containsKey('enable_local_ssh_tools')) {
+      context.handle(
+        _enableLocalSshToolsMeta,
+        enableLocalSshTools.isAcceptableOrUnknown(
+          data['enable_local_ssh_tools']!,
+          _enableLocalSshToolsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enable_local_s3_tools')) {
+      context.handle(
+        _enableLocalS3ToolsMeta,
+        enableLocalS3Tools.isAcceptableOrUnknown(
+          data['enable_local_s3_tools']!,
+          _enableLocalS3ToolsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enable_local_memory_tools')) {
+      context.handle(
+        _enableLocalMemoryToolsMeta,
+        enableLocalMemoryTools.isAcceptableOrUnknown(
+          data['enable_local_memory_tools']!,
+          _enableLocalMemoryToolsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enabled_mcp_server_ids_json')) {
+      context.handle(
+        _enabledMcpServerIdsJsonMeta,
+        enabledMcpServerIdsJson.isAcceptableOrUnknown(
+          data['enabled_mcp_server_ids_json']!,
+          _enabledMcpServerIdsJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -2791,6 +2927,30 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.string,
         data['${effectivePrefix}system_prompt'],
       ),
+      executionMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}execution_mode'],
+      )!,
+      maxSteps: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_steps'],
+      )!,
+      enableLocalSshTools: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enable_local_ssh_tools'],
+      )!,
+      enableLocalS3Tools: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enable_local_s3_tools'],
+      )!,
+      enableLocalMemoryTools: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enable_local_memory_tools'],
+      )!,
+      enabledMcpServerIdsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}enabled_mcp_server_ids_json'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -2813,6 +2973,12 @@ class AgentEndpointsTableData extends DataClass
   final String? model;
   final String? apiKey;
   final String? systemPrompt;
+  final String executionMode;
+  final int maxSteps;
+  final bool enableLocalSshTools;
+  final bool enableLocalS3Tools;
+  final bool enableLocalMemoryTools;
+  final String enabledMcpServerIdsJson;
   final DateTime createdAt;
   const AgentEndpointsTableData({
     required this.id,
@@ -2822,6 +2988,12 @@ class AgentEndpointsTableData extends DataClass
     this.model,
     this.apiKey,
     this.systemPrompt,
+    required this.executionMode,
+    required this.maxSteps,
+    required this.enableLocalSshTools,
+    required this.enableLocalS3Tools,
+    required this.enableLocalMemoryTools,
+    required this.enabledMcpServerIdsJson,
     required this.createdAt,
   });
   @override
@@ -2840,6 +3012,14 @@ class AgentEndpointsTableData extends DataClass
     if (!nullToAbsent || systemPrompt != null) {
       map['system_prompt'] = Variable<String>(systemPrompt);
     }
+    map['execution_mode'] = Variable<String>(executionMode);
+    map['max_steps'] = Variable<int>(maxSteps);
+    map['enable_local_ssh_tools'] = Variable<bool>(enableLocalSshTools);
+    map['enable_local_s3_tools'] = Variable<bool>(enableLocalS3Tools);
+    map['enable_local_memory_tools'] = Variable<bool>(enableLocalMemoryTools);
+    map['enabled_mcp_server_ids_json'] = Variable<String>(
+      enabledMcpServerIdsJson,
+    );
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -2859,6 +3039,12 @@ class AgentEndpointsTableData extends DataClass
       systemPrompt: systemPrompt == null && nullToAbsent
           ? const Value.absent()
           : Value(systemPrompt),
+      executionMode: Value(executionMode),
+      maxSteps: Value(maxSteps),
+      enableLocalSshTools: Value(enableLocalSshTools),
+      enableLocalS3Tools: Value(enableLocalS3Tools),
+      enableLocalMemoryTools: Value(enableLocalMemoryTools),
+      enabledMcpServerIdsJson: Value(enabledMcpServerIdsJson),
       createdAt: Value(createdAt),
     );
   }
@@ -2876,6 +3062,18 @@ class AgentEndpointsTableData extends DataClass
       model: serializer.fromJson<String?>(json['model']),
       apiKey: serializer.fromJson<String?>(json['apiKey']),
       systemPrompt: serializer.fromJson<String?>(json['systemPrompt']),
+      executionMode: serializer.fromJson<String>(json['executionMode']),
+      maxSteps: serializer.fromJson<int>(json['maxSteps']),
+      enableLocalSshTools: serializer.fromJson<bool>(
+        json['enableLocalSshTools'],
+      ),
+      enableLocalS3Tools: serializer.fromJson<bool>(json['enableLocalS3Tools']),
+      enableLocalMemoryTools: serializer.fromJson<bool>(
+        json['enableLocalMemoryTools'],
+      ),
+      enabledMcpServerIdsJson: serializer.fromJson<String>(
+        json['enabledMcpServerIdsJson'],
+      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -2890,6 +3088,14 @@ class AgentEndpointsTableData extends DataClass
       'model': serializer.toJson<String?>(model),
       'apiKey': serializer.toJson<String?>(apiKey),
       'systemPrompt': serializer.toJson<String?>(systemPrompt),
+      'executionMode': serializer.toJson<String>(executionMode),
+      'maxSteps': serializer.toJson<int>(maxSteps),
+      'enableLocalSshTools': serializer.toJson<bool>(enableLocalSshTools),
+      'enableLocalS3Tools': serializer.toJson<bool>(enableLocalS3Tools),
+      'enableLocalMemoryTools': serializer.toJson<bool>(enableLocalMemoryTools),
+      'enabledMcpServerIdsJson': serializer.toJson<String>(
+        enabledMcpServerIdsJson,
+      ),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -2902,6 +3108,12 @@ class AgentEndpointsTableData extends DataClass
     Value<String?> model = const Value.absent(),
     Value<String?> apiKey = const Value.absent(),
     Value<String?> systemPrompt = const Value.absent(),
+    String? executionMode,
+    int? maxSteps,
+    bool? enableLocalSshTools,
+    bool? enableLocalS3Tools,
+    bool? enableLocalMemoryTools,
+    String? enabledMcpServerIdsJson,
     DateTime? createdAt,
   }) => AgentEndpointsTableData(
     id: id ?? this.id,
@@ -2911,6 +3123,14 @@ class AgentEndpointsTableData extends DataClass
     model: model.present ? model.value : this.model,
     apiKey: apiKey.present ? apiKey.value : this.apiKey,
     systemPrompt: systemPrompt.present ? systemPrompt.value : this.systemPrompt,
+    executionMode: executionMode ?? this.executionMode,
+    maxSteps: maxSteps ?? this.maxSteps,
+    enableLocalSshTools: enableLocalSshTools ?? this.enableLocalSshTools,
+    enableLocalS3Tools: enableLocalS3Tools ?? this.enableLocalS3Tools,
+    enableLocalMemoryTools:
+        enableLocalMemoryTools ?? this.enableLocalMemoryTools,
+    enabledMcpServerIdsJson:
+        enabledMcpServerIdsJson ?? this.enabledMcpServerIdsJson,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
@@ -2924,6 +3144,22 @@ class AgentEndpointsTableData extends DataClass
       systemPrompt: data.systemPrompt.present
           ? data.systemPrompt.value
           : this.systemPrompt,
+      executionMode: data.executionMode.present
+          ? data.executionMode.value
+          : this.executionMode,
+      maxSteps: data.maxSteps.present ? data.maxSteps.value : this.maxSteps,
+      enableLocalSshTools: data.enableLocalSshTools.present
+          ? data.enableLocalSshTools.value
+          : this.enableLocalSshTools,
+      enableLocalS3Tools: data.enableLocalS3Tools.present
+          ? data.enableLocalS3Tools.value
+          : this.enableLocalS3Tools,
+      enableLocalMemoryTools: data.enableLocalMemoryTools.present
+          ? data.enableLocalMemoryTools.value
+          : this.enableLocalMemoryTools,
+      enabledMcpServerIdsJson: data.enabledMcpServerIdsJson.present
+          ? data.enabledMcpServerIdsJson.value
+          : this.enabledMcpServerIdsJson,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -2938,6 +3174,12 @@ class AgentEndpointsTableData extends DataClass
           ..write('model: $model, ')
           ..write('apiKey: $apiKey, ')
           ..write('systemPrompt: $systemPrompt, ')
+          ..write('executionMode: $executionMode, ')
+          ..write('maxSteps: $maxSteps, ')
+          ..write('enableLocalSshTools: $enableLocalSshTools, ')
+          ..write('enableLocalS3Tools: $enableLocalS3Tools, ')
+          ..write('enableLocalMemoryTools: $enableLocalMemoryTools, ')
+          ..write('enabledMcpServerIdsJson: $enabledMcpServerIdsJson, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -2952,6 +3194,12 @@ class AgentEndpointsTableData extends DataClass
     model,
     apiKey,
     systemPrompt,
+    executionMode,
+    maxSteps,
+    enableLocalSshTools,
+    enableLocalS3Tools,
+    enableLocalMemoryTools,
+    enabledMcpServerIdsJson,
     createdAt,
   );
   @override
@@ -2965,6 +3213,12 @@ class AgentEndpointsTableData extends DataClass
           other.model == this.model &&
           other.apiKey == this.apiKey &&
           other.systemPrompt == this.systemPrompt &&
+          other.executionMode == this.executionMode &&
+          other.maxSteps == this.maxSteps &&
+          other.enableLocalSshTools == this.enableLocalSshTools &&
+          other.enableLocalS3Tools == this.enableLocalS3Tools &&
+          other.enableLocalMemoryTools == this.enableLocalMemoryTools &&
+          other.enabledMcpServerIdsJson == this.enabledMcpServerIdsJson &&
           other.createdAt == this.createdAt);
 }
 
@@ -2977,6 +3231,12 @@ class AgentEndpointsTableCompanion
   final Value<String?> model;
   final Value<String?> apiKey;
   final Value<String?> systemPrompt;
+  final Value<String> executionMode;
+  final Value<int> maxSteps;
+  final Value<bool> enableLocalSshTools;
+  final Value<bool> enableLocalS3Tools;
+  final Value<bool> enableLocalMemoryTools;
+  final Value<String> enabledMcpServerIdsJson;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentEndpointsTableCompanion({
@@ -2987,6 +3247,12 @@ class AgentEndpointsTableCompanion
     this.model = const Value.absent(),
     this.apiKey = const Value.absent(),
     this.systemPrompt = const Value.absent(),
+    this.executionMode = const Value.absent(),
+    this.maxSteps = const Value.absent(),
+    this.enableLocalSshTools = const Value.absent(),
+    this.enableLocalS3Tools = const Value.absent(),
+    this.enableLocalMemoryTools = const Value.absent(),
+    this.enabledMcpServerIdsJson = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -2998,6 +3264,12 @@ class AgentEndpointsTableCompanion
     this.model = const Value.absent(),
     this.apiKey = const Value.absent(),
     this.systemPrompt = const Value.absent(),
+    this.executionMode = const Value.absent(),
+    this.maxSteps = const Value.absent(),
+    this.enableLocalSshTools = const Value.absent(),
+    this.enableLocalS3Tools = const Value.absent(),
+    this.enableLocalMemoryTools = const Value.absent(),
+    this.enabledMcpServerIdsJson = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -3013,6 +3285,12 @@ class AgentEndpointsTableCompanion
     Expression<String>? model,
     Expression<String>? apiKey,
     Expression<String>? systemPrompt,
+    Expression<String>? executionMode,
+    Expression<int>? maxSteps,
+    Expression<bool>? enableLocalSshTools,
+    Expression<bool>? enableLocalS3Tools,
+    Expression<bool>? enableLocalMemoryTools,
+    Expression<String>? enabledMcpServerIdsJson,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -3024,6 +3302,16 @@ class AgentEndpointsTableCompanion
       if (model != null) 'model': model,
       if (apiKey != null) 'api_key': apiKey,
       if (systemPrompt != null) 'system_prompt': systemPrompt,
+      if (executionMode != null) 'execution_mode': executionMode,
+      if (maxSteps != null) 'max_steps': maxSteps,
+      if (enableLocalSshTools != null)
+        'enable_local_ssh_tools': enableLocalSshTools,
+      if (enableLocalS3Tools != null)
+        'enable_local_s3_tools': enableLocalS3Tools,
+      if (enableLocalMemoryTools != null)
+        'enable_local_memory_tools': enableLocalMemoryTools,
+      if (enabledMcpServerIdsJson != null)
+        'enabled_mcp_server_ids_json': enabledMcpServerIdsJson,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3037,6 +3325,12 @@ class AgentEndpointsTableCompanion
     Value<String?>? model,
     Value<String?>? apiKey,
     Value<String?>? systemPrompt,
+    Value<String>? executionMode,
+    Value<int>? maxSteps,
+    Value<bool>? enableLocalSshTools,
+    Value<bool>? enableLocalS3Tools,
+    Value<bool>? enableLocalMemoryTools,
+    Value<String>? enabledMcpServerIdsJson,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -3048,6 +3342,14 @@ class AgentEndpointsTableCompanion
       model: model ?? this.model,
       apiKey: apiKey ?? this.apiKey,
       systemPrompt: systemPrompt ?? this.systemPrompt,
+      executionMode: executionMode ?? this.executionMode,
+      maxSteps: maxSteps ?? this.maxSteps,
+      enableLocalSshTools: enableLocalSshTools ?? this.enableLocalSshTools,
+      enableLocalS3Tools: enableLocalS3Tools ?? this.enableLocalS3Tools,
+      enableLocalMemoryTools:
+          enableLocalMemoryTools ?? this.enableLocalMemoryTools,
+      enabledMcpServerIdsJson:
+          enabledMcpServerIdsJson ?? this.enabledMcpServerIdsJson,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -3077,6 +3379,28 @@ class AgentEndpointsTableCompanion
     if (systemPrompt.present) {
       map['system_prompt'] = Variable<String>(systemPrompt.value);
     }
+    if (executionMode.present) {
+      map['execution_mode'] = Variable<String>(executionMode.value);
+    }
+    if (maxSteps.present) {
+      map['max_steps'] = Variable<int>(maxSteps.value);
+    }
+    if (enableLocalSshTools.present) {
+      map['enable_local_ssh_tools'] = Variable<bool>(enableLocalSshTools.value);
+    }
+    if (enableLocalS3Tools.present) {
+      map['enable_local_s3_tools'] = Variable<bool>(enableLocalS3Tools.value);
+    }
+    if (enableLocalMemoryTools.present) {
+      map['enable_local_memory_tools'] = Variable<bool>(
+        enableLocalMemoryTools.value,
+      );
+    }
+    if (enabledMcpServerIdsJson.present) {
+      map['enabled_mcp_server_ids_json'] = Variable<String>(
+        enabledMcpServerIdsJson.value,
+      );
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3096,7 +3420,650 @@ class AgentEndpointsTableCompanion
           ..write('model: $model, ')
           ..write('apiKey: $apiKey, ')
           ..write('systemPrompt: $systemPrompt, ')
+          ..write('executionMode: $executionMode, ')
+          ..write('maxSteps: $maxSteps, ')
+          ..write('enableLocalSshTools: $enableLocalSshTools, ')
+          ..write('enableLocalS3Tools: $enableLocalS3Tools, ')
+          ..write('enableLocalMemoryTools: $enableLocalMemoryTools, ')
+          ..write('enabledMcpServerIdsJson: $enabledMcpServerIdsJson, ')
           ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgentConversationsTableTable extends AgentConversationsTable
+    with TableInfo<$AgentConversationsTableTable, AgentConversationsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentConversationsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endpointIdMeta = const VerificationMeta(
+    'endpointId',
+  );
+  @override
+  late final GeneratedColumn<String> endpointId = GeneratedColumn<String>(
+    'endpoint_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _toolSnapshotJsonMeta = const VerificationMeta(
+    'toolSnapshotJson',
+  );
+  @override
+  late final GeneratedColumn<String> toolSnapshotJson = GeneratedColumn<String>(
+    'tool_snapshot_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _inputTokensMeta = const VerificationMeta(
+    'inputTokens',
+  );
+  @override
+  late final GeneratedColumn<int> inputTokens = GeneratedColumn<int>(
+    'input_tokens',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _outputTokensMeta = const VerificationMeta(
+    'outputTokens',
+  );
+  @override
+  late final GeneratedColumn<int> outputTokens = GeneratedColumn<int>(
+    'output_tokens',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _cacheReadTokensMeta = const VerificationMeta(
+    'cacheReadTokens',
+  );
+  @override
+  late final GeneratedColumn<int> cacheReadTokens = GeneratedColumn<int>(
+    'cache_read_tokens',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _cacheCreationTokensMeta =
+      const VerificationMeta('cacheCreationTokens');
+  @override
+  late final GeneratedColumn<int> cacheCreationTokens = GeneratedColumn<int>(
+    'cache_creation_tokens',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    endpointId,
+    title,
+    toolSnapshotJson,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_conversations_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AgentConversationsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('endpoint_id')) {
+      context.handle(
+        _endpointIdMeta,
+        endpointId.isAcceptableOrUnknown(data['endpoint_id']!, _endpointIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_endpointIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('tool_snapshot_json')) {
+      context.handle(
+        _toolSnapshotJsonMeta,
+        toolSnapshotJson.isAcceptableOrUnknown(
+          data['tool_snapshot_json']!,
+          _toolSnapshotJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('input_tokens')) {
+      context.handle(
+        _inputTokensMeta,
+        inputTokens.isAcceptableOrUnknown(
+          data['input_tokens']!,
+          _inputTokensMeta,
+        ),
+      );
+    }
+    if (data.containsKey('output_tokens')) {
+      context.handle(
+        _outputTokensMeta,
+        outputTokens.isAcceptableOrUnknown(
+          data['output_tokens']!,
+          _outputTokensMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cache_read_tokens')) {
+      context.handle(
+        _cacheReadTokensMeta,
+        cacheReadTokens.isAcceptableOrUnknown(
+          data['cache_read_tokens']!,
+          _cacheReadTokensMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cache_creation_tokens')) {
+      context.handle(
+        _cacheCreationTokensMeta,
+        cacheCreationTokens.isAcceptableOrUnknown(
+          data['cache_creation_tokens']!,
+          _cacheCreationTokensMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentConversationsTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentConversationsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      endpointId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endpoint_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      toolSnapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_snapshot_json'],
+      ),
+      inputTokens: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}input_tokens'],
+      )!,
+      outputTokens: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}output_tokens'],
+      )!,
+      cacheReadTokens: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cache_read_tokens'],
+      )!,
+      cacheCreationTokens: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}cache_creation_tokens'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AgentConversationsTableTable createAlias(String alias) {
+    return $AgentConversationsTableTable(attachedDatabase, alias);
+  }
+}
+
+class AgentConversationsTableData extends DataClass
+    implements Insertable<AgentConversationsTableData> {
+  final String id;
+  final String endpointId;
+  final String title;
+  final String? toolSnapshotJson;
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheCreationTokens;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const AgentConversationsTableData({
+    required this.id,
+    required this.endpointId,
+    required this.title,
+    this.toolSnapshotJson,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.cacheReadTokens,
+    required this.cacheCreationTokens,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['endpoint_id'] = Variable<String>(endpointId);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || toolSnapshotJson != null) {
+      map['tool_snapshot_json'] = Variable<String>(toolSnapshotJson);
+    }
+    map['input_tokens'] = Variable<int>(inputTokens);
+    map['output_tokens'] = Variable<int>(outputTokens);
+    map['cache_read_tokens'] = Variable<int>(cacheReadTokens);
+    map['cache_creation_tokens'] = Variable<int>(cacheCreationTokens);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  AgentConversationsTableCompanion toCompanion(bool nullToAbsent) {
+    return AgentConversationsTableCompanion(
+      id: Value(id),
+      endpointId: Value(endpointId),
+      title: Value(title),
+      toolSnapshotJson: toolSnapshotJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toolSnapshotJson),
+      inputTokens: Value(inputTokens),
+      outputTokens: Value(outputTokens),
+      cacheReadTokens: Value(cacheReadTokens),
+      cacheCreationTokens: Value(cacheCreationTokens),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory AgentConversationsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentConversationsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      endpointId: serializer.fromJson<String>(json['endpointId']),
+      title: serializer.fromJson<String>(json['title']),
+      toolSnapshotJson: serializer.fromJson<String?>(json['toolSnapshotJson']),
+      inputTokens: serializer.fromJson<int>(json['inputTokens']),
+      outputTokens: serializer.fromJson<int>(json['outputTokens']),
+      cacheReadTokens: serializer.fromJson<int>(json['cacheReadTokens']),
+      cacheCreationTokens: serializer.fromJson<int>(
+        json['cacheCreationTokens'],
+      ),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'endpointId': serializer.toJson<String>(endpointId),
+      'title': serializer.toJson<String>(title),
+      'toolSnapshotJson': serializer.toJson<String?>(toolSnapshotJson),
+      'inputTokens': serializer.toJson<int>(inputTokens),
+      'outputTokens': serializer.toJson<int>(outputTokens),
+      'cacheReadTokens': serializer.toJson<int>(cacheReadTokens),
+      'cacheCreationTokens': serializer.toJson<int>(cacheCreationTokens),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  AgentConversationsTableData copyWith({
+    String? id,
+    String? endpointId,
+    String? title,
+    Value<String?> toolSnapshotJson = const Value.absent(),
+    int? inputTokens,
+    int? outputTokens,
+    int? cacheReadTokens,
+    int? cacheCreationTokens,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => AgentConversationsTableData(
+    id: id ?? this.id,
+    endpointId: endpointId ?? this.endpointId,
+    title: title ?? this.title,
+    toolSnapshotJson: toolSnapshotJson.present
+        ? toolSnapshotJson.value
+        : this.toolSnapshotJson,
+    inputTokens: inputTokens ?? this.inputTokens,
+    outputTokens: outputTokens ?? this.outputTokens,
+    cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
+    cacheCreationTokens: cacheCreationTokens ?? this.cacheCreationTokens,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  AgentConversationsTableData copyWithCompanion(
+    AgentConversationsTableCompanion data,
+  ) {
+    return AgentConversationsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      endpointId: data.endpointId.present
+          ? data.endpointId.value
+          : this.endpointId,
+      title: data.title.present ? data.title.value : this.title,
+      toolSnapshotJson: data.toolSnapshotJson.present
+          ? data.toolSnapshotJson.value
+          : this.toolSnapshotJson,
+      inputTokens: data.inputTokens.present
+          ? data.inputTokens.value
+          : this.inputTokens,
+      outputTokens: data.outputTokens.present
+          ? data.outputTokens.value
+          : this.outputTokens,
+      cacheReadTokens: data.cacheReadTokens.present
+          ? data.cacheReadTokens.value
+          : this.cacheReadTokens,
+      cacheCreationTokens: data.cacheCreationTokens.present
+          ? data.cacheCreationTokens.value
+          : this.cacheCreationTokens,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentConversationsTableData(')
+          ..write('id: $id, ')
+          ..write('endpointId: $endpointId, ')
+          ..write('title: $title, ')
+          ..write('toolSnapshotJson: $toolSnapshotJson, ')
+          ..write('inputTokens: $inputTokens, ')
+          ..write('outputTokens: $outputTokens, ')
+          ..write('cacheReadTokens: $cacheReadTokens, ')
+          ..write('cacheCreationTokens: $cacheCreationTokens, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    endpointId,
+    title,
+    toolSnapshotJson,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentConversationsTableData &&
+          other.id == this.id &&
+          other.endpointId == this.endpointId &&
+          other.title == this.title &&
+          other.toolSnapshotJson == this.toolSnapshotJson &&
+          other.inputTokens == this.inputTokens &&
+          other.outputTokens == this.outputTokens &&
+          other.cacheReadTokens == this.cacheReadTokens &&
+          other.cacheCreationTokens == this.cacheCreationTokens &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class AgentConversationsTableCompanion
+    extends UpdateCompanion<AgentConversationsTableData> {
+  final Value<String> id;
+  final Value<String> endpointId;
+  final Value<String> title;
+  final Value<String?> toolSnapshotJson;
+  final Value<int> inputTokens;
+  final Value<int> outputTokens;
+  final Value<int> cacheReadTokens;
+  final Value<int> cacheCreationTokens;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const AgentConversationsTableCompanion({
+    this.id = const Value.absent(),
+    this.endpointId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.toolSnapshotJson = const Value.absent(),
+    this.inputTokens = const Value.absent(),
+    this.outputTokens = const Value.absent(),
+    this.cacheReadTokens = const Value.absent(),
+    this.cacheCreationTokens = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentConversationsTableCompanion.insert({
+    required String id,
+    required String endpointId,
+    required String title,
+    this.toolSnapshotJson = const Value.absent(),
+    this.inputTokens = const Value.absent(),
+    this.outputTokens = const Value.absent(),
+    this.cacheReadTokens = const Value.absent(),
+    this.cacheCreationTokens = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       endpointId = Value(endpointId),
+       title = Value(title),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<AgentConversationsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? endpointId,
+    Expression<String>? title,
+    Expression<String>? toolSnapshotJson,
+    Expression<int>? inputTokens,
+    Expression<int>? outputTokens,
+    Expression<int>? cacheReadTokens,
+    Expression<int>? cacheCreationTokens,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (endpointId != null) 'endpoint_id': endpointId,
+      if (title != null) 'title': title,
+      if (toolSnapshotJson != null) 'tool_snapshot_json': toolSnapshotJson,
+      if (inputTokens != null) 'input_tokens': inputTokens,
+      if (outputTokens != null) 'output_tokens': outputTokens,
+      if (cacheReadTokens != null) 'cache_read_tokens': cacheReadTokens,
+      if (cacheCreationTokens != null)
+        'cache_creation_tokens': cacheCreationTokens,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentConversationsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? endpointId,
+    Value<String>? title,
+    Value<String?>? toolSnapshotJson,
+    Value<int>? inputTokens,
+    Value<int>? outputTokens,
+    Value<int>? cacheReadTokens,
+    Value<int>? cacheCreationTokens,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return AgentConversationsTableCompanion(
+      id: id ?? this.id,
+      endpointId: endpointId ?? this.endpointId,
+      title: title ?? this.title,
+      toolSnapshotJson: toolSnapshotJson ?? this.toolSnapshotJson,
+      inputTokens: inputTokens ?? this.inputTokens,
+      outputTokens: outputTokens ?? this.outputTokens,
+      cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
+      cacheCreationTokens: cacheCreationTokens ?? this.cacheCreationTokens,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (endpointId.present) {
+      map['endpoint_id'] = Variable<String>(endpointId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (toolSnapshotJson.present) {
+      map['tool_snapshot_json'] = Variable<String>(toolSnapshotJson.value);
+    }
+    if (inputTokens.present) {
+      map['input_tokens'] = Variable<int>(inputTokens.value);
+    }
+    if (outputTokens.present) {
+      map['output_tokens'] = Variable<int>(outputTokens.value);
+    }
+    if (cacheReadTokens.present) {
+      map['cache_read_tokens'] = Variable<int>(cacheReadTokens.value);
+    }
+    if (cacheCreationTokens.present) {
+      map['cache_creation_tokens'] = Variable<int>(cacheCreationTokens.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentConversationsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('endpointId: $endpointId, ')
+          ..write('title: $title, ')
+          ..write('toolSnapshotJson: $toolSnapshotJson, ')
+          ..write('inputTokens: $inputTokens, ')
+          ..write('outputTokens: $outputTokens, ')
+          ..write('cacheReadTokens: $cacheReadTokens, ')
+          ..write('cacheCreationTokens: $cacheCreationTokens, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3129,6 +4096,18 @@ class $AgentMessagesTableTable extends AgentMessagesTable
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _conversationIdMeta = const VerificationMeta(
+    'conversationId',
+  );
+  @override
+  late final GeneratedColumn<String> conversationId = GeneratedColumn<String>(
+    'conversation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('default'),
+  );
   static const VerificationMeta _roleMeta = const VerificationMeta('role');
   @override
   late final GeneratedColumn<String> role = GeneratedColumn<String>(
@@ -3148,6 +4127,17 @@ class $AgentMessagesTableTable extends AgentMessagesTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
+  );
+  static const VerificationMeta _toolCallIdMeta = const VerificationMeta(
+    'toolCallId',
+  );
+  @override
+  late final GeneratedColumn<String> toolCallId = GeneratedColumn<String>(
+    'tool_call_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _toolNameMeta = const VerificationMeta(
     'toolName',
@@ -3230,8 +4220,10 @@ class $AgentMessagesTableTable extends AgentMessagesTable
   List<GeneratedColumn> get $columns => [
     id,
     endpointId,
+    conversationId,
     role,
     content,
+    toolCallId,
     toolName,
     toolTarget,
     toolInput,
@@ -3265,6 +4257,15 @@ class $AgentMessagesTableTable extends AgentMessagesTable
     } else if (isInserting) {
       context.missing(_endpointIdMeta);
     }
+    if (data.containsKey('conversation_id')) {
+      context.handle(
+        _conversationIdMeta,
+        conversationId.isAcceptableOrUnknown(
+          data['conversation_id']!,
+          _conversationIdMeta,
+        ),
+      );
+    }
     if (data.containsKey('role')) {
       context.handle(
         _roleMeta,
@@ -3280,6 +4281,15 @@ class $AgentMessagesTableTable extends AgentMessagesTable
       );
     } else if (isInserting) {
       context.missing(_contentMeta);
+    }
+    if (data.containsKey('tool_call_id')) {
+      context.handle(
+        _toolCallIdMeta,
+        toolCallId.isAcceptableOrUnknown(
+          data['tool_call_id']!,
+          _toolCallIdMeta,
+        ),
+      );
     }
     if (data.containsKey('tool_name')) {
       context.handle(
@@ -3345,6 +4355,10 @@ class $AgentMessagesTableTable extends AgentMessagesTable
         DriftSqlType.string,
         data['${effectivePrefix}endpoint_id'],
       )!,
+      conversationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conversation_id'],
+      )!,
       role: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}role'],
@@ -3353,6 +4367,10 @@ class $AgentMessagesTableTable extends AgentMessagesTable
         DriftSqlType.string,
         data['${effectivePrefix}content'],
       )!,
+      toolCallId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tool_call_id'],
+      ),
       toolName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}tool_name'],
@@ -3394,8 +4412,10 @@ class AgentMessagesTableData extends DataClass
     implements Insertable<AgentMessagesTableData> {
   final String id;
   final String endpointId;
+  final String conversationId;
   final String role;
   final String content;
+  final String? toolCallId;
   final String? toolName;
   final String? toolTarget;
   final String? toolInput;
@@ -3406,8 +4426,10 @@ class AgentMessagesTableData extends DataClass
   const AgentMessagesTableData({
     required this.id,
     required this.endpointId,
+    required this.conversationId,
     required this.role,
     required this.content,
+    this.toolCallId,
     this.toolName,
     this.toolTarget,
     this.toolInput,
@@ -3421,8 +4443,12 @@ class AgentMessagesTableData extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['endpoint_id'] = Variable<String>(endpointId);
+    map['conversation_id'] = Variable<String>(conversationId);
     map['role'] = Variable<String>(role);
     map['content'] = Variable<String>(content);
+    if (!nullToAbsent || toolCallId != null) {
+      map['tool_call_id'] = Variable<String>(toolCallId);
+    }
     if (!nullToAbsent || toolName != null) {
       map['tool_name'] = Variable<String>(toolName);
     }
@@ -3449,8 +4475,12 @@ class AgentMessagesTableData extends DataClass
     return AgentMessagesTableCompanion(
       id: Value(id),
       endpointId: Value(endpointId),
+      conversationId: Value(conversationId),
       role: Value(role),
       content: Value(content),
+      toolCallId: toolCallId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toolCallId),
       toolName: toolName == null && nullToAbsent
           ? const Value.absent()
           : Value(toolName),
@@ -3481,8 +4511,10 @@ class AgentMessagesTableData extends DataClass
     return AgentMessagesTableData(
       id: serializer.fromJson<String>(json['id']),
       endpointId: serializer.fromJson<String>(json['endpointId']),
+      conversationId: serializer.fromJson<String>(json['conversationId']),
       role: serializer.fromJson<String>(json['role']),
       content: serializer.fromJson<String>(json['content']),
+      toolCallId: serializer.fromJson<String?>(json['toolCallId']),
       toolName: serializer.fromJson<String?>(json['toolName']),
       toolTarget: serializer.fromJson<String?>(json['toolTarget']),
       toolInput: serializer.fromJson<String?>(json['toolInput']),
@@ -3498,8 +4530,10 @@ class AgentMessagesTableData extends DataClass
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'endpointId': serializer.toJson<String>(endpointId),
+      'conversationId': serializer.toJson<String>(conversationId),
       'role': serializer.toJson<String>(role),
       'content': serializer.toJson<String>(content),
+      'toolCallId': serializer.toJson<String?>(toolCallId),
       'toolName': serializer.toJson<String?>(toolName),
       'toolTarget': serializer.toJson<String?>(toolTarget),
       'toolInput': serializer.toJson<String?>(toolInput),
@@ -3513,8 +4547,10 @@ class AgentMessagesTableData extends DataClass
   AgentMessagesTableData copyWith({
     String? id,
     String? endpointId,
+    String? conversationId,
     String? role,
     String? content,
+    Value<String?> toolCallId = const Value.absent(),
     Value<String?> toolName = const Value.absent(),
     Value<String?> toolTarget = const Value.absent(),
     Value<String?> toolInput = const Value.absent(),
@@ -3525,8 +4561,10 @@ class AgentMessagesTableData extends DataClass
   }) => AgentMessagesTableData(
     id: id ?? this.id,
     endpointId: endpointId ?? this.endpointId,
+    conversationId: conversationId ?? this.conversationId,
     role: role ?? this.role,
     content: content ?? this.content,
+    toolCallId: toolCallId.present ? toolCallId.value : this.toolCallId,
     toolName: toolName.present ? toolName.value : this.toolName,
     toolTarget: toolTarget.present ? toolTarget.value : this.toolTarget,
     toolInput: toolInput.present ? toolInput.value : this.toolInput,
@@ -3543,8 +4581,14 @@ class AgentMessagesTableData extends DataClass
       endpointId: data.endpointId.present
           ? data.endpointId.value
           : this.endpointId,
+      conversationId: data.conversationId.present
+          ? data.conversationId.value
+          : this.conversationId,
       role: data.role.present ? data.role.value : this.role,
       content: data.content.present ? data.content.value : this.content,
+      toolCallId: data.toolCallId.present
+          ? data.toolCallId.value
+          : this.toolCallId,
       toolName: data.toolName.present ? data.toolName.value : this.toolName,
       toolTarget: data.toolTarget.present
           ? data.toolTarget.value
@@ -3568,8 +4612,10 @@ class AgentMessagesTableData extends DataClass
     return (StringBuffer('AgentMessagesTableData(')
           ..write('id: $id, ')
           ..write('endpointId: $endpointId, ')
+          ..write('conversationId: $conversationId, ')
           ..write('role: $role, ')
           ..write('content: $content, ')
+          ..write('toolCallId: $toolCallId, ')
           ..write('toolName: $toolName, ')
           ..write('toolTarget: $toolTarget, ')
           ..write('toolInput: $toolInput, ')
@@ -3585,8 +4631,10 @@ class AgentMessagesTableData extends DataClass
   int get hashCode => Object.hash(
     id,
     endpointId,
+    conversationId,
     role,
     content,
+    toolCallId,
     toolName,
     toolTarget,
     toolInput,
@@ -3601,8 +4649,10 @@ class AgentMessagesTableData extends DataClass
       (other is AgentMessagesTableData &&
           other.id == this.id &&
           other.endpointId == this.endpointId &&
+          other.conversationId == this.conversationId &&
           other.role == this.role &&
           other.content == this.content &&
+          other.toolCallId == this.toolCallId &&
           other.toolName == this.toolName &&
           other.toolTarget == this.toolTarget &&
           other.toolInput == this.toolInput &&
@@ -3616,8 +4666,10 @@ class AgentMessagesTableCompanion
     extends UpdateCompanion<AgentMessagesTableData> {
   final Value<String> id;
   final Value<String> endpointId;
+  final Value<String> conversationId;
   final Value<String> role;
   final Value<String> content;
+  final Value<String?> toolCallId;
   final Value<String?> toolName;
   final Value<String?> toolTarget;
   final Value<String?> toolInput;
@@ -3629,8 +4681,10 @@ class AgentMessagesTableCompanion
   const AgentMessagesTableCompanion({
     this.id = const Value.absent(),
     this.endpointId = const Value.absent(),
+    this.conversationId = const Value.absent(),
     this.role = const Value.absent(),
     this.content = const Value.absent(),
+    this.toolCallId = const Value.absent(),
     this.toolName = const Value.absent(),
     this.toolTarget = const Value.absent(),
     this.toolInput = const Value.absent(),
@@ -3643,8 +4697,10 @@ class AgentMessagesTableCompanion
   AgentMessagesTableCompanion.insert({
     required String id,
     required String endpointId,
+    this.conversationId = const Value.absent(),
     required String role,
     required String content,
+    this.toolCallId = const Value.absent(),
     this.toolName = const Value.absent(),
     this.toolTarget = const Value.absent(),
     this.toolInput = const Value.absent(),
@@ -3661,8 +4717,10 @@ class AgentMessagesTableCompanion
   static Insertable<AgentMessagesTableData> custom({
     Expression<String>? id,
     Expression<String>? endpointId,
+    Expression<String>? conversationId,
     Expression<String>? role,
     Expression<String>? content,
+    Expression<String>? toolCallId,
     Expression<String>? toolName,
     Expression<String>? toolTarget,
     Expression<String>? toolInput,
@@ -3675,8 +4733,10 @@ class AgentMessagesTableCompanion
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (endpointId != null) 'endpoint_id': endpointId,
+      if (conversationId != null) 'conversation_id': conversationId,
       if (role != null) 'role': role,
       if (content != null) 'content': content,
+      if (toolCallId != null) 'tool_call_id': toolCallId,
       if (toolName != null) 'tool_name': toolName,
       if (toolTarget != null) 'tool_target': toolTarget,
       if (toolInput != null) 'tool_input': toolInput,
@@ -3691,8 +4751,10 @@ class AgentMessagesTableCompanion
   AgentMessagesTableCompanion copyWith({
     Value<String>? id,
     Value<String>? endpointId,
+    Value<String>? conversationId,
     Value<String>? role,
     Value<String>? content,
+    Value<String?>? toolCallId,
     Value<String?>? toolName,
     Value<String?>? toolTarget,
     Value<String?>? toolInput,
@@ -3705,8 +4767,10 @@ class AgentMessagesTableCompanion
     return AgentMessagesTableCompanion(
       id: id ?? this.id,
       endpointId: endpointId ?? this.endpointId,
+      conversationId: conversationId ?? this.conversationId,
       role: role ?? this.role,
       content: content ?? this.content,
+      toolCallId: toolCallId ?? this.toolCallId,
       toolName: toolName ?? this.toolName,
       toolTarget: toolTarget ?? this.toolTarget,
       toolInput: toolInput ?? this.toolInput,
@@ -3727,11 +4791,17 @@ class AgentMessagesTableCompanion
     if (endpointId.present) {
       map['endpoint_id'] = Variable<String>(endpointId.value);
     }
+    if (conversationId.present) {
+      map['conversation_id'] = Variable<String>(conversationId.value);
+    }
     if (role.present) {
       map['role'] = Variable<String>(role.value);
     }
     if (content.present) {
       map['content'] = Variable<String>(content.value);
+    }
+    if (toolCallId.present) {
+      map['tool_call_id'] = Variable<String>(toolCallId.value);
     }
     if (toolName.present) {
       map['tool_name'] = Variable<String>(toolName.value);
@@ -3765,8 +4835,10 @@ class AgentMessagesTableCompanion
     return (StringBuffer('AgentMessagesTableCompanion(')
           ..write('id: $id, ')
           ..write('endpointId: $endpointId, ')
+          ..write('conversationId: $conversationId, ')
           ..write('role: $role, ')
           ..write('content: $content, ')
+          ..write('toolCallId: $toolCallId, ')
           ..write('toolName: $toolName, ')
           ..write('toolTarget: $toolTarget, ')
           ..write('toolInput: $toolInput, ')
@@ -3774,6 +4846,802 @@ class AgentMessagesTableCompanion
           ..write('approvalId: $approvalId, ')
           ..write('approvalStatus: $approvalStatus, ')
           ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ExternalMcpServersTableTable extends ExternalMcpServersTable
+    with TableInfo<$ExternalMcpServersTableTable, ExternalMcpServersTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ExternalMcpServersTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _urlMeta = const VerificationMeta('url');
+  @override
+  late final GeneratedColumn<String> url = GeneratedColumn<String>(
+    'url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authHeaderMeta = const VerificationMeta(
+    'authHeader',
+  );
+  @override
+  late final GeneratedColumn<String> authHeader = GeneratedColumn<String>(
+    'auth_header',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _defaultPolicyMeta = const VerificationMeta(
+    'defaultPolicy',
+  );
+  @override
+  late final GeneratedColumn<String> defaultPolicy = GeneratedColumn<String>(
+    'default_policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('confirm'),
+  );
+  static const VerificationMeta _cachedToolsJsonMeta = const VerificationMeta(
+    'cachedToolsJson',
+  );
+  @override
+  late final GeneratedColumn<String> cachedToolsJson = GeneratedColumn<String>(
+    'cached_tools_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _lastSyncedAtMeta = const VerificationMeta(
+    'lastSyncedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastSyncedAt = GeneratedColumn<DateTime>(
+    'last_synced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    label,
+    url,
+    authHeader,
+    defaultPolicy,
+    cachedToolsJson,
+    lastSyncedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'external_mcp_servers_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ExternalMcpServersTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('url')) {
+      context.handle(
+        _urlMeta,
+        url.isAcceptableOrUnknown(data['url']!, _urlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_urlMeta);
+    }
+    if (data.containsKey('auth_header')) {
+      context.handle(
+        _authHeaderMeta,
+        authHeader.isAcceptableOrUnknown(data['auth_header']!, _authHeaderMeta),
+      );
+    }
+    if (data.containsKey('default_policy')) {
+      context.handle(
+        _defaultPolicyMeta,
+        defaultPolicy.isAcceptableOrUnknown(
+          data['default_policy']!,
+          _defaultPolicyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cached_tools_json')) {
+      context.handle(
+        _cachedToolsJsonMeta,
+        cachedToolsJson.isAcceptableOrUnknown(
+          data['cached_tools_json']!,
+          _cachedToolsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_synced_at')) {
+      context.handle(
+        _lastSyncedAtMeta,
+        lastSyncedAt.isAcceptableOrUnknown(
+          data['last_synced_at']!,
+          _lastSyncedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ExternalMcpServersTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ExternalMcpServersTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      url: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}url'],
+      )!,
+      authHeader: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auth_header'],
+      ),
+      defaultPolicy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}default_policy'],
+      )!,
+      cachedToolsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cached_tools_json'],
+      )!,
+      lastSyncedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_synced_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ExternalMcpServersTableTable createAlias(String alias) {
+    return $ExternalMcpServersTableTable(attachedDatabase, alias);
+  }
+}
+
+class ExternalMcpServersTableData extends DataClass
+    implements Insertable<ExternalMcpServersTableData> {
+  final String id;
+  final String label;
+  final String url;
+  final String? authHeader;
+  final String defaultPolicy;
+  final String cachedToolsJson;
+  final DateTime? lastSyncedAt;
+  final DateTime createdAt;
+  const ExternalMcpServersTableData({
+    required this.id,
+    required this.label,
+    required this.url,
+    this.authHeader,
+    required this.defaultPolicy,
+    required this.cachedToolsJson,
+    this.lastSyncedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['label'] = Variable<String>(label);
+    map['url'] = Variable<String>(url);
+    if (!nullToAbsent || authHeader != null) {
+      map['auth_header'] = Variable<String>(authHeader);
+    }
+    map['default_policy'] = Variable<String>(defaultPolicy);
+    map['cached_tools_json'] = Variable<String>(cachedToolsJson);
+    if (!nullToAbsent || lastSyncedAt != null) {
+      map['last_synced_at'] = Variable<DateTime>(lastSyncedAt);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  ExternalMcpServersTableCompanion toCompanion(bool nullToAbsent) {
+    return ExternalMcpServersTableCompanion(
+      id: Value(id),
+      label: Value(label),
+      url: Value(url),
+      authHeader: authHeader == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authHeader),
+      defaultPolicy: Value(defaultPolicy),
+      cachedToolsJson: Value(cachedToolsJson),
+      lastSyncedAt: lastSyncedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastSyncedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory ExternalMcpServersTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ExternalMcpServersTableData(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String>(json['label']),
+      url: serializer.fromJson<String>(json['url']),
+      authHeader: serializer.fromJson<String?>(json['authHeader']),
+      defaultPolicy: serializer.fromJson<String>(json['defaultPolicy']),
+      cachedToolsJson: serializer.fromJson<String>(json['cachedToolsJson']),
+      lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String>(label),
+      'url': serializer.toJson<String>(url),
+      'authHeader': serializer.toJson<String?>(authHeader),
+      'defaultPolicy': serializer.toJson<String>(defaultPolicy),
+      'cachedToolsJson': serializer.toJson<String>(cachedToolsJson),
+      'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  ExternalMcpServersTableData copyWith({
+    String? id,
+    String? label,
+    String? url,
+    Value<String?> authHeader = const Value.absent(),
+    String? defaultPolicy,
+    String? cachedToolsJson,
+    Value<DateTime?> lastSyncedAt = const Value.absent(),
+    DateTime? createdAt,
+  }) => ExternalMcpServersTableData(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    url: url ?? this.url,
+    authHeader: authHeader.present ? authHeader.value : this.authHeader,
+    defaultPolicy: defaultPolicy ?? this.defaultPolicy,
+    cachedToolsJson: cachedToolsJson ?? this.cachedToolsJson,
+    lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  ExternalMcpServersTableData copyWithCompanion(
+    ExternalMcpServersTableCompanion data,
+  ) {
+    return ExternalMcpServersTableData(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      url: data.url.present ? data.url.value : this.url,
+      authHeader: data.authHeader.present
+          ? data.authHeader.value
+          : this.authHeader,
+      defaultPolicy: data.defaultPolicy.present
+          ? data.defaultPolicy.value
+          : this.defaultPolicy,
+      cachedToolsJson: data.cachedToolsJson.present
+          ? data.cachedToolsJson.value
+          : this.cachedToolsJson,
+      lastSyncedAt: data.lastSyncedAt.present
+          ? data.lastSyncedAt.value
+          : this.lastSyncedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExternalMcpServersTableData(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('url: $url, ')
+          ..write('authHeader: $authHeader, ')
+          ..write('defaultPolicy: $defaultPolicy, ')
+          ..write('cachedToolsJson: $cachedToolsJson, ')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    label,
+    url,
+    authHeader,
+    defaultPolicy,
+    cachedToolsJson,
+    lastSyncedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ExternalMcpServersTableData &&
+          other.id == this.id &&
+          other.label == this.label &&
+          other.url == this.url &&
+          other.authHeader == this.authHeader &&
+          other.defaultPolicy == this.defaultPolicy &&
+          other.cachedToolsJson == this.cachedToolsJson &&
+          other.lastSyncedAt == this.lastSyncedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class ExternalMcpServersTableCompanion
+    extends UpdateCompanion<ExternalMcpServersTableData> {
+  final Value<String> id;
+  final Value<String> label;
+  final Value<String> url;
+  final Value<String?> authHeader;
+  final Value<String> defaultPolicy;
+  final Value<String> cachedToolsJson;
+  final Value<DateTime?> lastSyncedAt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const ExternalMcpServersTableCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.url = const Value.absent(),
+    this.authHeader = const Value.absent(),
+    this.defaultPolicy = const Value.absent(),
+    this.cachedToolsJson = const Value.absent(),
+    this.lastSyncedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ExternalMcpServersTableCompanion.insert({
+    required String id,
+    required String label,
+    required String url,
+    this.authHeader = const Value.absent(),
+    this.defaultPolicy = const Value.absent(),
+    this.cachedToolsJson = const Value.absent(),
+    this.lastSyncedAt = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       label = Value(label),
+       url = Value(url),
+       createdAt = Value(createdAt);
+  static Insertable<ExternalMcpServersTableData> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<String>? url,
+    Expression<String>? authHeader,
+    Expression<String>? defaultPolicy,
+    Expression<String>? cachedToolsJson,
+    Expression<DateTime>? lastSyncedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (url != null) 'url': url,
+      if (authHeader != null) 'auth_header': authHeader,
+      if (defaultPolicy != null) 'default_policy': defaultPolicy,
+      if (cachedToolsJson != null) 'cached_tools_json': cachedToolsJson,
+      if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ExternalMcpServersTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? label,
+    Value<String>? url,
+    Value<String?>? authHeader,
+    Value<String>? defaultPolicy,
+    Value<String>? cachedToolsJson,
+    Value<DateTime?>? lastSyncedAt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return ExternalMcpServersTableCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      url: url ?? this.url,
+      authHeader: authHeader ?? this.authHeader,
+      defaultPolicy: defaultPolicy ?? this.defaultPolicy,
+      cachedToolsJson: cachedToolsJson ?? this.cachedToolsJson,
+      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (url.present) {
+      map['url'] = Variable<String>(url.value);
+    }
+    if (authHeader.present) {
+      map['auth_header'] = Variable<String>(authHeader.value);
+    }
+    if (defaultPolicy.present) {
+      map['default_policy'] = Variable<String>(defaultPolicy.value);
+    }
+    if (cachedToolsJson.present) {
+      map['cached_tools_json'] = Variable<String>(cachedToolsJson.value);
+    }
+    if (lastSyncedAt.present) {
+      map['last_synced_at'] = Variable<DateTime>(lastSyncedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExternalMcpServersTableCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('url: $url, ')
+          ..write('authHeader: $authHeader, ')
+          ..write('defaultPolicy: $defaultPolicy, ')
+          ..write('cachedToolsJson: $cachedToolsJson, ')
+          ..write('lastSyncedAt: $lastSyncedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $AgentMemoryTableTable extends AgentMemoryTable
+    with TableInfo<$AgentMemoryTableTable, AgentMemoryTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentMemoryTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_memory_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AgentMemoryTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  AgentMemoryTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentMemoryTableData(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AgentMemoryTableTable createAlias(String alias) {
+    return $AgentMemoryTableTable(attachedDatabase, alias);
+  }
+}
+
+class AgentMemoryTableData extends DataClass
+    implements Insertable<AgentMemoryTableData> {
+  final String key;
+  final String value;
+  final DateTime updatedAt;
+  const AgentMemoryTableData({
+    required this.key,
+    required this.value,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  AgentMemoryTableCompanion toCompanion(bool nullToAbsent) {
+    return AgentMemoryTableCompanion(
+      key: Value(key),
+      value: Value(value),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory AgentMemoryTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentMemoryTableData(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  AgentMemoryTableData copyWith({
+    String? key,
+    String? value,
+    DateTime? updatedAt,
+  }) => AgentMemoryTableData(
+    key: key ?? this.key,
+    value: value ?? this.value,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  AgentMemoryTableData copyWithCompanion(AgentMemoryTableCompanion data) {
+    return AgentMemoryTableData(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentMemoryTableData(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentMemoryTableData &&
+          other.key == this.key &&
+          other.value == this.value &&
+          other.updatedAt == this.updatedAt);
+}
+
+class AgentMemoryTableCompanion extends UpdateCompanion<AgentMemoryTableData> {
+  final Value<String> key;
+  final Value<String> value;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const AgentMemoryTableCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentMemoryTableCompanion.insert({
+    required String key,
+    required String value,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       value = Value(value),
+       updatedAt = Value(updatedAt);
+  static Insertable<AgentMemoryTableData> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentMemoryTableCompanion copyWith({
+    Value<String>? key,
+    Value<String>? value,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return AgentMemoryTableCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentMemoryTableCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4325,6 +6193,790 @@ class McpPeersTableCompanion extends UpdateCompanion<McpPeersTableData> {
   }
 }
 
+class $AutomationsTableTable extends AutomationsTable
+    with TableInfo<$AutomationsTableTable, AutomationsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AutomationsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _intervalMinutesMeta = const VerificationMeta(
+    'intervalMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> intervalMinutes = GeneratedColumn<int>(
+    'interval_minutes',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nextRunAtMeta = const VerificationMeta(
+    'nextRunAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> nextRunAt = GeneratedColumn<DateTime>(
+    'next_run_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetNodeIdMeta = const VerificationMeta(
+    'targetNodeId',
+  );
+  @override
+  late final GeneratedColumn<String> targetNodeId = GeneratedColumn<String>(
+    'target_node_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _targetEndpointIdMeta = const VerificationMeta(
+    'targetEndpointId',
+  );
+  @override
+  late final GeneratedColumn<String> targetEndpointId = GeneratedColumn<String>(
+    'target_endpoint_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _commandOrPromptMeta = const VerificationMeta(
+    'commandOrPrompt',
+  );
+  @override
+  late final GeneratedColumn<String> commandOrPrompt = GeneratedColumn<String>(
+    'command_or_prompt',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _notifyConditionMeta = const VerificationMeta(
+    'notifyCondition',
+  );
+  @override
+  late final GeneratedColumn<String> notifyCondition = GeneratedColumn<String>(
+    'notify_condition',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('always'),
+  );
+  static const VerificationMeta _lastRunAtMeta = const VerificationMeta(
+    'lastRunAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastRunAt = GeneratedColumn<DateTime>(
+    'last_run_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastStatusMeta = const VerificationMeta(
+    'lastStatus',
+  );
+  @override
+  late final GeneratedColumn<String> lastStatus = GeneratedColumn<String>(
+    'last_status',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    kind,
+    enabled,
+    intervalMinutes,
+    nextRunAt,
+    targetNodeId,
+    targetEndpointId,
+    commandOrPrompt,
+    notifyCondition,
+    lastRunAt,
+    lastStatus,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'automations_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AutomationsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
+    if (data.containsKey('interval_minutes')) {
+      context.handle(
+        _intervalMinutesMeta,
+        intervalMinutes.isAcceptableOrUnknown(
+          data['interval_minutes']!,
+          _intervalMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('next_run_at')) {
+      context.handle(
+        _nextRunAtMeta,
+        nextRunAt.isAcceptableOrUnknown(data['next_run_at']!, _nextRunAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nextRunAtMeta);
+    }
+    if (data.containsKey('target_node_id')) {
+      context.handle(
+        _targetNodeIdMeta,
+        targetNodeId.isAcceptableOrUnknown(
+          data['target_node_id']!,
+          _targetNodeIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('target_endpoint_id')) {
+      context.handle(
+        _targetEndpointIdMeta,
+        targetEndpointId.isAcceptableOrUnknown(
+          data['target_endpoint_id']!,
+          _targetEndpointIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('command_or_prompt')) {
+      context.handle(
+        _commandOrPromptMeta,
+        commandOrPrompt.isAcceptableOrUnknown(
+          data['command_or_prompt']!,
+          _commandOrPromptMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_commandOrPromptMeta);
+    }
+    if (data.containsKey('notify_condition')) {
+      context.handle(
+        _notifyConditionMeta,
+        notifyCondition.isAcceptableOrUnknown(
+          data['notify_condition']!,
+          _notifyConditionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_run_at')) {
+      context.handle(
+        _lastRunAtMeta,
+        lastRunAt.isAcceptableOrUnknown(data['last_run_at']!, _lastRunAtMeta),
+      );
+    }
+    if (data.containsKey('last_status')) {
+      context.handle(
+        _lastStatusMeta,
+        lastStatus.isAcceptableOrUnknown(data['last_status']!, _lastStatusMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AutomationsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AutomationsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+      intervalMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interval_minutes'],
+      ),
+      nextRunAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_run_at'],
+      )!,
+      targetNodeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_node_id'],
+      ),
+      targetEndpointId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_endpoint_id'],
+      ),
+      commandOrPrompt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}command_or_prompt'],
+      )!,
+      notifyCondition: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notify_condition'],
+      )!,
+      lastRunAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_run_at'],
+      ),
+      lastStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_status'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $AutomationsTableTable createAlias(String alias) {
+    return $AutomationsTableTable(attachedDatabase, alias);
+  }
+}
+
+class AutomationsTableData extends DataClass
+    implements Insertable<AutomationsTableData> {
+  final String id;
+  final String title;
+  final String kind;
+  final bool enabled;
+  final int? intervalMinutes;
+  final DateTime nextRunAt;
+  final String? targetNodeId;
+  final String? targetEndpointId;
+  final String commandOrPrompt;
+  final String notifyCondition;
+  final DateTime? lastRunAt;
+  final String? lastStatus;
+  final DateTime createdAt;
+  const AutomationsTableData({
+    required this.id,
+    required this.title,
+    required this.kind,
+    required this.enabled,
+    this.intervalMinutes,
+    required this.nextRunAt,
+    this.targetNodeId,
+    this.targetEndpointId,
+    required this.commandOrPrompt,
+    required this.notifyCondition,
+    this.lastRunAt,
+    this.lastStatus,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['kind'] = Variable<String>(kind);
+    map['enabled'] = Variable<bool>(enabled);
+    if (!nullToAbsent || intervalMinutes != null) {
+      map['interval_minutes'] = Variable<int>(intervalMinutes);
+    }
+    map['next_run_at'] = Variable<DateTime>(nextRunAt);
+    if (!nullToAbsent || targetNodeId != null) {
+      map['target_node_id'] = Variable<String>(targetNodeId);
+    }
+    if (!nullToAbsent || targetEndpointId != null) {
+      map['target_endpoint_id'] = Variable<String>(targetEndpointId);
+    }
+    map['command_or_prompt'] = Variable<String>(commandOrPrompt);
+    map['notify_condition'] = Variable<String>(notifyCondition);
+    if (!nullToAbsent || lastRunAt != null) {
+      map['last_run_at'] = Variable<DateTime>(lastRunAt);
+    }
+    if (!nullToAbsent || lastStatus != null) {
+      map['last_status'] = Variable<String>(lastStatus);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  AutomationsTableCompanion toCompanion(bool nullToAbsent) {
+    return AutomationsTableCompanion(
+      id: Value(id),
+      title: Value(title),
+      kind: Value(kind),
+      enabled: Value(enabled),
+      intervalMinutes: intervalMinutes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(intervalMinutes),
+      nextRunAt: Value(nextRunAt),
+      targetNodeId: targetNodeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetNodeId),
+      targetEndpointId: targetEndpointId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(targetEndpointId),
+      commandOrPrompt: Value(commandOrPrompt),
+      notifyCondition: Value(notifyCondition),
+      lastRunAt: lastRunAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastRunAt),
+      lastStatus: lastStatus == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastStatus),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory AutomationsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AutomationsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      kind: serializer.fromJson<String>(json['kind']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      intervalMinutes: serializer.fromJson<int?>(json['intervalMinutes']),
+      nextRunAt: serializer.fromJson<DateTime>(json['nextRunAt']),
+      targetNodeId: serializer.fromJson<String?>(json['targetNodeId']),
+      targetEndpointId: serializer.fromJson<String?>(json['targetEndpointId']),
+      commandOrPrompt: serializer.fromJson<String>(json['commandOrPrompt']),
+      notifyCondition: serializer.fromJson<String>(json['notifyCondition']),
+      lastRunAt: serializer.fromJson<DateTime?>(json['lastRunAt']),
+      lastStatus: serializer.fromJson<String?>(json['lastStatus']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'kind': serializer.toJson<String>(kind),
+      'enabled': serializer.toJson<bool>(enabled),
+      'intervalMinutes': serializer.toJson<int?>(intervalMinutes),
+      'nextRunAt': serializer.toJson<DateTime>(nextRunAt),
+      'targetNodeId': serializer.toJson<String?>(targetNodeId),
+      'targetEndpointId': serializer.toJson<String?>(targetEndpointId),
+      'commandOrPrompt': serializer.toJson<String>(commandOrPrompt),
+      'notifyCondition': serializer.toJson<String>(notifyCondition),
+      'lastRunAt': serializer.toJson<DateTime?>(lastRunAt),
+      'lastStatus': serializer.toJson<String?>(lastStatus),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  AutomationsTableData copyWith({
+    String? id,
+    String? title,
+    String? kind,
+    bool? enabled,
+    Value<int?> intervalMinutes = const Value.absent(),
+    DateTime? nextRunAt,
+    Value<String?> targetNodeId = const Value.absent(),
+    Value<String?> targetEndpointId = const Value.absent(),
+    String? commandOrPrompt,
+    String? notifyCondition,
+    Value<DateTime?> lastRunAt = const Value.absent(),
+    Value<String?> lastStatus = const Value.absent(),
+    DateTime? createdAt,
+  }) => AutomationsTableData(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    kind: kind ?? this.kind,
+    enabled: enabled ?? this.enabled,
+    intervalMinutes: intervalMinutes.present
+        ? intervalMinutes.value
+        : this.intervalMinutes,
+    nextRunAt: nextRunAt ?? this.nextRunAt,
+    targetNodeId: targetNodeId.present ? targetNodeId.value : this.targetNodeId,
+    targetEndpointId: targetEndpointId.present
+        ? targetEndpointId.value
+        : this.targetEndpointId,
+    commandOrPrompt: commandOrPrompt ?? this.commandOrPrompt,
+    notifyCondition: notifyCondition ?? this.notifyCondition,
+    lastRunAt: lastRunAt.present ? lastRunAt.value : this.lastRunAt,
+    lastStatus: lastStatus.present ? lastStatus.value : this.lastStatus,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  AutomationsTableData copyWithCompanion(AutomationsTableCompanion data) {
+    return AutomationsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      intervalMinutes: data.intervalMinutes.present
+          ? data.intervalMinutes.value
+          : this.intervalMinutes,
+      nextRunAt: data.nextRunAt.present ? data.nextRunAt.value : this.nextRunAt,
+      targetNodeId: data.targetNodeId.present
+          ? data.targetNodeId.value
+          : this.targetNodeId,
+      targetEndpointId: data.targetEndpointId.present
+          ? data.targetEndpointId.value
+          : this.targetEndpointId,
+      commandOrPrompt: data.commandOrPrompt.present
+          ? data.commandOrPrompt.value
+          : this.commandOrPrompt,
+      notifyCondition: data.notifyCondition.present
+          ? data.notifyCondition.value
+          : this.notifyCondition,
+      lastRunAt: data.lastRunAt.present ? data.lastRunAt.value : this.lastRunAt,
+      lastStatus: data.lastStatus.present
+          ? data.lastStatus.value
+          : this.lastStatus,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AutomationsTableData(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('kind: $kind, ')
+          ..write('enabled: $enabled, ')
+          ..write('intervalMinutes: $intervalMinutes, ')
+          ..write('nextRunAt: $nextRunAt, ')
+          ..write('targetNodeId: $targetNodeId, ')
+          ..write('targetEndpointId: $targetEndpointId, ')
+          ..write('commandOrPrompt: $commandOrPrompt, ')
+          ..write('notifyCondition: $notifyCondition, ')
+          ..write('lastRunAt: $lastRunAt, ')
+          ..write('lastStatus: $lastStatus, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    kind,
+    enabled,
+    intervalMinutes,
+    nextRunAt,
+    targetNodeId,
+    targetEndpointId,
+    commandOrPrompt,
+    notifyCondition,
+    lastRunAt,
+    lastStatus,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AutomationsTableData &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.kind == this.kind &&
+          other.enabled == this.enabled &&
+          other.intervalMinutes == this.intervalMinutes &&
+          other.nextRunAt == this.nextRunAt &&
+          other.targetNodeId == this.targetNodeId &&
+          other.targetEndpointId == this.targetEndpointId &&
+          other.commandOrPrompt == this.commandOrPrompt &&
+          other.notifyCondition == this.notifyCondition &&
+          other.lastRunAt == this.lastRunAt &&
+          other.lastStatus == this.lastStatus &&
+          other.createdAt == this.createdAt);
+}
+
+class AutomationsTableCompanion extends UpdateCompanion<AutomationsTableData> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String> kind;
+  final Value<bool> enabled;
+  final Value<int?> intervalMinutes;
+  final Value<DateTime> nextRunAt;
+  final Value<String?> targetNodeId;
+  final Value<String?> targetEndpointId;
+  final Value<String> commandOrPrompt;
+  final Value<String> notifyCondition;
+  final Value<DateTime?> lastRunAt;
+  final Value<String?> lastStatus;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const AutomationsTableCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.intervalMinutes = const Value.absent(),
+    this.nextRunAt = const Value.absent(),
+    this.targetNodeId = const Value.absent(),
+    this.targetEndpointId = const Value.absent(),
+    this.commandOrPrompt = const Value.absent(),
+    this.notifyCondition = const Value.absent(),
+    this.lastRunAt = const Value.absent(),
+    this.lastStatus = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AutomationsTableCompanion.insert({
+    required String id,
+    required String title,
+    required String kind,
+    this.enabled = const Value.absent(),
+    this.intervalMinutes = const Value.absent(),
+    required DateTime nextRunAt,
+    this.targetNodeId = const Value.absent(),
+    this.targetEndpointId = const Value.absent(),
+    required String commandOrPrompt,
+    this.notifyCondition = const Value.absent(),
+    this.lastRunAt = const Value.absent(),
+    this.lastStatus = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       kind = Value(kind),
+       nextRunAt = Value(nextRunAt),
+       commandOrPrompt = Value(commandOrPrompt),
+       createdAt = Value(createdAt);
+  static Insertable<AutomationsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? kind,
+    Expression<bool>? enabled,
+    Expression<int>? intervalMinutes,
+    Expression<DateTime>? nextRunAt,
+    Expression<String>? targetNodeId,
+    Expression<String>? targetEndpointId,
+    Expression<String>? commandOrPrompt,
+    Expression<String>? notifyCondition,
+    Expression<DateTime>? lastRunAt,
+    Expression<String>? lastStatus,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (kind != null) 'kind': kind,
+      if (enabled != null) 'enabled': enabled,
+      if (intervalMinutes != null) 'interval_minutes': intervalMinutes,
+      if (nextRunAt != null) 'next_run_at': nextRunAt,
+      if (targetNodeId != null) 'target_node_id': targetNodeId,
+      if (targetEndpointId != null) 'target_endpoint_id': targetEndpointId,
+      if (commandOrPrompt != null) 'command_or_prompt': commandOrPrompt,
+      if (notifyCondition != null) 'notify_condition': notifyCondition,
+      if (lastRunAt != null) 'last_run_at': lastRunAt,
+      if (lastStatus != null) 'last_status': lastStatus,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AutomationsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? kind,
+    Value<bool>? enabled,
+    Value<int?>? intervalMinutes,
+    Value<DateTime>? nextRunAt,
+    Value<String?>? targetNodeId,
+    Value<String?>? targetEndpointId,
+    Value<String>? commandOrPrompt,
+    Value<String>? notifyCondition,
+    Value<DateTime?>? lastRunAt,
+    Value<String?>? lastStatus,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return AutomationsTableCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      kind: kind ?? this.kind,
+      enabled: enabled ?? this.enabled,
+      intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+      nextRunAt: nextRunAt ?? this.nextRunAt,
+      targetNodeId: targetNodeId ?? this.targetNodeId,
+      targetEndpointId: targetEndpointId ?? this.targetEndpointId,
+      commandOrPrompt: commandOrPrompt ?? this.commandOrPrompt,
+      notifyCondition: notifyCondition ?? this.notifyCondition,
+      lastRunAt: lastRunAt ?? this.lastRunAt,
+      lastStatus: lastStatus ?? this.lastStatus,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (intervalMinutes.present) {
+      map['interval_minutes'] = Variable<int>(intervalMinutes.value);
+    }
+    if (nextRunAt.present) {
+      map['next_run_at'] = Variable<DateTime>(nextRunAt.value);
+    }
+    if (targetNodeId.present) {
+      map['target_node_id'] = Variable<String>(targetNodeId.value);
+    }
+    if (targetEndpointId.present) {
+      map['target_endpoint_id'] = Variable<String>(targetEndpointId.value);
+    }
+    if (commandOrPrompt.present) {
+      map['command_or_prompt'] = Variable<String>(commandOrPrompt.value);
+    }
+    if (notifyCondition.present) {
+      map['notify_condition'] = Variable<String>(notifyCondition.value);
+    }
+    if (lastRunAt.present) {
+      map['last_run_at'] = Variable<DateTime>(lastRunAt.value);
+    }
+    if (lastStatus.present) {
+      map['last_status'] = Variable<String>(lastStatus.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AutomationsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('kind: $kind, ')
+          ..write('enabled: $enabled, ')
+          ..write('intervalMinutes: $intervalMinutes, ')
+          ..write('nextRunAt: $nextRunAt, ')
+          ..write('targetNodeId: $targetNodeId, ')
+          ..write('targetEndpointId: $targetEndpointId, ')
+          ..write('commandOrPrompt: $commandOrPrompt, ')
+          ..write('notifyCondition: $notifyCondition, ')
+          ..write('lastRunAt: $lastRunAt, ')
+          ..write('lastStatus: $lastStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
@@ -4338,9 +6990,19 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   );
   late final $AgentEndpointsTableTable agentEndpointsTable =
       $AgentEndpointsTableTable(this);
+  late final $AgentConversationsTableTable agentConversationsTable =
+      $AgentConversationsTableTable(this);
   late final $AgentMessagesTableTable agentMessagesTable =
       $AgentMessagesTableTable(this);
+  late final $ExternalMcpServersTableTable externalMcpServersTable =
+      $ExternalMcpServersTableTable(this);
+  late final $AgentMemoryTableTable agentMemoryTable = $AgentMemoryTableTable(
+    this,
+  );
   late final $McpPeersTableTable mcpPeersTable = $McpPeersTableTable(this);
+  late final $AutomationsTableTable automationsTable = $AutomationsTableTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4351,8 +7013,12 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     sshSnippetsTable,
     s3ProfilesTable,
     agentEndpointsTable,
+    agentConversationsTable,
     agentMessagesTable,
+    externalMcpServersTable,
+    agentMemoryTable,
     mcpPeersTable,
+    automationsTable,
   ];
 }
 
@@ -5687,6 +8353,12 @@ typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
       Value<String?> model,
       Value<String?> apiKey,
       Value<String?> systemPrompt,
+      Value<String> executionMode,
+      Value<int> maxSteps,
+      Value<bool> enableLocalSshTools,
+      Value<bool> enableLocalS3Tools,
+      Value<bool> enableLocalMemoryTools,
+      Value<String> enabledMcpServerIdsJson,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -5699,6 +8371,12 @@ typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
       Value<String?> model,
       Value<String?> apiKey,
       Value<String?> systemPrompt,
+      Value<String> executionMode,
+      Value<int> maxSteps,
+      Value<bool> enableLocalSshTools,
+      Value<bool> enableLocalS3Tools,
+      Value<bool> enableLocalMemoryTools,
+      Value<String> enabledMcpServerIdsJson,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -5744,6 +8422,36 @@ class $$AgentEndpointsTableTableFilterComposer
 
   ColumnFilters<String> get systemPrompt => $composableBuilder(
     column: $table.systemPrompt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get executionMode => $composableBuilder(
+    column: $table.executionMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxSteps => $composableBuilder(
+    column: $table.maxSteps,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enableLocalSshTools => $composableBuilder(
+    column: $table.enableLocalSshTools,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enableLocalS3Tools => $composableBuilder(
+    column: $table.enableLocalS3Tools,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enableLocalMemoryTools => $composableBuilder(
+    column: $table.enableLocalMemoryTools,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get enabledMcpServerIdsJson => $composableBuilder(
+    column: $table.enabledMcpServerIdsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5797,6 +8505,36 @@ class $$AgentEndpointsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get executionMode => $composableBuilder(
+    column: $table.executionMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get maxSteps => $composableBuilder(
+    column: $table.maxSteps,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enableLocalSshTools => $composableBuilder(
+    column: $table.enableLocalSshTools,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enableLocalS3Tools => $composableBuilder(
+    column: $table.enableLocalS3Tools,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enableLocalMemoryTools => $composableBuilder(
+    column: $table.enableLocalMemoryTools,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get enabledMcpServerIdsJson => $composableBuilder(
+    column: $table.enabledMcpServerIdsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -5832,6 +8570,34 @@ class $$AgentEndpointsTableTableAnnotationComposer
 
   GeneratedColumn<String> get systemPrompt => $composableBuilder(
     column: $table.systemPrompt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get executionMode => $composableBuilder(
+    column: $table.executionMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get maxSteps =>
+      $composableBuilder(column: $table.maxSteps, builder: (column) => column);
+
+  GeneratedColumn<bool> get enableLocalSshTools => $composableBuilder(
+    column: $table.enableLocalSshTools,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enableLocalS3Tools => $composableBuilder(
+    column: $table.enableLocalS3Tools,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enableLocalMemoryTools => $composableBuilder(
+    column: $table.enableLocalMemoryTools,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get enabledMcpServerIdsJson => $composableBuilder(
+    column: $table.enabledMcpServerIdsJson,
     builder: (column) => column,
   );
 
@@ -5889,6 +8655,12 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String?> model = const Value.absent(),
                 Value<String?> apiKey = const Value.absent(),
                 Value<String?> systemPrompt = const Value.absent(),
+                Value<String> executionMode = const Value.absent(),
+                Value<int> maxSteps = const Value.absent(),
+                Value<bool> enableLocalSshTools = const Value.absent(),
+                Value<bool> enableLocalS3Tools = const Value.absent(),
+                Value<bool> enableLocalMemoryTools = const Value.absent(),
+                Value<String> enabledMcpServerIdsJson = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion(
@@ -5899,6 +8671,12 @@ class $$AgentEndpointsTableTableTableManager
                 model: model,
                 apiKey: apiKey,
                 systemPrompt: systemPrompt,
+                executionMode: executionMode,
+                maxSteps: maxSteps,
+                enableLocalSshTools: enableLocalSshTools,
+                enableLocalS3Tools: enableLocalS3Tools,
+                enableLocalMemoryTools: enableLocalMemoryTools,
+                enabledMcpServerIdsJson: enabledMcpServerIdsJson,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -5911,6 +8689,12 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String?> model = const Value.absent(),
                 Value<String?> apiKey = const Value.absent(),
                 Value<String?> systemPrompt = const Value.absent(),
+                Value<String> executionMode = const Value.absent(),
+                Value<int> maxSteps = const Value.absent(),
+                Value<bool> enableLocalSshTools = const Value.absent(),
+                Value<bool> enableLocalS3Tools = const Value.absent(),
+                Value<bool> enableLocalMemoryTools = const Value.absent(),
+                Value<String> enabledMcpServerIdsJson = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion.insert(
@@ -5921,6 +8705,12 @@ class $$AgentEndpointsTableTableTableManager
                 model: model,
                 apiKey: apiKey,
                 systemPrompt: systemPrompt,
+                executionMode: executionMode,
+                maxSteps: maxSteps,
+                enableLocalSshTools: enableLocalSshTools,
+                enableLocalS3Tools: enableLocalS3Tools,
+                enableLocalMemoryTools: enableLocalMemoryTools,
+                enabledMcpServerIdsJson: enabledMcpServerIdsJson,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -5965,12 +8755,352 @@ typedef $$AgentEndpointsTableTableProcessedTableManager =
       AgentEndpointsTableData,
       PrefetchHooks Function()
     >;
+typedef $$AgentConversationsTableTableCreateCompanionBuilder =
+    AgentConversationsTableCompanion Function({
+      required String id,
+      required String endpointId,
+      required String title,
+      Value<String?> toolSnapshotJson,
+      Value<int> inputTokens,
+      Value<int> outputTokens,
+      Value<int> cacheReadTokens,
+      Value<int> cacheCreationTokens,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$AgentConversationsTableTableUpdateCompanionBuilder =
+    AgentConversationsTableCompanion Function({
+      Value<String> id,
+      Value<String> endpointId,
+      Value<String> title,
+      Value<String?> toolSnapshotJson,
+      Value<int> inputTokens,
+      Value<int> outputTokens,
+      Value<int> cacheReadTokens,
+      Value<int> cacheCreationTokens,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$AgentConversationsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $AgentConversationsTableTable> {
+  $$AgentConversationsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get endpointId => $composableBuilder(
+    column: $table.endpointId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toolSnapshotJson => $composableBuilder(
+    column: $table.toolSnapshotJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get inputTokens => $composableBuilder(
+    column: $table.inputTokens,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get outputTokens => $composableBuilder(
+    column: $table.outputTokens,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cacheReadTokens => $composableBuilder(
+    column: $table.cacheReadTokens,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get cacheCreationTokens => $composableBuilder(
+    column: $table.cacheCreationTokens,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AgentConversationsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $AgentConversationsTableTable> {
+  $$AgentConversationsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get endpointId => $composableBuilder(
+    column: $table.endpointId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toolSnapshotJson => $composableBuilder(
+    column: $table.toolSnapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get inputTokens => $composableBuilder(
+    column: $table.inputTokens,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get outputTokens => $composableBuilder(
+    column: $table.outputTokens,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cacheReadTokens => $composableBuilder(
+    column: $table.cacheReadTokens,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get cacheCreationTokens => $composableBuilder(
+    column: $table.cacheCreationTokens,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AgentConversationsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $AgentConversationsTableTable> {
+  $$AgentConversationsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get endpointId => $composableBuilder(
+    column: $table.endpointId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get toolSnapshotJson => $composableBuilder(
+    column: $table.toolSnapshotJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get inputTokens => $composableBuilder(
+    column: $table.inputTokens,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get outputTokens => $composableBuilder(
+    column: $table.outputTokens,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get cacheReadTokens => $composableBuilder(
+    column: $table.cacheReadTokens,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get cacheCreationTokens => $composableBuilder(
+    column: $table.cacheCreationTokens,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$AgentConversationsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $AgentConversationsTableTable,
+          AgentConversationsTableData,
+          $$AgentConversationsTableTableFilterComposer,
+          $$AgentConversationsTableTableOrderingComposer,
+          $$AgentConversationsTableTableAnnotationComposer,
+          $$AgentConversationsTableTableCreateCompanionBuilder,
+          $$AgentConversationsTableTableUpdateCompanionBuilder,
+          (
+            AgentConversationsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $AgentConversationsTableTable,
+              AgentConversationsTableData
+            >,
+          ),
+          AgentConversationsTableData,
+          PrefetchHooks Function()
+        > {
+  $$AgentConversationsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $AgentConversationsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AgentConversationsTableTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$AgentConversationsTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$AgentConversationsTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> endpointId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> toolSnapshotJson = const Value.absent(),
+                Value<int> inputTokens = const Value.absent(),
+                Value<int> outputTokens = const Value.absent(),
+                Value<int> cacheReadTokens = const Value.absent(),
+                Value<int> cacheCreationTokens = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentConversationsTableCompanion(
+                id: id,
+                endpointId: endpointId,
+                title: title,
+                toolSnapshotJson: toolSnapshotJson,
+                inputTokens: inputTokens,
+                outputTokens: outputTokens,
+                cacheReadTokens: cacheReadTokens,
+                cacheCreationTokens: cacheCreationTokens,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String endpointId,
+                required String title,
+                Value<String?> toolSnapshotJson = const Value.absent(),
+                Value<int> inputTokens = const Value.absent(),
+                Value<int> outputTokens = const Value.absent(),
+                Value<int> cacheReadTokens = const Value.absent(),
+                Value<int> cacheCreationTokens = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentConversationsTableCompanion.insert(
+                id: id,
+                endpointId: endpointId,
+                title: title,
+                toolSnapshotJson: toolSnapshotJson,
+                inputTokens: inputTokens,
+                outputTokens: outputTokens,
+                cacheReadTokens: cacheReadTokens,
+                cacheCreationTokens: cacheCreationTokens,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $AgentConversationsTableTable,
+                    AgentConversationsTableData
+                  >(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $AgentConversationsTableTable,
+                    AgentConversationsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentConversationsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $AgentConversationsTableTable,
+      AgentConversationsTableData,
+      $$AgentConversationsTableTableFilterComposer,
+      $$AgentConversationsTableTableOrderingComposer,
+      $$AgentConversationsTableTableAnnotationComposer,
+      $$AgentConversationsTableTableCreateCompanionBuilder,
+      $$AgentConversationsTableTableUpdateCompanionBuilder,
+      (
+        AgentConversationsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $AgentConversationsTableTable,
+          AgentConversationsTableData
+        >,
+      ),
+      AgentConversationsTableData,
+      PrefetchHooks Function()
+    >;
 typedef $$AgentMessagesTableTableCreateCompanionBuilder =
     AgentMessagesTableCompanion Function({
       required String id,
       required String endpointId,
+      Value<String> conversationId,
       required String role,
       required String content,
+      Value<String?> toolCallId,
       Value<String?> toolName,
       Value<String?> toolTarget,
       Value<String?> toolInput,
@@ -5984,8 +9114,10 @@ typedef $$AgentMessagesTableTableUpdateCompanionBuilder =
     AgentMessagesTableCompanion Function({
       Value<String> id,
       Value<String> endpointId,
+      Value<String> conversationId,
       Value<String> role,
       Value<String> content,
+      Value<String?> toolCallId,
       Value<String?> toolName,
       Value<String?> toolTarget,
       Value<String?> toolInput,
@@ -6015,6 +9147,11 @@ class $$AgentMessagesTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get conversationId => $composableBuilder(
+    column: $table.conversationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get role => $composableBuilder(
     column: $table.role,
     builder: (column) => ColumnFilters(column),
@@ -6022,6 +9159,11 @@ class $$AgentMessagesTableTableFilterComposer
 
   ColumnFilters<String> get content => $composableBuilder(
     column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toolCallId => $composableBuilder(
+    column: $table.toolCallId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6080,6 +9222,11 @@ class $$AgentMessagesTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get conversationId => $composableBuilder(
+    column: $table.conversationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get role => $composableBuilder(
     column: $table.role,
     builder: (column) => ColumnOrderings(column),
@@ -6087,6 +9234,11 @@ class $$AgentMessagesTableTableOrderingComposer
 
   ColumnOrderings<String> get content => $composableBuilder(
     column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toolCallId => $composableBuilder(
+    column: $table.toolCallId,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -6143,11 +9295,21 @@ class $$AgentMessagesTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get conversationId => $composableBuilder(
+    column: $table.conversationId,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get role =>
       $composableBuilder(column: $table.role, builder: (column) => column);
 
   GeneratedColumn<String> get content =>
       $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<String> get toolCallId => $composableBuilder(
+    column: $table.toolCallId,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get toolName =>
       $composableBuilder(column: $table.toolName, builder: (column) => column);
@@ -6221,8 +9383,10 @@ class $$AgentMessagesTableTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> endpointId = const Value.absent(),
+                Value<String> conversationId = const Value.absent(),
                 Value<String> role = const Value.absent(),
                 Value<String> content = const Value.absent(),
+                Value<String?> toolCallId = const Value.absent(),
                 Value<String?> toolName = const Value.absent(),
                 Value<String?> toolTarget = const Value.absent(),
                 Value<String?> toolInput = const Value.absent(),
@@ -6234,8 +9398,10 @@ class $$AgentMessagesTableTableTableManager
               }) => AgentMessagesTableCompanion(
                 id: id,
                 endpointId: endpointId,
+                conversationId: conversationId,
                 role: role,
                 content: content,
+                toolCallId: toolCallId,
                 toolName: toolName,
                 toolTarget: toolTarget,
                 toolInput: toolInput,
@@ -6249,8 +9415,10 @@ class $$AgentMessagesTableTableTableManager
               ({
                 required String id,
                 required String endpointId,
+                Value<String> conversationId = const Value.absent(),
                 required String role,
                 required String content,
+                Value<String?> toolCallId = const Value.absent(),
                 Value<String?> toolName = const Value.absent(),
                 Value<String?> toolTarget = const Value.absent(),
                 Value<String?> toolInput = const Value.absent(),
@@ -6262,8 +9430,10 @@ class $$AgentMessagesTableTableTableManager
               }) => AgentMessagesTableCompanion.insert(
                 id: id,
                 endpointId: endpointId,
+                conversationId: conversationId,
                 role: role,
                 content: content,
+                toolCallId: toolCallId,
                 toolName: toolName,
                 toolTarget: toolTarget,
                 toolInput: toolInput,
@@ -6311,6 +9481,485 @@ typedef $$AgentMessagesTableTableProcessedTableManager =
         >,
       ),
       AgentMessagesTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$ExternalMcpServersTableTableCreateCompanionBuilder =
+    ExternalMcpServersTableCompanion Function({
+      required String id,
+      required String label,
+      required String url,
+      Value<String?> authHeader,
+      Value<String> defaultPolicy,
+      Value<String> cachedToolsJson,
+      Value<DateTime?> lastSyncedAt,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$ExternalMcpServersTableTableUpdateCompanionBuilder =
+    ExternalMcpServersTableCompanion Function({
+      Value<String> id,
+      Value<String> label,
+      Value<String> url,
+      Value<String?> authHeader,
+      Value<String> defaultPolicy,
+      Value<String> cachedToolsJson,
+      Value<DateTime?> lastSyncedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$ExternalMcpServersTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $ExternalMcpServersTableTable> {
+  $$ExternalMcpServersTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get authHeader => $composableBuilder(
+    column: $table.authHeader,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get defaultPolicy => $composableBuilder(
+    column: $table.defaultPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cachedToolsJson => $composableBuilder(
+    column: $table.cachedToolsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ExternalMcpServersTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $ExternalMcpServersTableTable> {
+  $$ExternalMcpServersTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get authHeader => $composableBuilder(
+    column: $table.authHeader,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get defaultPolicy => $composableBuilder(
+    column: $table.defaultPolicy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cachedToolsJson => $composableBuilder(
+    column: $table.cachedToolsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ExternalMcpServersTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $ExternalMcpServersTableTable> {
+  $$ExternalMcpServersTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<String> get url =>
+      $composableBuilder(column: $table.url, builder: (column) => column);
+
+  GeneratedColumn<String> get authHeader => $composableBuilder(
+    column: $table.authHeader,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get defaultPolicy => $composableBuilder(
+    column: $table.defaultPolicy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cachedToolsJson => $composableBuilder(
+    column: $table.cachedToolsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastSyncedAt => $composableBuilder(
+    column: $table.lastSyncedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$ExternalMcpServersTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $ExternalMcpServersTableTable,
+          ExternalMcpServersTableData,
+          $$ExternalMcpServersTableTableFilterComposer,
+          $$ExternalMcpServersTableTableOrderingComposer,
+          $$ExternalMcpServersTableTableAnnotationComposer,
+          $$ExternalMcpServersTableTableCreateCompanionBuilder,
+          $$ExternalMcpServersTableTableUpdateCompanionBuilder,
+          (
+            ExternalMcpServersTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $ExternalMcpServersTableTable,
+              ExternalMcpServersTableData
+            >,
+          ),
+          ExternalMcpServersTableData,
+          PrefetchHooks Function()
+        > {
+  $$ExternalMcpServersTableTableTableManager(
+    _$NoklyrDatabase db,
+    $ExternalMcpServersTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ExternalMcpServersTableTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$ExternalMcpServersTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ExternalMcpServersTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<String> url = const Value.absent(),
+                Value<String?> authHeader = const Value.absent(),
+                Value<String> defaultPolicy = const Value.absent(),
+                Value<String> cachedToolsJson = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ExternalMcpServersTableCompanion(
+                id: id,
+                label: label,
+                url: url,
+                authHeader: authHeader,
+                defaultPolicy: defaultPolicy,
+                cachedToolsJson: cachedToolsJson,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String label,
+                required String url,
+                Value<String?> authHeader = const Value.absent(),
+                Value<String> defaultPolicy = const Value.absent(),
+                Value<String> cachedToolsJson = const Value.absent(),
+                Value<DateTime?> lastSyncedAt = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ExternalMcpServersTableCompanion.insert(
+                id: id,
+                label: label,
+                url: url,
+                authHeader: authHeader,
+                defaultPolicy: defaultPolicy,
+                cachedToolsJson: cachedToolsJson,
+                lastSyncedAt: lastSyncedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $ExternalMcpServersTableTable,
+                    ExternalMcpServersTableData
+                  >(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $ExternalMcpServersTableTable,
+                    ExternalMcpServersTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ExternalMcpServersTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $ExternalMcpServersTableTable,
+      ExternalMcpServersTableData,
+      $$ExternalMcpServersTableTableFilterComposer,
+      $$ExternalMcpServersTableTableOrderingComposer,
+      $$ExternalMcpServersTableTableAnnotationComposer,
+      $$ExternalMcpServersTableTableCreateCompanionBuilder,
+      $$ExternalMcpServersTableTableUpdateCompanionBuilder,
+      (
+        ExternalMcpServersTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $ExternalMcpServersTableTable,
+          ExternalMcpServersTableData
+        >,
+      ),
+      ExternalMcpServersTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$AgentMemoryTableTableCreateCompanionBuilder =
+    AgentMemoryTableCompanion Function({
+      required String key,
+      required String value,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$AgentMemoryTableTableUpdateCompanionBuilder =
+    AgentMemoryTableCompanion Function({
+      Value<String> key,
+      Value<String> value,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$AgentMemoryTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $AgentMemoryTableTable> {
+  $$AgentMemoryTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AgentMemoryTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $AgentMemoryTableTable> {
+  $$AgentMemoryTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AgentMemoryTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $AgentMemoryTableTable> {
+  $$AgentMemoryTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$AgentMemoryTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $AgentMemoryTableTable,
+          AgentMemoryTableData,
+          $$AgentMemoryTableTableFilterComposer,
+          $$AgentMemoryTableTableOrderingComposer,
+          $$AgentMemoryTableTableAnnotationComposer,
+          $$AgentMemoryTableTableCreateCompanionBuilder,
+          $$AgentMemoryTableTableUpdateCompanionBuilder,
+          (
+            AgentMemoryTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $AgentMemoryTableTable,
+              AgentMemoryTableData
+            >,
+          ),
+          AgentMemoryTableData,
+          PrefetchHooks Function()
+        > {
+  $$AgentMemoryTableTableTableManager(
+    _$NoklyrDatabase db,
+    $AgentMemoryTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AgentMemoryTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AgentMemoryTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AgentMemoryTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentMemoryTableCompanion(
+                key: key,
+                value: value,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String value,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AgentMemoryTableCompanion.insert(
+                key: key,
+                value: value,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentMemoryTableTable, AgentMemoryTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $AgentMemoryTableTable,
+                    AgentMemoryTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentMemoryTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $AgentMemoryTableTable,
+      AgentMemoryTableData,
+      $$AgentMemoryTableTableFilterComposer,
+      $$AgentMemoryTableTableOrderingComposer,
+      $$AgentMemoryTableTableAnnotationComposer,
+      $$AgentMemoryTableTableCreateCompanionBuilder,
+      $$AgentMemoryTableTableUpdateCompanionBuilder,
+      (
+        AgentMemoryTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $AgentMemoryTableTable,
+          AgentMemoryTableData
+        >,
+      ),
+      AgentMemoryTableData,
       PrefetchHooks Function()
     >;
 typedef $$McpPeersTableTableCreateCompanionBuilder =
@@ -6597,6 +10246,391 @@ typedef $$McpPeersTableTableProcessedTableManager =
       McpPeersTableData,
       PrefetchHooks Function()
     >;
+typedef $$AutomationsTableTableCreateCompanionBuilder =
+    AutomationsTableCompanion Function({
+      required String id,
+      required String title,
+      required String kind,
+      Value<bool> enabled,
+      Value<int?> intervalMinutes,
+      required DateTime nextRunAt,
+      Value<String?> targetNodeId,
+      Value<String?> targetEndpointId,
+      required String commandOrPrompt,
+      Value<String> notifyCondition,
+      Value<DateTime?> lastRunAt,
+      Value<String?> lastStatus,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$AutomationsTableTableUpdateCompanionBuilder =
+    AutomationsTableCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> kind,
+      Value<bool> enabled,
+      Value<int?> intervalMinutes,
+      Value<DateTime> nextRunAt,
+      Value<String?> targetNodeId,
+      Value<String?> targetEndpointId,
+      Value<String> commandOrPrompt,
+      Value<String> notifyCondition,
+      Value<DateTime?> lastRunAt,
+      Value<String?> lastStatus,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$AutomationsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $AutomationsTableTable> {
+  $$AutomationsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get nextRunAt => $composableBuilder(
+    column: $table.nextRunAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetNodeId => $composableBuilder(
+    column: $table.targetNodeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetEndpointId => $composableBuilder(
+    column: $table.targetEndpointId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get commandOrPrompt => $composableBuilder(
+    column: $table.commandOrPrompt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notifyCondition => $composableBuilder(
+    column: $table.notifyCondition,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastRunAt => $composableBuilder(
+    column: $table.lastRunAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastStatus => $composableBuilder(
+    column: $table.lastStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AutomationsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $AutomationsTableTable> {
+  $$AutomationsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get nextRunAt => $composableBuilder(
+    column: $table.nextRunAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetNodeId => $composableBuilder(
+    column: $table.targetNodeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetEndpointId => $composableBuilder(
+    column: $table.targetEndpointId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get commandOrPrompt => $composableBuilder(
+    column: $table.commandOrPrompt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notifyCondition => $composableBuilder(
+    column: $table.notifyCondition,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastRunAt => $composableBuilder(
+    column: $table.lastRunAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastStatus => $composableBuilder(
+    column: $table.lastStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AutomationsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $AutomationsTableTable> {
+  $$AutomationsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<int> get intervalMinutes => $composableBuilder(
+    column: $table.intervalMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get nextRunAt =>
+      $composableBuilder(column: $table.nextRunAt, builder: (column) => column);
+
+  GeneratedColumn<String> get targetNodeId => $composableBuilder(
+    column: $table.targetNodeId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get targetEndpointId => $composableBuilder(
+    column: $table.targetEndpointId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get commandOrPrompt => $composableBuilder(
+    column: $table.commandOrPrompt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get notifyCondition => $composableBuilder(
+    column: $table.notifyCondition,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastRunAt =>
+      $composableBuilder(column: $table.lastRunAt, builder: (column) => column);
+
+  GeneratedColumn<String> get lastStatus => $composableBuilder(
+    column: $table.lastStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$AutomationsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $AutomationsTableTable,
+          AutomationsTableData,
+          $$AutomationsTableTableFilterComposer,
+          $$AutomationsTableTableOrderingComposer,
+          $$AutomationsTableTableAnnotationComposer,
+          $$AutomationsTableTableCreateCompanionBuilder,
+          $$AutomationsTableTableUpdateCompanionBuilder,
+          (
+            AutomationsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $AutomationsTableTable,
+              AutomationsTableData
+            >,
+          ),
+          AutomationsTableData,
+          PrefetchHooks Function()
+        > {
+  $$AutomationsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $AutomationsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AutomationsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AutomationsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AutomationsTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<int?> intervalMinutes = const Value.absent(),
+                Value<DateTime> nextRunAt = const Value.absent(),
+                Value<String?> targetNodeId = const Value.absent(),
+                Value<String?> targetEndpointId = const Value.absent(),
+                Value<String> commandOrPrompt = const Value.absent(),
+                Value<String> notifyCondition = const Value.absent(),
+                Value<DateTime?> lastRunAt = const Value.absent(),
+                Value<String?> lastStatus = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AutomationsTableCompanion(
+                id: id,
+                title: title,
+                kind: kind,
+                enabled: enabled,
+                intervalMinutes: intervalMinutes,
+                nextRunAt: nextRunAt,
+                targetNodeId: targetNodeId,
+                targetEndpointId: targetEndpointId,
+                commandOrPrompt: commandOrPrompt,
+                notifyCondition: notifyCondition,
+                lastRunAt: lastRunAt,
+                lastStatus: lastStatus,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String kind,
+                Value<bool> enabled = const Value.absent(),
+                Value<int?> intervalMinutes = const Value.absent(),
+                required DateTime nextRunAt,
+                Value<String?> targetNodeId = const Value.absent(),
+                Value<String?> targetEndpointId = const Value.absent(),
+                required String commandOrPrompt,
+                Value<String> notifyCondition = const Value.absent(),
+                Value<DateTime?> lastRunAt = const Value.absent(),
+                Value<String?> lastStatus = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => AutomationsTableCompanion.insert(
+                id: id,
+                title: title,
+                kind: kind,
+                enabled: enabled,
+                intervalMinutes: intervalMinutes,
+                nextRunAt: nextRunAt,
+                targetNodeId: targetNodeId,
+                targetEndpointId: targetEndpointId,
+                commandOrPrompt: commandOrPrompt,
+                notifyCondition: notifyCondition,
+                lastRunAt: lastRunAt,
+                lastStatus: lastStatus,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AutomationsTableTable, AutomationsTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $AutomationsTableTable,
+                    AutomationsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AutomationsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $AutomationsTableTable,
+      AutomationsTableData,
+      $$AutomationsTableTableFilterComposer,
+      $$AutomationsTableTableOrderingComposer,
+      $$AutomationsTableTableAnnotationComposer,
+      $$AutomationsTableTableCreateCompanionBuilder,
+      $$AutomationsTableTableUpdateCompanionBuilder,
+      (
+        AutomationsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $AutomationsTableTable,
+          AutomationsTableData
+        >,
+      ),
+      AutomationsTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -6611,8 +10645,22 @@ class $NoklyrDatabaseManager {
       $$S3ProfilesTableTableTableManager(_db, _db.s3ProfilesTable);
   $$AgentEndpointsTableTableTableManager get agentEndpointsTable =>
       $$AgentEndpointsTableTableTableManager(_db, _db.agentEndpointsTable);
+  $$AgentConversationsTableTableTableManager get agentConversationsTable =>
+      $$AgentConversationsTableTableTableManager(
+        _db,
+        _db.agentConversationsTable,
+      );
   $$AgentMessagesTableTableTableManager get agentMessagesTable =>
       $$AgentMessagesTableTableTableManager(_db, _db.agentMessagesTable);
+  $$ExternalMcpServersTableTableTableManager get externalMcpServersTable =>
+      $$ExternalMcpServersTableTableTableManager(
+        _db,
+        _db.externalMcpServersTable,
+      );
+  $$AgentMemoryTableTableTableManager get agentMemoryTable =>
+      $$AgentMemoryTableTableTableManager(_db, _db.agentMemoryTable);
   $$McpPeersTableTableTableManager get mcpPeersTable =>
       $$McpPeersTableTableTableManager(_db, _db.mcpPeersTable);
+  $$AutomationsTableTableTableManager get automationsTable =>
+      $$AutomationsTableTableTableManager(_db, _db.automationsTable);
 }

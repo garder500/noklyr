@@ -1,19 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/background_loop_service.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
+import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  final notificationService = NotificationService();
+  await notificationService.initialize();
+  await BackgroundLoopService.registerBackgroundLoop();
 
   final database = await NoklyrDatabase.openEncrypted();
   final nodesRepository = NodesRepository(database: database);
@@ -25,7 +34,31 @@ Future<void> main() async {
   await storageViewModel.initialize();
 
   final agentRepository = AgentRepository(database: database);
-  final agentViewModel = AgentViewModel(repository: agentRepository);
+  final automationsRepository = AutomationsRepository(database: database);
+  final backgroundLoopService = BackgroundLoopService(
+    automationsRepository: automationsRepository,
+    nodesRepository: nodesRepository,
+    agentRepository: agentRepository,
+    notificationService: notificationService,
+  );
+  final automationsViewModel = AutomationsViewModel(
+    repository: automationsRepository,
+    notificationService: notificationService,
+    loopService: backgroundLoopService,
+  );
+  await automationsViewModel.initialize();
+
+  final toolsRegistry = LocalToolsRegistry(
+    nodesRepository: nodesRepository,
+    storageRepository: storageRepository,
+    agentRepository: agentRepository,
+    automationsRepository: automationsRepository,
+    notificationService: notificationService,
+  );
+  final agentViewModel = AgentViewModel(
+    repository: agentRepository,
+    toolsRegistry: toolsRegistry,
+  );
   await agentViewModel.initialize();
 
   final mcpPeersRepository = McpPeersRepository(database: database);
@@ -42,6 +75,7 @@ Future<void> main() async {
       storageViewModel: storageViewModel,
       agentViewModel: agentViewModel,
       vaultViewModel: vaultViewModel,
+      automationsViewModel: automationsViewModel,
       sessionManager: sessionManager,
     ),
   );
@@ -56,6 +90,7 @@ class NoklyrApp extends StatelessWidget {
     required this.storageViewModel,
     required this.agentViewModel,
     required this.vaultViewModel,
+    required this.automationsViewModel,
     required this.sessionManager,
   });
 
@@ -65,6 +100,7 @@ class NoklyrApp extends StatelessWidget {
   final StorageViewModel storageViewModel;
   final AgentViewModel agentViewModel;
   final VaultViewModel vaultViewModel;
+  final AutomationsViewModel automationsViewModel;
   final SshSessionManager sessionManager;
 
   @override
@@ -85,6 +121,7 @@ class NoklyrApp extends StatelessWidget {
             storageViewModel: storageViewModel,
             agentViewModel: agentViewModel,
             vaultViewModel: vaultViewModel,
+            automationsViewModel: automationsViewModel,
             sessionManager: sessionManager,
           ),
         );

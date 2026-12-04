@@ -5,8 +5,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
-/// Unified streaming event emitted by both Agent backends
-/// (Remote Gateway WebSocket & OpenAI-compatible SSE).
+/// Unified streaming event emitted by Anthropic, OpenAI-compatible, and Gateway WS backends.
 sealed class AgentStreamEvent {
   const AgentStreamEvent();
 }
@@ -18,10 +17,12 @@ final class AgentTextDeltaEvent extends AgentStreamEvent {
 
 final class AgentToolCallEvent extends AgentStreamEvent {
   const AgentToolCallEvent({
+    this.toolCallId,
     required this.name,
     this.target,
     required this.input,
   });
+  final String? toolCallId;
   final String name;
   final String? target;
   final String input;
@@ -49,6 +50,19 @@ final class AgentApprovalRequestEvent extends AgentStreamEvent {
   final String input;
 }
 
+final class AgentUsageEvent extends AgentStreamEvent {
+  const AgentUsageEvent({
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.cacheCreationTokens = 0,
+  });
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int cacheCreationTokens;
+}
+
 final class AgentDoneEvent extends AgentStreamEvent {
   const AgentDoneEvent();
 }
@@ -59,8 +73,9 @@ final class AgentErrorEvent extends AgentStreamEvent {
 }
 
 /// Modular AI Agent transport service supporting:
-/// 1. OpenAI-compatible HTTP SSE (`/v1/chat/completions`, `stream: true`)
-/// 2. Remote Agent Gateway WebSocket (ZeroClaw / custom harness JSON events)
+/// 1. Anthropic Messages API (`/v1/messages`, streaming SSE, `tool_use`, 3-breakpoint Prompt Caching)
+/// 2. OpenAI-compatible HTTP SSE (`/v1/chat/completions`, `stream: true`, `tool_calls`)
+/// 3. Remote Agent Gateway WebSocket (ZeroClaw / custom harness JSON events)
 class AgentClientService {
   AgentClientService({http.Client? httpClient})
       : _http = httpClient ?? http.Client();
@@ -68,23 +83,278 @@ class AgentClientService {
   final http.Client _http;
   final Map<String, WebSocket> _sockets = {};
 
-  /// Streams completion events from an OpenAI-compatible HTTP endpoint.
+  // ---------------------------------------------------------------------------
+  // 1. Anthropic Messages API (with 3-breakpoint Prompt Caching)
+  // ---------------------------------------------------------------------------
+
+  /// Builds the Anthropic `/v1/messages` request payload with deterministic
+  /// `cache_control: {"type": "ephemeral"}` breakpoints on:
+  /// (1) the last tool definition, (2) the system prompt, (3) the penultimate message.
+  static Map<String, dynamic> buildAnthropicRequestBody({
+    required AgentEndpoint endpoint,
+    required List<AgentMessage> history,
+    List<HarnessToolDefinition> tools = const [],
+    int maxTokens = 4096,
+  }) {
+    final systemText = (endpoint.systemPrompt != null &&
+            endpoint.systemPrompt!.trim().isNotEmpty)
+        ? endpoint.systemPrompt!.trim()
+        : 'You are Noklyr, a concise local-first infrastructure & personal AI assistant.';
+
+    final anthropicTools = <Map<String, dynamic>>[];
+    for (var i = 0; i < tools.length; i++) {
+      anthropicTools.add(
+        tools[i].toAnthropicJson(withCacheControl: i == tools.length - 1),
+      );
+    }
+
+    final messages = <Map<String, dynamic>>[];
+    for (final msg in history) {
+      switch (msg.role) {
+        case AgentMessageRole.user:
+          messages.add({
+            'role': 'user',
+            'content': <Map<String, dynamic>>[
+              <String, dynamic>{'type': 'text', 'text': msg.content},
+            ],
+          });
+        case AgentMessageRole.assistant:
+          if (msg.content.isNotEmpty) {
+            messages.add({
+              'role': 'assistant',
+              'content': <Map<String, dynamic>>[
+                <String, dynamic>{'type': 'text', 'text': msg.content},
+              ],
+            });
+          }
+        case AgentMessageRole.tool:
+          final callId = msg.toolCallId ?? msg.id;
+          Map<String, dynamic> inputObj = {};
+          try {
+            final decoded = jsonDecode(msg.toolInput ?? '{}');
+            if (decoded is Map<String, dynamic>) inputObj = decoded;
+          } catch (_) {
+            inputObj = {'raw': msg.toolInput ?? ''};
+          }
+          messages.add({
+            'role': 'assistant',
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': callId,
+                'name': msg.toolName ?? 'tool',
+                'input': inputObj,
+              },
+            ],
+          });
+          if (msg.toolOutput != null) {
+            messages.add({
+              'role': 'user',
+              'content': [
+                {
+                  'type': 'tool_result',
+                  'tool_use_id': callId,
+                  'content': msg.toolOutput!,
+                },
+              ],
+            });
+          }
+        case AgentMessageRole.approval:
+          break;
+      }
+    }
+
+    // Breakpoint #3: mark the penultimate message block for ephemeral prefix caching.
+    if (messages.length >= 2) {
+      final targetMsg = messages[messages.length - 2];
+      final blocks = targetMsg['content'] as List<dynamic>;
+      if (blocks.isNotEmpty && blocks.last is Map<String, dynamic>) {
+        (blocks.last as Map<String, dynamic>)['cache_control'] = {
+          'type': 'ephemeral',
+        };
+      }
+    }
+
+    return {
+      'model': (endpoint.model == null || endpoint.model!.trim().isEmpty)
+          ? 'claude-sonnet-4-6'
+          : endpoint.model!.trim(),
+      'max_tokens': maxTokens,
+      'stream': true,
+      'system': [
+        {
+          'type': 'text',
+          'text': systemText,
+          'cache_control': {'type': 'ephemeral'},
+        },
+      ],
+      if (anthropicTools.isNotEmpty) 'tools': anthropicTools,
+      'messages': messages,
+    };
+  }
+
+  Stream<AgentStreamEvent> streamAnthropic({
+    required AgentEndpoint endpoint,
+    required List<AgentMessage> history,
+    List<HarnessToolDefinition> tools = const [],
+  }) async* {
+    final uri = _resolveAnthropicUri(endpoint.baseUrl);
+    final request = http.Request('POST', uri)
+      ..headers['Content-Type'] = 'application/json'
+      ..headers['Accept'] = 'text/event-stream'
+      ..headers['anthropic-version'] = '2023-06-01';
+
+    if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
+      request.headers['x-api-key'] = endpoint.apiKey!.trim();
+    }
+
+    request.body = jsonEncode(
+      buildAnthropicRequestBody(
+        endpoint: endpoint,
+        history: history,
+        tools: tools,
+      ),
+    );
+
+    final response = await _http.send(request);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = await response.stream.bytesToString();
+      yield AgentErrorEvent('Anthropic HTTP ${response.statusCode}: $body');
+      return;
+    }
+
+    String? activeToolId;
+    String? activeToolName;
+    final activeToolInputBuf = StringBuffer();
+
+    final lineStream = response.stream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+
+    await for (final rawLine in lineStream) {
+      final line = rawLine.trim();
+      if (!line.startsWith('data:')) continue;
+      final payload = line.substring(5).trim();
+      if (payload.isEmpty || payload == '[DONE]') continue;
+
+      try {
+        final decoded = jsonDecode(payload);
+        if (decoded is! Map<String, dynamic>) continue;
+        final type = decoded['type'] as String?;
+
+        switch (type) {
+          case 'message_start':
+            final msg = decoded['message'];
+            if (msg is Map<String, dynamic> && msg['usage'] is Map<String, dynamic>) {
+              final u = msg['usage'] as Map<String, dynamic>;
+              yield AgentUsageEvent(
+                inputTokens: (u['input_tokens'] as num?)?.toInt() ?? 0,
+                outputTokens: (u['output_tokens'] as num?)?.toInt() ?? 0,
+                cacheReadTokens:
+                    (u['cache_read_input_tokens'] as num?)?.toInt() ?? 0,
+                cacheCreationTokens:
+                    (u['cache_creation_input_tokens'] as num?)?.toInt() ?? 0,
+              );
+            }
+
+          case 'content_block_start':
+            final block = decoded['content_block'];
+            if (block is Map<String, dynamic> && block['type'] == 'tool_use') {
+              activeToolId = block['id']?.toString();
+              activeToolName = block['name']?.toString();
+              activeToolInputBuf.clear();
+            }
+
+          case 'content_block_delta':
+            final delta = decoded['delta'];
+            if (delta is Map<String, dynamic>) {
+              if (delta['type'] == 'text_delta') {
+                final text = delta['text']?.toString() ?? '';
+                if (text.isNotEmpty) yield AgentTextDeltaEvent(text);
+              } else if (delta['type'] == 'input_json_delta') {
+                activeToolInputBuf.write(delta['partial_json']?.toString() ?? '');
+              }
+            }
+
+          case 'content_block_stop':
+            if (activeToolName != null) {
+              yield AgentToolCallEvent(
+                toolCallId: activeToolId,
+                name: activeToolName,
+                input: activeToolInputBuf.isEmpty
+                    ? '{}'
+                    : activeToolInputBuf.toString(),
+              );
+              activeToolId = null;
+              activeToolName = null;
+              activeToolInputBuf.clear();
+            }
+
+          case 'message_delta':
+            final u = decoded['usage'];
+            if (u is Map<String, dynamic>) {
+              yield AgentUsageEvent(
+                outputTokens: (u['output_tokens'] as num?)?.toInt() ?? 0,
+              );
+            }
+
+          case 'message_stop':
+            yield const AgentDoneEvent();
+            return;
+
+          case 'error':
+            final err = decoded['error'];
+            yield AgentErrorEvent(err?.toString() ?? 'Anthropic stream error');
+            return;
+        }
+      } catch (_) {
+        // Ignore non-JSON SSE keepalives.
+      }
+    }
+    yield const AgentDoneEvent();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. OpenAI-Compatible HTTP SSE (with tool calling & usage)
+  // ---------------------------------------------------------------------------
+
   Stream<AgentStreamEvent> streamOpenAiCompatible({
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
+    List<HarnessToolDefinition> tools = const [],
   }) async* {
     final uri = _resolveOpenAiUri(endpoint.baseUrl);
-    final messages = <Map<String, String>>[
+    final messages = <Map<String, dynamic>>[
       if (endpoint.systemPrompt != null &&
           endpoint.systemPrompt!.trim().isNotEmpty)
         {'role': 'system', 'content': endpoint.systemPrompt!.trim()},
       for (final msg in history)
-        if (msg.role == AgentMessageRole.user ||
-            msg.role == AgentMessageRole.assistant)
+        if (msg.role == AgentMessageRole.user)
+          {'role': 'user', 'content': msg.content}
+        else if (msg.role == AgentMessageRole.assistant)
+          {'role': 'assistant', 'content': msg.content}
+        else if (msg.role == AgentMessageRole.tool) ...[
           {
-            'role': msg.role == AgentMessageRole.user ? 'user' : 'assistant',
-            'content': msg.content,
+            'role': 'assistant',
+            'content': null,
+            'tool_calls': [
+              {
+                'id': msg.toolCallId ?? msg.id,
+                'type': 'function',
+                'function': {
+                  'name': msg.toolName ?? 'tool',
+                  'arguments': msg.toolInput ?? '{}',
+                },
+              },
+            ],
           },
+          if (msg.toolOutput != null)
+            {
+              'role': 'tool',
+              'tool_call_id': msg.toolCallId ?? msg.id,
+              'content': msg.toolOutput!,
+            },
+        ],
     ];
 
     final request = http.Request('POST', uri)
@@ -100,7 +370,10 @@ class AgentClientService {
           ? 'gpt-4o-mini'
           : endpoint.model!.trim(),
       'stream': true,
+      'stream_options': {'include_usage': true},
       'messages': messages,
+      if (tools.isNotEmpty)
+        'tools': tools.map((t) => t.toOpenAiJson()).toList(),
     });
 
     final response = await _http.send(request);
@@ -110,21 +383,85 @@ class AgentClientService {
       return;
     }
 
+    // Accumulate streamed OpenAI tool_calls by index before emitting complete calls.
+    final pendingCalls = <int, ({String id, String name, StringBuffer args})>{};
+
     final lineStream = response.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter());
 
     await for (final line in lineStream) {
-      final event = parseOpenAiSseLine(line);
-      if (event != null) {
-        yield event;
-        if (event is AgentDoneEvent) return;
+      final trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      final payload = trimmed.substring(5).trim();
+      if (payload.isEmpty) continue;
+      if (payload == '[DONE]') break;
+
+      try {
+        final decoded = jsonDecode(payload);
+        if (decoded is! Map<String, dynamic>) continue;
+
+        final usage = decoded['usage'];
+        if (usage is Map<String, dynamic>) {
+          final details = usage['prompt_tokens_details'];
+          final cached = details is Map<String, dynamic>
+              ? (details['cached_tokens'] as num?)?.toInt() ?? 0
+              : 0;
+          yield AgentUsageEvent(
+            inputTokens: (usage['prompt_tokens'] as num?)?.toInt() ?? 0,
+            outputTokens: (usage['completion_tokens'] as num?)?.toInt() ?? 0,
+            cacheReadTokens: cached,
+          );
+        }
+
+        final choices = decoded['choices'];
+        if (choices is! List || choices.isEmpty) continue;
+        final delta = (choices.first as Map<String, dynamic>)['delta'];
+        if (delta is! Map<String, dynamic>) continue;
+
+        final content = delta['content'];
+        if (content is String && content.isNotEmpty) {
+          yield AgentTextDeltaEvent(content);
+        }
+
+        final toolCalls = delta['tool_calls'];
+        if (toolCalls is List) {
+          for (final tc in toolCalls.whereType<Map<String, dynamic>>()) {
+            final idx = (tc['index'] as num?)?.toInt() ?? 0;
+            final fn = tc['function'] as Map<String, dynamic>?;
+            final existing = pendingCalls[idx];
+            if (existing == null) {
+              pendingCalls[idx] = (
+                id: tc['id']?.toString() ?? 'call_$idx',
+                name: fn?['name']?.toString() ?? 'tool',
+                args: StringBuffer(fn?['arguments']?.toString() ?? ''),
+              );
+            } else {
+              if (fn?['arguments'] != null) {
+                existing.args.write(fn!['arguments'].toString());
+              }
+            }
+          }
+        }
+      } catch (_) {
+        continue;
       }
+    }
+
+    for (final entry in pendingCalls.values) {
+      yield AgentToolCallEvent(
+        toolCallId: entry.id,
+        name: entry.name,
+        input: entry.args.isEmpty ? '{}' : entry.args.toString(),
+      );
     }
     yield const AgentDoneEvent();
   }
 
-  /// Connects (or reuses) a WebSocket to a Remote Agent Gateway and sends a prompt.
+  // ---------------------------------------------------------------------------
+  // 3. Remote Agent Gateway WebSocket
+  // ---------------------------------------------------------------------------
+
   Stream<AgentStreamEvent> sendGatewayPrompt({
     required AgentEndpoint endpoint,
     required String prompt,
@@ -170,7 +507,6 @@ class AgentClientService {
     yield* controller.stream;
   }
 
-  /// Sends an explicit user approval or denial back to the Remote Agent Gateway.
   Future<void> sendApprovalDecision({
     required AgentEndpoint endpoint,
     required String approvalId,
@@ -216,14 +552,17 @@ class AgentClientService {
     _sockets.clear();
   }
 
+  static Uri _resolveAnthropicUri(String baseUrl) {
+    final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.endsWith('/messages')) return Uri.parse(trimmed);
+    if (trimmed.endsWith('/v1')) return Uri.parse('$trimmed/messages');
+    return Uri.parse('$trimmed/v1/messages');
+  }
+
   static Uri _resolveOpenAiUri(String baseUrl) {
     final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    if (trimmed.endsWith('/chat/completions')) {
-      return Uri.parse(trimmed);
-    }
-    if (trimmed.endsWith('/v1')) {
-      return Uri.parse('$trimmed/chat/completions');
-    }
+    if (trimmed.endsWith('/chat/completions')) return Uri.parse(trimmed);
+    if (trimmed.endsWith('/v1')) return Uri.parse('$trimmed/chat/completions');
     return Uri.parse('$trimmed/v1/chat/completions');
   }
 
@@ -257,6 +596,7 @@ class AgentClientService {
           final fn = tc['function'];
           if (fn is Map<String, dynamic> && fn['name'] is String) {
             return AgentToolCallEvent(
+              toolCallId: tc['id']?.toString(),
               name: fn['name'] as String,
               input: (fn['arguments'] as String?) ?? '',
             );
@@ -281,6 +621,7 @@ class AgentClientService {
             (decoded['delta'] ?? decoded['content'] ?? '').toString(),
           ),
         'tool_call' => AgentToolCallEvent(
+            toolCallId: decoded['id']?.toString(),
             name: (decoded['tool'] ?? decoded['name'] ?? 'tool').toString(),
             target: decoded['target']?.toString(),
             input: (decoded['input'] ?? decoded['command'] ?? '').toString(),

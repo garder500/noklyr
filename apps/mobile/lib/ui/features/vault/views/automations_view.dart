@@ -1,0 +1,290 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
+
+/// Manage local Reminders & Android WorkManager Background Loops (SSH checks / Agent prompts).
+class AutomationsView extends StatelessWidget {
+  const AutomationsView({
+    super.key,
+    required this.viewModel,
+    required this.nodesViewModel,
+  });
+
+  final AutomationsViewModel viewModel;
+  final NodesViewModel nodesViewModel;
+
+  Future<void> _showCreateDialog(BuildContext context) async {
+    final titleCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+    final minutesCtrl = TextEditingController(text: '30');
+    AutomationKind kind = AutomationKind.reminder;
+    String? selectedNodeId = nodesViewModel.allNodes.firstOrNull?.id;
+    NotifyCondition notifyCond = NotifyCondition.onFailure;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('New Reminder / Loop'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<AutomationKind>(
+                  segments: const [
+                    ButtonSegment(
+                      value: AutomationKind.reminder,
+                      label: Text('Reminder'),
+                    ),
+                    ButtonSegment(
+                      value: AutomationKind.sshCheck,
+                      label: Text('SSH'),
+                    ),
+                    ButtonSegment(
+                      value: AutomationKind.agentPrompt,
+                      label: Text('Agent'),
+                    ),
+                  ],
+                  selected: {kind},
+                  onSelectionChanged: (s) =>
+                      setModalState(() => kind = s.first),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Title',
+                    hintText: 'Check backup / Caddy health',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: bodyCtrl,
+                  maxLines: 2,
+                  style: NoklyrTheme.monoStyle(ctx, fontSize: 12),
+                  decoration: InputDecoration(
+                    labelText: kind == AutomationKind.reminder
+                        ? 'Reminder message'
+                        : kind == AutomationKind.sshCheck
+                            ? 'SSH command'
+                            : 'AI prompt',
+                    hintText: kind == AutomationKind.sshCheck
+                        ? 'systemctl is-active caddy'
+                        : 'Verify prod backups',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: minutesCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: kind == AutomationKind.reminder
+                        ? 'In minutes'
+                        : 'Repeat every (min, >=15)',
+                  ),
+                ),
+                if (kind == AutomationKind.sshCheck &&
+                    nodesViewModel.allNodes.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedNodeId,
+                    decoration: const InputDecoration(labelText: 'Target Node'),
+                    items: nodesViewModel.allNodes
+                        .map(
+                          (n) => DropdownMenuItem(
+                            value: n.id,
+                            child: Text(n.label),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setModalState(() => selectedNodeId = v),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Notify only on failure'),
+                    value: notifyCond == NotifyCondition.onFailure,
+                    onChanged: (v) => setModalState(
+                      () => notifyCond = v
+                          ? NotifyCondition.onFailure
+                          : NotifyCondition.always,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final title = titleCtrl.text.trim();
+                if (title.isEmpty) return;
+                final mins = int.tryParse(minutesCtrl.text.trim()) ?? 30;
+                if (kind == AutomationKind.reminder) {
+                  await viewModel.createReminder(
+                    title: title,
+                    message: bodyCtrl.text.trim().isEmpty
+                        ? title
+                        : bodyCtrl.text.trim(),
+                    inMinutes: mins,
+                  );
+                } else {
+                  await viewModel.createBackgroundLoop(
+                    title: title,
+                    kind: kind,
+                    intervalMinutes: mins,
+                    commandOrPrompt: bodyCtrl.text.trim(),
+                    targetNodeId: selectedNodeId,
+                    notifyCondition: notifyCond,
+                  );
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Reminders & Loops'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: () => _showCreateDialog(context),
+              style: FilledButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                minimumSize: Size.zero,
+              ),
+              child: const Text('+ Add'),
+            ),
+          ),
+        ],
+      ),
+      body: ListenableBuilder(
+        listenable: viewModel,
+        builder: (context, _) {
+          final tasks = viewModel.tasks;
+          if (tasks.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No reminders or background loops yet.\nTap + Add or ask your AI assistant in chat to schedule one!',
+                  textAlign: TextAlign.center,
+                  style: NoklyrTheme.monoStyle(context, fontSize: 12),
+                ),
+              ),
+            );
+          }
+
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: tasks.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final t = tasks[index];
+              final running = viewModel.runningTaskId == t.id;
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: cs.outline),
+                            ),
+                            child: Text(
+                              t.kind.label,
+                              style:
+                                  NoklyrTheme.monoStyle(context, fontSize: 9),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              t.title,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          Switch(
+                            value: t.enabled,
+                            onChanged: (v) => viewModel.toggleTask(t, v),
+                          ),
+                        ],
+                      ),
+                      if (t.commandOrPrompt.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          t.commandOrPrompt,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              t.isRecurring
+                                  ? 'Every ${t.intervalMinutes}m · ${t.lastStatus ?? 'pending'}'
+                                  : 'One-shot · ${t.lastStatus ?? 'scheduled'}',
+                              style:
+                                  NoklyrTheme.monoStyle(context, fontSize: 10),
+                            ),
+                          ),
+                          OutlinedButton(
+                            onPressed: running ? null : () => viewModel.runNow(t),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                            ),
+                            child: Text(running ? 'Running...' : 'Run Now'),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () => viewModel.deleteTask(t),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}

@@ -3,7 +3,8 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 
-/// Screen to add an AI Agent endpoint (Remote Gateway WS or OpenAI-compatible API).
+/// Screen to add an AI Assistant / Agent endpoint (Anthropic Claude, OpenAI-compatible, or Gateway WS)
+/// with local harness tools (SSH, S3, Memory), External MCP servers, and Execution Mode.
 class AddAgentEndpointView extends StatefulWidget {
   const AddAgentEndpointView({
     super.key,
@@ -24,8 +25,19 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   final _apiKeyCtrl = TextEditingController();
   final _systemPromptCtrl = TextEditingController();
 
-  AgentBackendKind _kind = AgentBackendKind.remoteGateway;
+  AgentBackendKind _kind = AgentBackendKind.anthropic;
+  AgentExecutionMode _executionMode = AgentExecutionMode.policy;
+  bool _enableSsh = true;
+  bool _enableS3 = true;
+  bool _enableMemory = true;
+  final Set<String> _selectedMcpIds = {};
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _applyPreset('claude');
+  }
 
   @override
   void dispose() {
@@ -40,11 +52,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   void _applyPreset(String preset) {
     setState(() {
       switch (preset) {
-        case 'zeroclaw':
-          _kind = AgentBackendKind.remoteGateway;
-          _labelCtrl.text = 'ZeroClaw · VPS';
-          _urlCtrl.text = 'ws://100.64.0.12:8788/ws';
-          _modelCtrl.text = '';
+        case 'claude':
+          _kind = AgentBackendKind.anthropic;
+          _labelCtrl.text = 'Claude Assistant';
+          _urlCtrl.text = 'https://api.anthropic.com';
+          _modelCtrl.text = 'claude-sonnet-4-6';
         case 'ollama':
           _kind = AgentBackendKind.openAiCompatible;
           _labelCtrl.text = 'Ollama · Homelab';
@@ -55,11 +67,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
           _labelCtrl.text = 'OpenRouter';
           _urlCtrl.text = 'https://openrouter.ai/api/v1';
           _modelCtrl.text = 'anthropic/claude-sonnet-4';
-        case 'openai':
-          _kind = AgentBackendKind.openAiCompatible;
-          _labelCtrl.text = 'OpenAI';
-          _urlCtrl.text = 'https://api.openai.com/v1';
-          _modelCtrl.text = 'gpt-4o-mini';
+        case 'zeroclaw':
+          _kind = AgentBackendKind.remoteGateway;
+          _labelCtrl.text = 'ZeroClaw · VPS';
+          _urlCtrl.text = 'ws://100.64.0.12:8788/ws';
+          _modelCtrl.text = '';
       }
     });
   }
@@ -75,6 +87,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
         model: _modelCtrl.text.trim(),
         apiKey: _apiKeyCtrl.text.trim(),
         systemPrompt: _systemPromptCtrl.text.trim(),
+        executionMode: _executionMode,
+        enableLocalSshTools: _enableSsh,
+        enableLocalS3Tools: _enableS3,
+        enableLocalMemoryTools: _enableMemory,
+        enabledMcpServerIds: _selectedMcpIds.toList(),
       );
       if (mounted) Navigator.of(context).pop(created);
     } finally {
@@ -85,10 +102,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final mcpServers = widget.viewModel.mcpServers;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('New Agent Endpoint'),
+        title: const Text('New Assistant'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -115,11 +133,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
               children: [
                 ActionChip(
                   label: Text(
-                    'ZeroClaw (WS)',
+                    'Claude (Anthropic)',
                     style: NoklyrTheme.monoStyle(context, fontSize: 11)
                         .copyWith(color: cs.onSurface),
                   ),
-                  onPressed: () => _applyPreset('zeroclaw'),
+                  onPressed: () => _applyPreset('claude'),
                 ),
                 ActionChip(
                   label: Text(
@@ -139,11 +157,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                 ),
                 ActionChip(
                   label: Text(
-                    'OpenAI',
+                    'ZeroClaw (WS)',
                     style: NoklyrTheme.monoStyle(context, fontSize: 11)
                         .copyWith(color: cs.onSurface),
                   ),
-                  onPressed: () => _applyPreset('openai'),
+                  onPressed: () => _applyPreset('zeroclaw'),
                 ),
               ],
             ),
@@ -157,12 +175,16 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     SegmentedButton<AgentBackendKind>(
                       segments: const [
                         ButtonSegment(
-                          value: AgentBackendKind.remoteGateway,
-                          label: Text('Gateway WS'),
+                          value: AgentBackendKind.anthropic,
+                          label: Text('Claude'),
                         ),
                         ButtonSegment(
                           value: AgentBackendKind.openAiCompatible,
-                          label: Text('OpenAI API'),
+                          label: Text('OpenAI'),
+                        ),
+                        ButtonSegment(
+                          value: AgentBackendKind.remoteGateway,
+                          label: Text('WS'),
                         ),
                       ],
                       selected: {_kind},
@@ -173,8 +195,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     TextFormField(
                       controller: _labelCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Label',
-                        hintText: 'ZeroClaw · vps-prod',
+                        labelText: 'Assistant Label',
                       ),
                       validator: (v) =>
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
@@ -184,11 +205,8 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                       controller: _urlCtrl,
                       style: NoklyrTheme.monoStyle(context, fontSize: 12)
                           .copyWith(color: cs.onSurface),
-                      decoration: InputDecoration(
-                        labelText: 'Endpoint URL',
-                        hintText: _kind == AgentBackendKind.remoteGateway
-                            ? 'ws://100.64.0.12:8788/ws'
-                            : 'https://api.openai.com/v1',
+                      decoration: const InputDecoration(
+                        labelText: 'Base URL (custom proxy supported)',
                       ),
                       validator: (v) =>
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
@@ -199,8 +217,8 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                       style: NoklyrTheme.monoStyle(context, fontSize: 12)
                           .copyWith(color: cs.onSurface),
                       decoration: const InputDecoration(
-                        labelText: 'Model (optional for Gateway)',
-                        hintText: 'qwen3-coder:32b',
+                        labelText: 'Model',
+                        hintText: 'claude-sonnet-4-6',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -210,17 +228,18 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                       style: NoklyrTheme.monoStyle(context, fontSize: 12)
                           .copyWith(color: cs.onSurface),
                       decoration: const InputDecoration(
-                        labelText: 'Bearer Token / API Key (encrypted)',
+                        labelText: 'API Key / Bearer Token (encrypted)',
                       ),
                     ),
-                    if (_kind == AgentBackendKind.openAiCompatible) ...[
+                    if (_kind != AgentBackendKind.remoteGateway) ...[
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _systemPromptCtrl,
                         maxLines: 2,
                         decoration: const InputDecoration(
-                          labelText: 'System Prompt (optional)',
-                          hintText: 'You are a concise DevOps assistant.',
+                          labelText: 'System Prompt (cached automatically)',
+                          hintText:
+                              'You are my personal infrastructure assistant.',
                         ),
                       ),
                     ],
@@ -228,6 +247,104 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                 ),
               ),
             ),
+
+            if (_kind != AgentBackendKind.remoteGateway) ...[
+              const SizedBox(height: 16),
+              Text(
+                'LOCAL HARNESS TOOLS & EXECUTION MODE',
+                style: NoklyrTheme.monoStyle(context, fontSize: 10),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SegmentedButton<AgentExecutionMode>(
+                        segments: const [
+                          ButtonSegment(
+                            value: AgentExecutionMode.policy,
+                            label: Text('Policy'),
+                          ),
+                          ButtonSegment(
+                            value: AgentExecutionMode.ask,
+                            label: Text('Ask'),
+                          ),
+                          ButtonSegment(
+                            value: AgentExecutionMode.auto,
+                            label: Text('Auto'),
+                          ),
+                        ],
+                        selected: {_executionMode},
+                        onSelectionChanged: (set) =>
+                            setState(() => _executionMode = set.first),
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Local SSH Tools'),
+                        subtitle: Text(
+                          'Nodes, metrics probe, exec, snippets',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                        value: _enableSsh,
+                        onChanged: (v) => setState(() => _enableSsh = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Local S3 Tools'),
+                        subtitle: Text(
+                          'Buckets, list, read/write text, presign',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                        value: _enableS3,
+                        onChanged: (v) => setState(() => _enableS3 = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Encrypted Local Memory'),
+                        subtitle: Text(
+                          'Persistent notes across threads',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                        value: _enableMemory,
+                        onChanged: (v) => setState(() => _enableMemory = v),
+                      ),
+                      if (mcpServers.isNotEmpty) ...[
+                        const Divider(),
+                        const SizedBox(height: 6),
+                        Text(
+                          'External MCP Servers',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        for (final s in mcpServers)
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text(s.label),
+                            subtitle: Text(
+                              s.url,
+                              style:
+                                  NoklyrTheme.monoStyle(context, fontSize: 10),
+                            ),
+                            value: _selectedMcpIds.contains(s.id),
+                            onChanged: (checked) {
+                              setState(() {
+                                if (checked == true) {
+                                  _selectedMcpIds.add(s.id);
+                                } else {
+                                  _selectedMcpIds.remove(s.id);
+                                }
+                              });
+                            },
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

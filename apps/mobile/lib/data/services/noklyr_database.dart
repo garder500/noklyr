@@ -87,7 +87,35 @@ class AgentEndpointsTable extends Table {
   TextColumn get model => text().nullable()();
   TextColumn get apiKey => text().nullable()();
   TextColumn get systemPrompt => text().nullable()();
+  TextColumn get executionMode =>
+      text().withDefault(const Constant('policy'))();
+  IntColumn get maxSteps => integer().withDefault(const Constant(8))();
+  BoolColumn get enableLocalSshTools =>
+      boolean().withDefault(const Constant(true))();
+  BoolColumn get enableLocalS3Tools =>
+      boolean().withDefault(const Constant(true))();
+  BoolColumn get enableLocalMemoryTools =>
+      boolean().withDefault(const Constant(true))();
+  TextColumn get enabledMcpServerIdsJson =>
+      text().withDefault(const Constant('[]'))();
   DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class AgentConversationsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get endpointId => text()();
+  TextColumn get title => text()();
+  TextColumn get toolSnapshotJson => text().nullable()();
+  IntColumn get inputTokens => integer().withDefault(const Constant(0))();
+  IntColumn get outputTokens => integer().withDefault(const Constant(0))();
+  IntColumn get cacheReadTokens => integer().withDefault(const Constant(0))();
+  IntColumn get cacheCreationTokens =>
+      integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -96,8 +124,11 @@ class AgentEndpointsTable extends Table {
 class AgentMessagesTable extends Table {
   TextColumn get id => text()();
   TextColumn get endpointId => text()();
+  TextColumn get conversationId =>
+      text().withDefault(const Constant('default'))();
   TextColumn get role => text()();
   TextColumn get content => text()();
+  TextColumn get toolCallId => text().nullable()();
   TextColumn get toolName => text().nullable()();
   TextColumn get toolTarget => text().nullable()();
   TextColumn get toolInput => text().nullable()();
@@ -108,6 +139,30 @@ class AgentMessagesTable extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {id};
+}
+
+class ExternalMcpServersTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  TextColumn get url => text()();
+  TextColumn get authHeader => text().nullable()();
+  TextColumn get defaultPolicy =>
+      text().withDefault(const Constant('confirm'))();
+  TextColumn get cachedToolsJson => text().withDefault(const Constant('[]'))();
+  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class AgentMemoryTable extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {key};
 }
 
 class McpPeersTable extends Table {
@@ -124,6 +179,26 @@ class McpPeersTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+class AutomationsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get kind => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  IntColumn get intervalMinutes => integer().nullable()();
+  DateTimeColumn get nextRunAt => dateTime()();
+  TextColumn get targetNodeId => text().nullable()();
+  TextColumn get targetEndpointId => text().nullable()();
+  TextColumn get commandOrPrompt => text()();
+  TextColumn get notifyCondition =>
+      text().withDefault(const Constant('always'))();
+  DateTimeColumn get lastRunAt => dateTime().nullable()();
+  TextColumn get lastStatus => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SshNodesTable,
@@ -131,8 +206,12 @@ class McpPeersTable extends Table {
     SshSnippetsTable,
     S3ProfilesTable,
     AgentEndpointsTable,
+    AgentConversationsTable,
     AgentMessagesTable,
+    ExternalMcpServersTable,
+    AgentMemoryTable,
     McpPeersTable,
+    AutomationsTable,
   ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
@@ -165,7 +244,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -180,6 +259,46 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           }
           if (from < 4) {
             await m.createTable(mcpPeersTable);
+          }
+          if (from < 5) {
+            await m.createTable(agentConversationsTable);
+            await m.createTable(externalMcpServersTable);
+            await m.createTable(agentMemoryTable);
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.executionMode,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.maxSteps,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.enableLocalSshTools,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.enableLocalS3Tools,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.enableLocalMemoryTools,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.enabledMcpServerIdsJson,
+            );
+            await m.addColumn(
+              agentMessagesTable,
+              agentMessagesTable.conversationId,
+            );
+            await m.addColumn(
+              agentMessagesTable,
+              agentMessagesTable.toolCallId,
+            );
+          }
+          if (from < 6) {
+            await m.createTable(automationsTable);
           }
         },
       );

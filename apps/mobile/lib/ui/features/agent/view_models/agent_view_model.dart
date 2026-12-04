@@ -1,30 +1,61 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/services/external_mcp_client.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
-/// Presentation state & streaming chat orchestration for the Agent tab.
+/// Full Mobile AI Agent Harness ViewModel:
+/// - Multi-conversation persistence & resume with deterministic tool snapshots
+/// - Anthropic (3-breakpoint Prompt Caching), OpenAI-compatible, & Gateway WS
+/// - Autonomous multi-step Agent Loop with 3 execution modes (Policy / Ask / Auto)
+/// - Local SSH/S3/Memory tools + External Streamable HTTP MCP servers
+/// - Context compaction & token/cache accounting
 class AgentViewModel extends ChangeNotifier {
   AgentViewModel({
     required this._repository,
+    required this._toolsRegistry,
     AgentClientService? clientService,
-  }) : _client = clientService ?? AgentClientService();
+    ExternalMcpClient? mcpClient,
+  })  : _client = clientService ?? AgentClientService(),
+        _mcpClient = mcpClient ?? ExternalMcpClient();
 
   final AgentRepository _repository;
+  final LocalToolsRegistry _toolsRegistry;
   final AgentClientService _client;
+  final ExternalMcpClient _mcpClient;
 
   List<AgentEndpoint> _endpoints = const [];
   String? _selectedEndpointId;
+  List<AgentConversation> _conversations = const [];
+  String? _selectedConversationId;
   List<AgentMessage> _messages = const [];
+  List<ExternalMcpServer> _mcpServers = const [];
+  List<HarnessToolDefinition> _activeTools = const [];
+
   bool _isLoading = false;
   bool _isStreaming = false;
+  bool _stopRequested = false;
   String? _error;
   StreamSubscription<AgentStreamEvent>? _activeSub;
 
+  /// Pending local tool call awaiting user Approve/Deny in `Policy` or `Ask` mode.
+  ({
+    AgentMessage approvalMessage,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+    String toolCallId,
+    int remainingSteps,
+  })? _pendingLocalApproval;
+
   List<AgentEndpoint> get endpoints => _endpoints;
+  List<AgentConversation> get conversations => _conversations;
   List<AgentMessage> get messages => _messages;
+  List<ExternalMcpServer> get mcpServers => _mcpServers;
+  List<HarnessToolDefinition> get activeTools => _activeTools;
   bool get isLoading => _isLoading;
   bool get isStreaming => _isStreaming;
   String? get error => _error;
@@ -37,14 +68,23 @@ class AgentViewModel extends ChangeNotifier {
     return _endpoints.first;
   }
 
+  AgentConversation? get selectedConversation {
+    if (_conversations.isEmpty) return null;
+    for (final c in _conversations) {
+      if (c.id == _selectedConversationId) return c;
+    }
+    return _conversations.first;
+  }
+
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
     try {
       _endpoints = await _repository.listEndpoints();
+      _mcpServers = await _repository.listExternalMcpServers();
       if (_endpoints.isNotEmpty) {
         _selectedEndpointId ??= _endpoints.first.id;
-        _messages = await _repository.listMessages(_selectedEndpointId!);
+        await _loadEndpointState(_selectedEndpointId!);
       }
     } finally {
       _isLoading = false;
@@ -52,11 +92,41 @@ class AgentViewModel extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadEndpointState(String endpointId) async {
+    final ep = _endpoints.where((e) => e.id == endpointId).firstOrNull;
+    if (ep == null) return;
+
+    _activeTools = await _toolsRegistry.buildToolCatalog(ep);
+    _conversations = await _repository.listConversations(endpointId);
+
+    if (_conversations.isEmpty) {
+      final created = await _repository.createConversation(
+        endpointId: endpointId,
+        title: 'New conversation',
+        toolSnapshotJson: _serializeToolNames(_activeTools),
+      );
+      _conversations = [created];
+    }
+
+    _selectedConversationId = _conversations.first.id;
+    _messages = await _repository.listMessages(_selectedConversationId!);
+  }
+
   Future<void> selectEndpoint(String endpointId) async {
     await stopStreaming();
     _selectedEndpointId = endpointId;
     _error = null;
-    _messages = await _repository.listMessages(endpointId);
+    _pendingLocalApproval = null;
+    await _loadEndpointState(endpointId);
+    notifyListeners();
+  }
+
+  Future<void> cycleExecutionMode() async {
+    final ep = selectedEndpoint;
+    if (ep == null) return;
+    final updated = ep.copyWith(executionMode: ep.executionMode.next);
+    await _repository.updateEndpoint(updated);
+    _endpoints = await _repository.listEndpoints();
     notifyListeners();
   }
 
@@ -67,6 +137,12 @@ class AgentViewModel extends ChangeNotifier {
     String? model,
     String? apiKey,
     String? systemPrompt,
+    AgentExecutionMode executionMode = AgentExecutionMode.policy,
+    int maxSteps = 8,
+    bool enableLocalSshTools = true,
+    bool enableLocalS3Tools = true,
+    bool enableLocalMemoryTools = true,
+    List<String> enabledMcpServerIds = const [],
   }) async {
     final created = await _repository.createEndpoint(
       label: label,
@@ -75,39 +151,224 @@ class AgentViewModel extends ChangeNotifier {
       model: model,
       apiKey: apiKey,
       systemPrompt: systemPrompt,
+      executionMode: executionMode,
+      maxSteps: maxSteps,
+      enableLocalSshTools: enableLocalSshTools,
+      enableLocalS3Tools: enableLocalS3Tools,
+      enableLocalMemoryTools: enableLocalMemoryTools,
+      enabledMcpServerIds: enabledMcpServerIds,
     );
     _endpoints = await _repository.listEndpoints();
     _selectedEndpointId = created.id;
-    _messages = const [];
     _error = null;
+    await _loadEndpointState(created.id);
     notifyListeners();
     return created;
   }
 
   Future<void> deleteSelectedEndpoint() async {
-    final endpoint = selectedEndpoint;
-    if (endpoint == null) return;
+    final ep = selectedEndpoint;
+    if (ep == null) return;
     await stopStreaming();
-    await _repository.deleteEndpoint(endpoint.id);
+    await _repository.deleteEndpoint(ep.id);
     _endpoints = await _repository.listEndpoints();
-    _selectedEndpointId = _endpoints.isEmpty ? null : _endpoints.first.id;
-    _messages = _selectedEndpointId == null
-        ? const []
-        : await _repository.listMessages(_selectedEndpointId!);
+    if (_endpoints.isEmpty) {
+      _selectedEndpointId = null;
+      _conversations = const [];
+      _selectedConversationId = null;
+      _messages = const [];
+      _activeTools = const [];
+    } else {
+      _selectedEndpointId = _endpoints.first.id;
+      await _loadEndpointState(_selectedEndpointId!);
+    }
     notifyListeners();
   }
 
-  Future<void> clearChat() async {
-    final endpoint = selectedEndpoint;
-    if (endpoint == null) return;
+  // ---------------------------------------------------------------------------
+  // Conversations (Threads) & Compaction
+  // ---------------------------------------------------------------------------
+
+  Future<void> newConversation() async {
+    final ep = selectedEndpoint;
+    if (ep == null) return;
     await stopStreaming();
-    await _repository.clearMessages(endpoint.id);
+    _pendingLocalApproval = null;
+    _activeTools = await _toolsRegistry.buildToolCatalog(ep);
+    final conv = await _repository.createConversation(
+      endpointId: ep.id,
+      title: 'New conversation',
+      toolSnapshotJson: _serializeToolNames(_activeTools),
+    );
+    _conversations = await _repository.listConversations(ep.id);
+    _selectedConversationId = conv.id;
     _messages = const [];
     _error = null;
     notifyListeners();
   }
 
+  Future<void> selectConversation(String conversationId) async {
+    await stopStreaming();
+    _pendingLocalApproval = null;
+    _selectedConversationId = conversationId;
+    _messages = await _repository.listMessages(conversationId);
+    _error = null;
+    notifyListeners();
+  }
+
+  Future<void> renameConversation(String conversationId, String title) async {
+    final conv =
+        _conversations.where((c) => c.id == conversationId).firstOrNull;
+    if (conv == null || title.trim().isEmpty) return;
+    await _repository.updateConversation(
+      conv.copyWith(title: title.trim(), updatedAt: DateTime.now()),
+    );
+    if (_selectedEndpointId != null) {
+      _conversations = await _repository.listConversations(_selectedEndpointId!);
+    }
+    notifyListeners();
+  }
+
+  Future<void> deleteConversation(String conversationId) async {
+    final ep = selectedEndpoint;
+    if (ep == null) return;
+    await stopStreaming();
+    await _repository.deleteConversation(conversationId);
+    await _loadEndpointState(ep.id);
+    notifyListeners();
+  }
+
+  Future<void> clearChat() async {
+    final conv = selectedConversation;
+    if (conv == null) return;
+    await stopStreaming();
+    _pendingLocalApproval = null;
+    await _repository.clearConversationMessages(conv.id);
+    await _repository.updateConversation(
+      conv.copyWith(
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    _messages = const [];
+    _error = null;
+    if (_selectedEndpointId != null) {
+      _conversations = await _repository.listConversations(_selectedEndpointId!);
+    }
+    notifyListeners();
+  }
+
+  /// Compacts older turns in the active conversation into a concise summary block
+  /// while keeping the latest 4 messages intact.
+  Future<void> compactConversation() async {
+    final ep = selectedEndpoint;
+    final conv = selectedConversation;
+    if (ep == null || conv == null || _messages.length <= 4) return;
+
+    final older = _messages.sublist(0, _messages.length - 4);
+    final recent = _messages.sublist(_messages.length - 4);
+
+    final summaryBuf = StringBuffer('[Compacted context — ${older.length} earlier turns]\n');
+    for (final m in older) {
+      final snippet = m.content.length > 160
+          ? '${m.content.substring(0, 160)}...'
+          : m.content;
+      summaryBuf.writeln('- ${m.role.name}: $snippet');
+    }
+
+    await _repository.clearConversationMessages(conv.id);
+    final compacted = await _repository.saveMessage(
+      endpointId: ep.id,
+      conversationId: conv.id,
+      role: AgentMessageRole.assistant,
+      content: summaryBuf.toString().trim(),
+    );
+
+    final rebuilt = <AgentMessage>[compacted];
+    for (final m in recent) {
+      rebuilt.add(
+        await _repository.saveMessage(
+          endpointId: ep.id,
+          conversationId: conv.id,
+          role: m.role,
+          content: m.content,
+          toolCallId: m.toolCallId,
+          toolName: m.toolName,
+          toolTarget: m.toolTarget,
+          toolInput: m.toolInput,
+          toolOutput: m.toolOutput,
+          approvalId: m.approvalId,
+          approvalStatus: m.approvalStatus,
+        ),
+      );
+    }
+
+    _messages = rebuilt;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // External MCP Servers
+  // ---------------------------------------------------------------------------
+
+  Future<ExternalMcpServer> addExternalMcpServer({
+    required String label,
+    required String url,
+    String? authHeader,
+    ToolPolicy defaultPolicy = ToolPolicy.confirm,
+  }) async {
+    final created = await _repository.createExternalMcpServer(
+      label: label,
+      url: url,
+      authHeader: authHeader,
+      defaultPolicy: defaultPolicy,
+    );
+    _mcpServers = await _repository.listExternalMcpServers();
+    notifyListeners();
+    return created;
+  }
+
+  Future<int> syncExternalMcpServerTools(ExternalMcpServer server) async {
+    final tools = await _mcpClient.discoverTools(server);
+    final updated = server.copyWith(
+      cachedToolsJson: jsonEncode(tools),
+      lastSyncedAt: DateTime.now(),
+    );
+    await _repository.updateExternalMcpServer(updated);
+    _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
+    notifyListeners();
+    return tools.length;
+  }
+
+  Future<void> cycleExternalMcpPolicy(ExternalMcpServer server) async {
+    await _repository.updateExternalMcpServer(
+      server.copyWith(defaultPolicy: server.defaultPolicy.next),
+    );
+    _mcpServers = await _repository.listExternalMcpServers();
+    notifyListeners();
+  }
+
+  Future<void> deleteExternalMcpServer(String id) async {
+    await _repository.deleteExternalMcpServer(id);
+    _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Streaming & Autonomous Agent Loop
+  // ---------------------------------------------------------------------------
+
   Future<void> stopStreaming() async {
+    _stopRequested = true;
     await _activeSub?.cancel();
     _activeSub = null;
     if (_isStreaming) {
@@ -117,28 +378,74 @@ class AgentViewModel extends ChangeNotifier {
   }
 
   Future<void> sendPrompt(String rawPrompt) async {
-    final endpoint = selectedEndpoint;
+    final ep = selectedEndpoint;
+    final conv = selectedConversation;
     final prompt = rawPrompt.trim();
-    if (endpoint == null || prompt.isEmpty || _isStreaming) return;
+    if (ep == null || conv == null || prompt.isEmpty || _isStreaming) return;
 
     _error = null;
+    _stopRequested = false;
+    _pendingLocalApproval = null;
+
+    // Auto-title conversation from first user prompt.
+    if (_messages.isEmpty && conv.title == 'New conversation') {
+      final title =
+          prompt.length > 42 ? '${prompt.substring(0, 42)}...' : prompt;
+      await _repository.updateConversation(
+        conv.copyWith(title: title, updatedAt: DateTime.now()),
+      );
+      _conversations = await _repository.listConversations(ep.id);
+    }
+
     final userMsg = await _repository.saveMessage(
-      endpointId: endpoint.id,
+      endpointId: ep.id,
+      conversationId: conv.id,
       role: AgentMessageRole.user,
       content: prompt,
     );
     _messages = [..._messages, userMsg];
+    notifyListeners();
+
+    if (ep.kind == AgentBackendKind.remoteGateway) {
+      await _runGatewayTurn(ep, conv, prompt);
+    } else {
+      _activeTools = await _toolsRegistry.buildToolCatalog(ep);
+      await _runHarnessLoop(ep, conv, remainingSteps: ep.maxSteps);
+    }
+  }
+
+  /// Runs the local mobile Agent Harness loop (Anthropic or OpenAI-compatible):
+  /// streams response -> evaluates tool policies -> runs local/MCP tools -> loops.
+  Future<void> _runHarnessLoop(
+    AgentEndpoint ep,
+    AgentConversation conv, {
+    required int remainingSteps,
+  }) async {
+    if (remainingSteps <= 0 || _stopRequested) {
+      _isStreaming = false;
+      notifyListeners();
+      return;
+    }
+
     _isStreaming = true;
     notifyListeners();
 
-    final stream = endpoint.kind == AgentBackendKind.remoteGateway
-        ? _client.sendGatewayPrompt(endpoint: endpoint, prompt: prompt)
-        : _client.streamOpenAiCompatible(
-            endpoint: endpoint,
+    final stream = ep.kind == AgentBackendKind.anthropic
+        ? _client.streamAnthropic(
+            endpoint: ep,
             history: _messages,
+            tools: _activeTools,
+          )
+        : _client.streamOpenAiCompatible(
+            endpoint: ep,
+            history: _messages,
+            tools: _activeTools,
           );
 
     AgentMessage? streamingAssistant;
+    final requestedToolCalls = <AgentToolCallEvent>[];
+
+    final completer = Completer<void>();
 
     _activeSub = stream.listen(
       (event) async {
@@ -147,7 +454,201 @@ class AgentViewModel extends ChangeNotifier {
             if (delta.isEmpty) return;
             if (streamingAssistant == null) {
               streamingAssistant = await _repository.saveMessage(
-                endpointId: endpoint.id,
+                endpointId: ep.id,
+                conversationId: conv.id,
+                role: AgentMessageRole.assistant,
+                content: delta,
+              );
+              _messages = [..._messages, streamingAssistant!];
+            } else {
+              streamingAssistant = streamingAssistant!.copyWith(
+                content: '${streamingAssistant!.content}$delta',
+              );
+              await _repository.updateMessage(streamingAssistant!);
+              _replaceMessage(streamingAssistant!);
+            }
+            notifyListeners();
+
+          case AgentToolCallEvent():
+            requestedToolCalls.add(event);
+
+          case AgentUsageEvent(
+              :final inputTokens,
+              :final outputTokens,
+              :final cacheReadTokens,
+              :final cacheCreationTokens,
+            ):
+            final current = selectedConversation;
+            if (current != null) {
+              await _repository.updateConversation(
+                current.copyWith(
+                  inputTokens: current.inputTokens + inputTokens,
+                  outputTokens: current.outputTokens + outputTokens,
+                  cacheReadTokens: current.cacheReadTokens + cacheReadTokens,
+                  cacheCreationTokens:
+                      current.cacheCreationTokens + cacheCreationTokens,
+                  updatedAt: DateTime.now(),
+                ),
+              );
+              _conversations = await _repository.listConversations(ep.id);
+              notifyListeners();
+            }
+
+          case AgentErrorEvent(:final message):
+            _error = message;
+            notifyListeners();
+
+          case AgentDoneEvent():
+          case AgentToolResultEvent():
+          case AgentApprovalRequestEvent():
+            break;
+        }
+      },
+      onError: (Object err) {
+        _error = err.toString();
+        if (!completer.isCompleted) completer.complete();
+      },
+      onDone: () {
+        if (!completer.isCompleted) completer.complete();
+      },
+    );
+
+    await completer.future;
+    _activeSub = null;
+
+    if (_stopRequested || requestedToolCalls.isEmpty || _error != null) {
+      _isStreaming = false;
+      notifyListeners();
+      return;
+    }
+
+    // Execute requested tool calls sequentially under the active execution mode.
+    for (final call in requestedToolCalls) {
+      if (_stopRequested) break;
+      final toolDef =
+          _activeTools.where((t) => t.name == call.name).firstOrNull;
+
+      Map<String, dynamic> args = {};
+      try {
+        final decoded = jsonDecode(call.input);
+        if (decoded is Map<String, dynamic>) args = decoded;
+      } catch (_) {
+        args = {};
+      }
+
+      final callId = call.toolCallId ??
+          'call_${DateTime.now().microsecondsSinceEpoch}';
+
+      if (toolDef == null) {
+        final msg = await _repository.saveMessage(
+          endpointId: ep.id,
+          conversationId: conv.id,
+          role: AgentMessageRole.tool,
+          content: call.name,
+          toolCallId: callId,
+          toolName: call.name,
+          toolInput: call.input,
+          toolOutput: 'Error: Tool "${call.name}" is not enabled on this assistant.',
+        );
+        _messages = [..._messages, msg];
+        notifyListeners();
+        continue;
+      }
+
+      final decision = await _toolsRegistry.evaluatePolicy(
+        mode: ep.executionMode,
+        tool: toolDef,
+        arguments: args,
+      );
+
+      if (decision == EffectiveToolDecision.deny) {
+        final deniedMsg = await _repository.saveMessage(
+          endpointId: ep.id,
+          conversationId: conv.id,
+          role: AgentMessageRole.tool,
+          content: call.name,
+          toolCallId: callId,
+          toolName: call.name,
+          toolInput: call.input,
+          toolOutput: 'Permission denied by Noklyr policy (DENY).',
+        );
+        _messages = [..._messages, deniedMsg];
+        notifyListeners();
+        continue;
+      }
+
+      if (decision == EffectiveToolDecision.confirm) {
+        // Pause the autonomous loop and present an interactive Approve/Deny card.
+        final approvalMsg = await _repository.saveMessage(
+          endpointId: ep.id,
+          conversationId: conv.id,
+          role: AgentMessageRole.approval,
+          content: call.name,
+          toolCallId: callId,
+          toolName: call.name,
+          toolTarget: args['node']?.toString() ?? args['bucket']?.toString(),
+          toolInput: call.input,
+          approvalId: callId,
+          approvalStatus: ApprovalStatus.pending,
+        );
+        _messages = [..._messages, approvalMsg];
+        _pendingLocalApproval = (
+          approvalMessage: approvalMsg,
+          tool: toolDef,
+          arguments: args,
+          toolCallId: callId,
+          remainingSteps: remainingSteps - 1,
+        );
+        _isStreaming = false;
+        notifyListeners();
+        return;
+      }
+
+      // Allowed: execute tool directly and feed result into next LLM step.
+      final runningMsg = await _repository.saveMessage(
+        endpointId: ep.id,
+        conversationId: conv.id,
+        role: AgentMessageRole.tool,
+        content: call.name,
+        toolCallId: callId,
+        toolName: call.name,
+        toolTarget: args['node']?.toString() ?? args['bucket']?.toString(),
+        toolInput: call.input,
+      );
+      _messages = [..._messages, runningMsg];
+      notifyListeners();
+
+      final output = await _toolsRegistry.executeTool(toolDef, args);
+      final finished = runningMsg.copyWith(toolOutput: output);
+      await _repository.updateMessage(finished);
+      _replaceMessage(finished);
+      notifyListeners();
+    }
+
+    // Continue autonomous loop with the new tool_result messages!
+    await _runHarnessLoop(ep, conv, remainingSteps: remainingSteps - 1);
+  }
+
+  Future<void> _runGatewayTurn(
+    AgentEndpoint ep,
+    AgentConversation conv,
+    String prompt,
+  ) async {
+    _isStreaming = true;
+    notifyListeners();
+
+    AgentMessage? streamingAssistant;
+    final stream = _client.sendGatewayPrompt(endpoint: ep, prompt: prompt);
+
+    _activeSub = stream.listen(
+      (event) async {
+        switch (event) {
+          case AgentTextDeltaEvent(:final delta):
+            if (delta.isEmpty) return;
+            if (streamingAssistant == null) {
+              streamingAssistant = await _repository.saveMessage(
+                endpointId: ep.id,
+                conversationId: conv.id,
                 role: AgentMessageRole.assistant,
                 content: delta,
               );
@@ -164,7 +665,8 @@ class AgentViewModel extends ChangeNotifier {
           case AgentToolCallEvent(:final name, :final target, :final input):
             streamingAssistant = null;
             final toolMsg = await _repository.saveMessage(
-              endpointId: endpoint.id,
+              endpointId: ep.id,
+              conversationId: conv.id,
               role: AgentMessageRole.tool,
               content: name,
               toolName: name,
@@ -175,13 +677,11 @@ class AgentViewModel extends ChangeNotifier {
             notifyListeners();
 
           case AgentToolResultEvent(:final output):
-            final lastToolIdx = _messages.lastIndexWhere(
+            final idx = _messages.lastIndexWhere(
               (m) => m.role == AgentMessageRole.tool && m.toolOutput == null,
             );
-            if (lastToolIdx != -1) {
-              final updated = _messages[lastToolIdx].copyWith(
-                toolOutput: output,
-              );
+            if (idx != -1) {
+              final updated = _messages[idx].copyWith(toolOutput: output);
               await _repository.updateMessage(updated);
               _replaceMessage(updated);
               notifyListeners();
@@ -195,7 +695,8 @@ class AgentViewModel extends ChangeNotifier {
             ):
             streamingAssistant = null;
             final approvalMsg = await _repository.saveMessage(
-              endpointId: endpoint.id,
+              endpointId: ep.id,
+              conversationId: conv.id,
               role: AgentMessageRole.approval,
               content: toolName,
               toolName: toolName,
@@ -215,6 +716,9 @@ class AgentViewModel extends ChangeNotifier {
           case AgentDoneEvent():
             _isStreaming = false;
             notifyListeners();
+
+          case AgentUsageEvent():
+            break;
         }
       },
       onError: (Object err) {
@@ -233,8 +737,9 @@ class AgentViewModel extends ChangeNotifier {
     AgentMessage approvalMessage, {
     required bool approved,
   }) async {
-    final endpoint = selectedEndpoint;
-    if (endpoint == null || approvalMessage.approvalId == null) return;
+    final ep = selectedEndpoint;
+    final conv = selectedConversation;
+    if (ep == null || conv == null || approvalMessage.approvalId == null) return;
 
     final updated = approvalMessage.copyWith(
       approvalStatus: approved ? ApprovalStatus.approved : ApprovalStatus.denied,
@@ -243,9 +748,40 @@ class AgentViewModel extends ChangeNotifier {
     _replaceMessage(updated);
     notifyListeners();
 
+    // Case 1: Local Mobile Harness approval -> execute (or deny) & resume loop!
+    final pending = _pendingLocalApproval;
+    if (pending != null && pending.approvalMessage.id == approvalMessage.id) {
+      _pendingLocalApproval = null;
+      final output = approved
+          ? await _toolsRegistry.executeTool(pending.tool, pending.arguments)
+          : 'User denied execution of ${pending.tool.name}.';
+
+      final toolMsg = await _repository.saveMessage(
+        endpointId: ep.id,
+        conversationId: conv.id,
+        role: AgentMessageRole.tool,
+        content: pending.tool.name,
+        toolCallId: pending.toolCallId,
+        toolName: pending.tool.name,
+        toolTarget: approvalMessage.toolTarget,
+        toolInput: approvalMessage.toolInput,
+        toolOutput: output,
+      );
+      _messages = [..._messages, toolMsg];
+      notifyListeners();
+
+      await _runHarnessLoop(
+        ep,
+        conv,
+        remainingSteps: pending.remainingSteps,
+      );
+      return;
+    }
+
+    // Case 2: Remote Gateway WS approval
     try {
       await _client.sendApprovalDecision(
-        endpoint: endpoint,
+        endpoint: ep,
         approvalId: approvalMessage.approvalId!,
         approved: approved,
       );
@@ -263,6 +799,9 @@ class AgentViewModel extends ChangeNotifier {
       _messages = next;
     }
   }
+
+  static String _serializeToolNames(List<HarnessToolDefinition> tools) =>
+      jsonEncode(tools.map((t) => t.name).toList());
 
   @override
   void dispose() {

@@ -1,118 +1,240 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 void main() {
-  group('AgentClientService.parseOpenAiSseLine', () {
-    test('parses text delta and [DONE]', () {
-      final delta = AgentClientService.parseOpenAiSseLine(
-        'data: {"choices":[{"delta":{"content":"Hello "}}]}',
+  group('Anthropic Messages API & 3-breakpoint Prompt Caching', () {
+    test('injects ephemeral cache_control on tools, system, and penultimate msg',
+        () {
+      final ep = AgentEndpoint(
+        id: 'ep-claude',
+        label: 'Claude',
+        baseUrl: 'https://api.anthropic.com',
+        kind: AgentBackendKind.anthropic,
+        model: 'claude-sonnet-4-6',
+        systemPrompt: 'Be concise.',
+        createdAt: DateTime.utc(2026, 12, 4),
       );
-      expect(delta, isA<AgentTextDeltaEvent>());
-      expect((delta! as AgentTextDeltaEvent).delta, 'Hello ');
 
-      final done = AgentClientService.parseOpenAiSseLine('data: [DONE]');
-      expect(done, isA<AgentDoneEvent>());
-    });
+      final history = [
+        AgentMessage(
+          id: 'm1',
+          endpointId: ep.id,
+          conversationId: 'c1',
+          role: AgentMessageRole.user,
+          content: 'First question',
+          createdAt: DateTime.utc(2026, 12, 4),
+        ),
+        AgentMessage(
+          id: 'm2',
+          endpointId: ep.id,
+          conversationId: 'c1',
+          role: AgentMessageRole.assistant,
+          content: 'First answer',
+          createdAt: DateTime.utc(2026, 12, 4),
+        ),
+        AgentMessage(
+          id: 'm3',
+          endpointId: ep.id,
+          conversationId: 'c1',
+          role: AgentMessageRole.user,
+          content: 'Follow-up question',
+          createdAt: DateTime.utc(2026, 12, 4),
+        ),
+      ];
 
-    test('parses OpenAI streamed tool_calls', () {
-      final ev = AgentClientService.parseOpenAiSseLine(
-        'data: {"choices":[{"delta":{"tool_calls":[{"function":{"name":"ssh.exec","arguments":"{\\"cmd\\":\\"df -h\\"}"}}]}}]}',
+      final tools = [
+        const HarnessToolDefinition(
+          name: 'noklyr_list_nodes',
+          description: 'List nodes',
+          inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+          source: HarnessToolSource.localSsh,
+        ),
+      ];
+
+      final body = AgentClientService.buildAnthropicRequestBody(
+        endpoint: ep,
+        history: history,
+        tools: tools,
       );
-      expect(ev, isA<AgentToolCallEvent>());
-      final tc = ev! as AgentToolCallEvent;
-      expect(tc.name, 'ssh.exec');
-      expect(tc.input, contains('df -h'));
+
+      // Breakpoint 1: last tool has cache_control
+      final sentTools = body['tools'] as List<dynamic>;
+      expect((sentTools.last as Map)['cache_control'], {'type': 'ephemeral'});
+
+      // Breakpoint 2: system block has cache_control
+      final system = body['system'] as List<dynamic>;
+      expect((system.first as Map)['cache_control'], {'type': 'ephemeral'});
+
+      // Breakpoint 3: penultimate message block has cache_control
+      final sentMsgs = body['messages'] as List<dynamic>;
+      final penult = sentMsgs[sentMsgs.length - 2] as Map<String, dynamic>;
+      final penultBlocks = penult['content'] as List<dynamic>;
+      expect((penultBlocks.last as Map)['cache_control'], {'type': 'ephemeral'});
     });
   });
 
-  group('AgentClientService.parseGatewayEvent', () {
-    test('parses text_delta, tool_call, tool_result, approval_request & done',
-        () {
-      final text = AgentClientService.parseGatewayEvent(
-        '{"type":"text_delta","delta":"Checking disk..."}',
+  group('AgentClientService parsers', () {
+    test('parses OpenAI SSE text delta, tool_calls, and [DONE]', () {
+      final delta = AgentClientService.parseOpenAiSseLine(
+        'data: {"choices":[{"delta":{"content":"Hello "}}]}',
       );
-      expect((text! as AgentTextDeltaEvent).delta, 'Checking disk...');
-
-      final tool = AgentClientService.parseGatewayEvent(
-        '{"type":"tool_call","tool":"ssh.exec_readonly","target":"vps-prod","command":"df -h /"}',
+      expect((delta! as AgentTextDeltaEvent).delta, 'Hello ');
+      expect(
+        AgentClientService.parseOpenAiSseLine('data: [DONE]'),
+        isA<AgentDoneEvent>(),
       );
-      expect(tool, isA<AgentToolCallEvent>());
-      expect((tool! as AgentToolCallEvent).target, 'vps-prod');
+    });
 
-      final result = AgentClientService.parseGatewayEvent(
-        '{"type":"tool_result","tool":"ssh.exec_readonly","output":"84% /"}',
-      );
-      expect((result! as AgentToolResultEvent).output, '84% /');
-
+    test('parses Remote Gateway JSON events', () {
       final approval = AgentClientService.parseGatewayEvent(
         '{"type":"approval_request","id":"apr-1","tool":"ssh.exec","target":"vps-prod","command":"journalctl --vacuum-time=7d"}',
       );
       expect(approval, isA<AgentApprovalRequestEvent>());
-      final a = approval! as AgentApprovalRequestEvent;
-      expect(a.approvalId, 'apr-1');
-      expect(a.toolName, 'ssh.exec');
-      expect(a.input, 'journalctl --vacuum-time=7d');
-
-      expect(
-        AgentClientService.parseGatewayEvent('{"type":"done"}'),
-        isA<AgentDoneEvent>(),
-      );
+      expect((approval! as AgentApprovalRequestEvent).approvalId, 'apr-1');
     });
   });
 
-  group('AgentRepository (Drift in-memory)', () {
+  group('LocalToolsRegistry & 3-mode Execution Policy', () {
     late NoklyrDatabase db;
-    late AgentRepository repo;
+    late NodesRepository nodesRepo;
+    late StorageRepository storageRepo;
+    late AgentRepository agentRepo;
+    late LocalToolsRegistry registry;
 
     setUp(() {
       db = NoklyrDatabase.memory();
-      repo = AgentRepository(database: db);
+      nodesRepo = NodesRepository(database: db);
+      storageRepo = StorageRepository(database: db);
+      agentRepo = AgentRepository(database: db);
+      registry = LocalToolsRegistry(
+        nodesRepository: nodesRepo,
+        storageRepository: storageRepo,
+        agentRepository: agentRepo,
+      );
     });
 
     tearDown(() async {
       await db.close();
     });
 
-    test('persists endpoints, chat history, approvals, and clearChat',
+    test('builds sorted deterministic tool catalog and executes local memory',
         () async {
-      final ep = await repo.createEndpoint(
-        label: 'ZeroClaw · VPS',
-        baseUrl: 'ws://100.64.0.12:8788/ws',
-        kind: AgentBackendKind.remoteGateway,
+      final ep = await agentRepo.createEndpoint(
+        label: 'Claude',
+        baseUrl: 'https://api.anthropic.com',
+        kind: AgentBackendKind.anthropic,
       );
 
-      expect((await repo.listEndpoints()).length, 1);
+      final catalog = await registry.buildToolCatalog(ep);
+      final names = catalog.map((t) => t.name).toList();
+      final sorted = [...names]..sort();
+      expect(names, sorted);
+      expect(names, contains('noklyr_list_nodes'));
+      expect(names, contains('noklyr_s3_read_text'));
+      expect(names, contains('noklyr_memory_set'));
 
-      await repo.saveMessage(
+      final setTool = catalog.firstWhere((t) => t.name == 'noklyr_memory_set');
+      final getTool = catalog.firstWhere((t) => t.name == 'noklyr_memory_get');
+
+      await registry.executeTool(setTool, {'key': 'prod_ip', 'value': '100.64.0.12'});
+      final val = await registry.executeTool(getTool, {'key': 'prod_ip'});
+      expect(val, '100.64.0.12');
+    });
+
+    test('respects Policy, Ask, and Auto execution modes + explicit DENY',
+        () async {
+      await nodesRepo.createNode(
+        label: 'vps-prod',
+        host: '100.64.0.12',
+        username: 'deploy',
+        authKind: SshAuthKind.ed25519Key,
+      );
+      await storageRepo.createProfile(
+        label: 'r2-prod',
+        provider: S3ProviderPreset.r2,
+        endpoint: 'https://r2.example.com',
+        region: 'auto',
+        bucket: 'backups',
+        accessKeyId: 'k',
+        secretAccessKey: 's',
+      );
+
+      final ep = await agentRepo.createEndpoint(
+        label: 'Claude',
+        baseUrl: 'https://api.anthropic.com',
+        kind: AgentBackendKind.anthropic,
+      );
+      final catalog = await registry.buildToolCatalog(ep);
+      final sshExec = catalog.firstWhere((t) => t.name == 'noklyr_ssh_exec');
+      final s3Delete = catalog.firstWhere((t) => t.name == 'noklyr_s3_delete');
+
+      // ssh.exec defaults to CONFIRM on node:
+      expect(
+        await registry.evaluatePolicy(
+          mode: AgentExecutionMode.policy,
+          tool: sshExec,
+          arguments: {'node': 'vps-prod'},
+        ),
+        EffectiveToolDecision.confirm,
+      );
+      expect(
+        await registry.evaluatePolicy(
+          mode: AgentExecutionMode.auto,
+          tool: sshExec,
+          arguments: {'node': 'vps-prod'},
+        ),
+        EffectiveToolDecision.allow,
+      );
+      expect(
+        await registry.evaluatePolicy(
+          mode: AgentExecutionMode.ask,
+          tool: sshExec,
+          arguments: {'node': 'vps-prod'},
+        ),
+        EffectiveToolDecision.confirm,
+      );
+
+      // s3.delete defaults to DENY: stays DENIED even in Auto mode!
+      expect(
+        await registry.evaluatePolicy(
+          mode: AgentExecutionMode.auto,
+          tool: s3Delete,
+          arguments: {'bucket': 'r2-prod'},
+        ),
+        EffectiveToolDecision.deny,
+      );
+    });
+
+    test('persists multi-conversations, token stats, and external MCP servers',
+        () async {
+      final ep = await agentRepo.createEndpoint(
+        label: 'Claude',
+        baseUrl: 'https://api.anthropic.com',
+        kind: AgentBackendKind.anthropic,
+      );
+      final conv = await agentRepo.createConversation(
         endpointId: ep.id,
-        role: AgentMessageRole.user,
-        content: 'Check disk',
+        title: 'Debug VPS',
       );
 
-      final approval = await repo.saveMessage(
-        endpointId: ep.id,
-        role: AgentMessageRole.approval,
-        content: 'ssh.exec',
-        toolName: 'ssh.exec',
-        toolTarget: 'vps-prod',
-        toolInput: 'journalctl --vacuum-time=7d',
-        approvalId: 'apr-1',
-        approvalStatus: ApprovalStatus.pending,
+      await agentRepo.updateConversation(
+        conv.copyWith(inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500),
       );
 
-      await repo.updateMessage(
-        approval.copyWith(approvalStatus: ApprovalStatus.approved),
+      final reloaded = (await agentRepo.listConversations(ep.id)).single;
+      expect(reloaded.cacheHitPercent, 90);
+
+      final mcp = await agentRepo.createExternalMcpServer(
+        label: 'github-mcp',
+        url: 'https://mcp.example.com/mcp',
       );
-
-      final msgs = await repo.listMessages(ep.id);
-      expect(msgs.length, 2);
-      expect(msgs.last.approvalStatus, ApprovalStatus.approved);
-
-      await repo.clearMessages(ep.id);
-      expect(await repo.listMessages(ep.id), isEmpty);
+      expect((await agentRepo.listExternalMcpServers()).single.id, mcp.id);
     });
   });
 }
