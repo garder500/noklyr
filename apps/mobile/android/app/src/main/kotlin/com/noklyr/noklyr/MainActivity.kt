@@ -204,6 +204,12 @@ class MainActivity : FlutterActivity() {
             "chinese", "chinois", "zh" -> TranslateLanguage.CHINESE
             "italian", "italien", "it" -> TranslateLanguage.ITALIAN
             "portuguese", "portugais", "pt" -> TranslateLanguage.PORTUGUESE
+            "dutch", "néerlandais", "nl" -> TranslateLanguage.DUTCH
+            "korean", "coréen", "ko" -> TranslateLanguage.KOREAN
+            "arabic", "arabe", "ar" -> TranslateLanguage.ARABIC
+            "russian", "russe", "ru" -> TranslateLanguage.RUSSIAN
+            "polish", "polonais", "pl" -> TranslateLanguage.POLISH
+            "turkish", "turc", "tr" -> TranslateLanguage.TURKISH
             else -> TranslateLanguage.fromLanguageTag(name.trim().lowercase())
         }
     }
