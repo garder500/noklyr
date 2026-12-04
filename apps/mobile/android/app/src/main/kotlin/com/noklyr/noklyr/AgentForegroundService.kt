@@ -1,0 +1,193 @@
+package com.noklyr.noklyr
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+
+/**
+ * Keeps long-running Agent turns (remote LLM/MCP/SSH streams & local LLM
+ * inference) alive while the user switches apps or locks the screen, displaying
+ * a live silent progress notification with a Stop action.
+ */
+class AgentForegroundService : Service() {
+    companion object {
+        const val CHANNEL_ID = "noklyr_agent_running"
+        const val CHANNEL_NAME = "Exécutions Agent en cours"
+        const val NOTIF_ID = 74101
+
+        const val ACTION_START = "com.noklyr.app.agent.START"
+        const val ACTION_UPDATE = "com.noklyr.app.agent.UPDATE"
+        const val ACTION_STOP_FROM_NOTIF = "com.noklyr.app.agent.STOP_FROM_NOTIF"
+
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_STATUS = "status"
+
+        private const val WAKE_LOCK_TIMEOUT_MS = 30L * 60L * 1000L
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        @Volatile
+        var onStopRequested: (() -> Unit)? = null
+
+        fun startOrUpdate(context: Context, title: String, status: String) {
+            val action = if (isRunning) ACTION_UPDATE else ACTION_START
+            val intent = Intent(context, AgentForegroundService::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_STATUS, status)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, AgentForegroundService::class.java))
+        }
+    }
+
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var startedAtMs: Long = 0L
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_FROM_NOTIF -> {
+                onStopRequested?.invoke()
+                releaseWakeLock()
+                isRunning = false
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            else -> {
+                val title = intent?.getStringExtra(EXTRA_TITLE)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Noklyr Agent"
+                val status = intent?.getStringExtra(EXTRA_STATUS)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Réflexion en cours…"
+
+                if (startedAtMs == 0L || intent?.action == ACTION_START) {
+                    startedAtMs = System.currentTimeMillis()
+                }
+
+                ensureChannel()
+                acquireWakeLockIfNeeded()
+                val notification = buildNotification(title, status)
+
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIF_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+                isRunning = true
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        onStopRequested?.invoke()
+        releaseWakeLock()
+        isRunning = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        startedAtMs = 0L
+        releaseWakeLock()
+        super.onDestroy()
+    }
+
+    private fun acquireWakeLockIfNeeded() {
+        val current = wakeLock
+        if (current != null && current.isHeld) return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "noklyr:agent_run").apply {
+            setReferenceCounted(false)
+            acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+        wakeLock = lock
+    }
+
+    private fun releaseWakeLock() {
+        val current = wakeLock ?: return
+        try {
+            if (current.isHeld) {
+                current.release()
+            }
+        } catch (_: Exception) {
+        } finally {
+            wakeLock = null
+        }
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Maintient l'exécution de l'agent IA lorsque l'application est en arrière-plan."
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(title: String, status: String): Notification {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            100,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val stopIntent = Intent(this, AgentForegroundService::class.java).apply {
+            action = ACTION_STOP_FROM_NOTIF
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            101,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(status)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(status))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setWhen(startedAtMs)
+            .setUsesChronometer(true)
+            .setContentIntent(openPending)
+            .addAction(0, "Stop", stopPending)
+            .build()
+    }
+}

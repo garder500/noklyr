@@ -8,6 +8,7 @@ import 'package:noklyr/data/harness/harness_engine.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/runtime_context_builder.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/services/agent_background_service.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
@@ -27,8 +28,12 @@ class AgentViewModel extends ChangeNotifier {
     ExternalMcpClient? mcpClient,
     CodeSandbox? codeSandbox,
     HarnessEngine? engine,
+    AgentBackgroundService? backgroundService,
   }) : _client = clientService ?? AgentClientService(),
-       _mcpClient = mcpClient ?? ExternalMcpClient() {
+       _mcpClient = mcpClient ?? ExternalMcpClient(),
+       _backgroundService =
+           backgroundService ??
+           AgentBackgroundService(enablePlatformChannel: false) {
     _engine =
         engine ??
         HarnessEngine(
@@ -49,6 +54,7 @@ class AgentViewModel extends ChangeNotifier {
   final LocalToolsRegistry _toolsRegistry;
   final AgentClientService _client;
   final ExternalMcpClient _mcpClient;
+  final AgentBackgroundService _backgroundService;
 
   List<AgentEndpoint> _endpoints = const [];
   String? _selectedEndpointId;
@@ -76,6 +82,7 @@ class AgentViewModel extends ChangeNotifier {
   List<HarnessToolDefinition> get activeTools => _activeTools;
   bool get isLoading => _isLoading;
   bool get isStreaming => _isStreaming;
+  bool get isBackgroundSupported => _backgroundService.isPlatformActive;
   String? get streamingStatus => _streamingStatus;
   String? get liveThinkingText => _liveThinkingText;
   bool get isThinkingLive => _isThinkingLive;
@@ -499,10 +506,24 @@ class AgentViewModel extends ChangeNotifier {
     await _engine.stop();
     await _activeSub?.cancel();
     _activeSub = null;
+    await _backgroundService.stopRun();
     if (_isStreaming) {
       _isStreaming = false;
       notifyListeners();
     }
+  }
+
+  /// Reloads the selected thread from SQLite so UI stays in sync after
+  /// background runs complete while the app was paused.
+  Future<void> syncSelectedConversationFromDb() async {
+    final convId = _selectedConversationId;
+    final epId = _selectedEndpointId;
+    if (convId == null) return;
+    _messages = await _repository.listMessages(convId);
+    if (epId != null) {
+      _conversations = await _repository.listConversations(epId);
+    }
+    notifyListeners();
   }
 
   Future<void> sendPrompt(
@@ -561,59 +582,102 @@ class AgentViewModel extends ChangeNotifier {
     }
   }
 
-  /// Renders a harness run: upserts messages, refreshes token counters.
+  /// Renders a harness run: upserts messages, refreshes token counters, and
+  /// promotes the run to the Android Foreground Service so it finishes cleanly
+  /// even if the user leaves the app.
   /// Returns `true` when at least one compaction summary row was emitted.
   Future<bool> _consumeRun(Stream<RunEvent> run, String conversationId) async {
+    final assistantLabel = selectedEndpoint?.label ?? 'Agent';
     _isStreaming = true;
     _streamingStatus = null;
     _liveThinkingText = null;
     _isThinkingLive = false;
     _runStartedAt = DateTime.now();
     var compacted = false;
+    var finalOutcome = RunOutcome.completed;
+    String? lastAssistantText;
     notifyListeners();
-    await for (final e in run) {
-      switch (e) {
-        case RunMessage(:final message):
-          if (message.role == AgentMessageRole.compaction) {
-            compacted = true;
-          }
-          if (message.conversationId != _selectedConversationId) continue;
-          final i = _messages.indexWhere((m) => m.id == message.id);
-          _messages = i == -1
-              ? [..._messages, message]
-              : ([..._messages]..[i] = message);
-        case RunConversation(:final conversation):
-          _conversations = [
-            for (final c in _conversations)
-              c.id == conversation.id ? conversation : c,
-          ];
-        case RunStatus(:final status):
-          _streamingStatus = status;
-        case RunThinking(:final text, :final isStreaming):
-          _liveThinkingText = text;
-          _isThinkingLive = isStreaming;
-        case RunError(:final message):
-          _error = message;
-        case RunFinished():
-          _isStreaming = false;
-          _streamingStatus = null;
-          _liveThinkingText = null;
-          _isThinkingLive = false;
-          _runStartedAt = null;
-          if (_selectedEndpointId != null) {
-            _conversations = await _repository.listConversations(
-              _selectedEndpointId!,
-            );
-          }
+
+    await _backgroundService.startRun(
+      assistantLabel: assistantLabel,
+      status: 'Réflexion en cours…',
+    );
+
+    try {
+      await for (final e in run) {
+        switch (e) {
+          case RunMessage(:final message):
+            if (message.role == AgentMessageRole.compaction) {
+              compacted = true;
+            }
+            if (message.role == AgentMessageRole.tool) {
+              _backgroundService.updateStatus(
+                'Outil : ${message.toolName ?? message.content}',
+              );
+            } else if (message.role == AgentMessageRole.approval &&
+                message.approvalStatus == ApprovalStatus.pending) {
+              _backgroundService.updateStatus(
+                'Approbation requise : ${message.toolName ?? message.content}',
+                force: true,
+              );
+            } else if (message.role == AgentMessageRole.assistant &&
+                message.content.trim().isNotEmpty) {
+              lastAssistantText = message.content;
+              _backgroundService.updateStatus('Rédaction de la réponse…');
+            }
+            if (message.conversationId != _selectedConversationId) continue;
+            final i = _messages.indexWhere((m) => m.id == message.id);
+            _messages = i == -1
+                ? [..._messages, message]
+                : ([..._messages]..[i] = message);
+          case RunConversation(:final conversation):
+            _conversations = [
+              for (final c in _conversations)
+                c.id == conversation.id ? conversation : c,
+            ];
+          case RunStatus(:final status):
+            _streamingStatus = status;
+            if (status != null && status.isNotEmpty) {
+              _backgroundService.updateStatus(status, force: true);
+            }
+          case RunThinking(:final text, :final isStreaming):
+            _liveThinkingText = text;
+            _isThinkingLive = isStreaming;
+            if (isStreaming) {
+              _backgroundService.updateStatus('Réflexion en cours…');
+            }
+          case RunError(:final message):
+            _error = message;
+            finalOutcome = RunOutcome.error;
+          case RunFinished(:final outcome):
+            finalOutcome = outcome;
+            _isStreaming = false;
+            _streamingStatus = null;
+            _liveThinkingText = null;
+            _isThinkingLive = false;
+            _runStartedAt = null;
+            if (_selectedEndpointId != null) {
+              _conversations = await _repository.listConversations(
+                _selectedEndpointId!,
+              );
+            }
+        }
+        notifyListeners();
       }
+    } finally {
+      _isStreaming = false;
+      _streamingStatus = null;
+      _liveThinkingText = null;
+      _isThinkingLive = false;
+      _runStartedAt = null;
+      await _backgroundService.finishRun(
+        assistantLabel: assistantLabel,
+        outcome: finalOutcome,
+        preview: lastAssistantText,
+        errorMessage: _error,
+      );
       notifyListeners();
     }
-    _isStreaming = false;
-    _streamingStatus = null;
-    _liveThinkingText = null;
-    _isThinkingLive = false;
-    _runStartedAt = null;
-    notifyListeners();
     return compacted;
   }
 
@@ -628,8 +692,25 @@ class AgentViewModel extends ChangeNotifier {
     _runStartedAt = DateTime.now();
     notifyListeners();
 
+    await _backgroundService.startRun(
+      assistantLabel: ep.label,
+      status: 'Connexion à ${ep.label}…',
+    );
+
     AgentMessage? streamingAssistant;
     final gatewayThinking = StringBuffer();
+    var bgFinished = false;
+    Future<void> finishGatewayBg(RunOutcome outcome) async {
+      if (bgFinished) return;
+      bgFinished = true;
+      await _backgroundService.finishRun(
+        assistantLabel: ep.label,
+        outcome: outcome,
+        preview: streamingAssistant?.content,
+        errorMessage: _error,
+      );
+    }
+
     final stream = _client.sendGatewayPrompt(endpoint: ep, prompt: prompt);
 
     _activeSub = stream.listen(
@@ -638,6 +719,7 @@ class AgentViewModel extends ChangeNotifier {
           case AgentTextDeltaEvent(:final delta):
             if (delta.isEmpty) return;
             _isThinkingLive = false;
+            _backgroundService.updateStatus('Rédaction de la réponse…');
             if (streamingAssistant == null) {
               streamingAssistant = await _repository.saveMessage(
                 endpointId: ep.id,
@@ -663,6 +745,7 @@ class AgentViewModel extends ChangeNotifier {
 
           case AgentToolCallEvent(:final name, :final target, :final input):
             streamingAssistant = null;
+            _backgroundService.updateStatus('Outil : $name');
             final toolMsg = await _repository.saveMessage(
               endpointId: ep.id,
               conversationId: conv.id,
@@ -693,6 +776,10 @@ class AgentViewModel extends ChangeNotifier {
             :final input,
           ):
             streamingAssistant = null;
+            _backgroundService.updateStatus(
+              'Approbation requise : $toolName',
+              force: true,
+            );
             final approvalMsg = await _repository.saveMessage(
               endpointId: ep.id,
               conversationId: conv.id,
@@ -712,6 +799,7 @@ class AgentViewModel extends ChangeNotifier {
               gatewayThinking.write(delta);
               _liveThinkingText = gatewayThinking.toString();
               _isThinkingLive = true;
+              _backgroundService.updateStatus('Réflexion en cours…');
               notifyListeners();
             }
 
@@ -731,6 +819,7 @@ class AgentViewModel extends ChangeNotifier {
             _liveThinkingText = null;
             _isThinkingLive = false;
             _runStartedAt = null;
+            await finishGatewayBg(RunOutcome.error);
             notifyListeners();
 
           case AgentDoneEvent():
@@ -738,25 +827,28 @@ class AgentViewModel extends ChangeNotifier {
             _liveThinkingText = null;
             _isThinkingLive = false;
             _runStartedAt = null;
+            await finishGatewayBg(RunOutcome.completed);
             notifyListeners();
 
           case AgentUsageEvent():
             break;
         }
       },
-      onError: (Object err) {
+      onError: (Object err) async {
         _error = err.toString();
         _isStreaming = false;
         _liveThinkingText = null;
         _isThinkingLive = false;
         _runStartedAt = null;
+        await finishGatewayBg(RunOutcome.error);
         notifyListeners();
       },
-      onDone: () {
+      onDone: () async {
         _isStreaming = false;
         _liveThinkingText = null;
         _isThinkingLive = false;
         _runStartedAt = null;
+        await finishGatewayBg(RunOutcome.completed);
         notifyListeners();
       },
     );

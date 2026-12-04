@@ -75,6 +75,7 @@ class MainActivity : FlutterActivity() {
     private val voiceChannelName = "com.noklyr.app/voice"
     private val localLlmChannelName = "com.noklyr.app/local_llm"
     private val mediaChannelName = "com.noklyr.app/media"
+    private val agentBgChannelName = "com.noklyr.app/agent_bg"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
@@ -234,6 +235,39 @@ class MainActivity : FlutterActivity() {
         webViewBridge = WebViewBridge(applicationContext, webViewChannel)
         mlKitBridge = MlKitNativeBridge(applicationContext)
         localLlmBridge = LocalLlmBridge(applicationContext)
+
+        val agentBgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, agentBgChannelName)
+        AgentForegroundService.onStopRequested = {
+            mainHandler.post {
+                agentBgChannel.invokeMethod("onStopRequested", null)
+            }
+        }
+        agentBgChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val title = call.argument<String>("title") ?: "Noklyr Agent"
+                    val status = call.argument<String>("status") ?: "Réflexion en cours…"
+                    AgentForegroundService.startOrUpdate(applicationContext, title, status)
+                    result.success(true)
+                }
+                "update" -> {
+                    if (AgentForegroundService.isRunning) {
+                        val title = call.argument<String>("title") ?: "Noklyr Agent"
+                        val status = call.argument<String>("status") ?: "Réflexion en cours…"
+                        AgentForegroundService.startOrUpdate(applicationContext, title, status)
+                    }
+                    result.success(true)
+                }
+                "stop" -> {
+                    AgentForegroundService.stop(applicationContext)
+                    result.success(true)
+                }
+                "isRunning" -> {
+                    result.success(AgentForegroundService.isRunning)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         tts = TextToSpeech(applicationContext) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
@@ -1415,6 +1449,7 @@ class MainActivity : FlutterActivity() {
         }
 
     override fun onDestroy() {
+        AgentForegroundService.onStopRequested = null
         localLlmBridge.unload()
         speechRecognizer?.destroy()
         tts?.shutdown()

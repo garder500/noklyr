@@ -302,6 +302,8 @@ class WebViewBridge(
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             settings.javaScriptCanOpenWindowsAutomatically = false
             settings.setSupportMultipleWindows(false)
+            webView.onResume()
+            webView.resumeTimers()
 
             val session = CodeSession(
                 sessionId = sessionId,

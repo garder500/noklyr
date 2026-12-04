@@ -9,6 +9,7 @@ import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/agent_background_service.dart';
 import 'package:noklyr/data/services/background_loop_service.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
@@ -93,11 +94,22 @@ Future<void> main() async {
       await automationsViewModel.reload();
     },
   );
+  final agentBackgroundService = AgentBackgroundService(
+    notificationService: notificationService,
+  )..attachLifecycleObserver();
+
   final agentViewModel = AgentViewModel(
     repository: agentRepository,
     toolsRegistry: toolsRegistry,
+    backgroundService: agentBackgroundService,
   );
   await agentViewModel.initialize();
+  agentBackgroundService.onStopRequested = () {
+    agentViewModel.stopStreaming();
+  };
+  agentBackgroundService.onAppResumed = () {
+    agentViewModel.syncSelectedConversationFromDb();
+  };
 
   final mcpPeersRepository = McpPeersRepository(database: database);
   final vaultViewModel = VaultViewModel(repository: mcpPeersRepository);
