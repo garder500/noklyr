@@ -272,6 +272,7 @@ class AgentViewModel extends ChangeNotifier {
         outputTokens: 0,
         cacheReadTokens: 0,
         cacheCreationTokens: 0,
+        contextPromptTokens: 0,
         updatedAt: DateTime.now(),
       ),
     );

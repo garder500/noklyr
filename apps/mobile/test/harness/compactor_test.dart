@@ -115,4 +115,27 @@ void main() {
         contextPromptTokens: 5000, createdAt: DateTime(2026), updatedAt: DateTime(2026));
     expect(Compactor.needsCompaction(local, conv, const []), isFalse);
   });
+
+  test('second compaction does not replay the first summary', () async {
+    await seed();
+    final c = Compactor(repository: repo, models: FakeModels([]));
+    expect(await c.compact(endpoint: ep, conversationId: convId), isNotNull);
+    await say(AgentMessageRole.user, 'Q4 newest');
+    expect(await c.compact(endpoint: ep, conversationId: convId), isNotNull);
+    final rows = await repo.listMessages(convId);
+    final active = rowsSinceCompaction(rows);
+    expect(active.where((m) => m.role == AgentMessageRole.compaction), hasLength(1));
+    final local = AgentEndpoint(id: 'l', label: 'L', baseUrl: '/m.litertlm',
+        kind: AgentBackendKind.localOnDevice, createdAt: DateTime(2026));
+    final outputs = [
+      AgentClientService.buildOpenAiRequestBody(endpoint: ep, history: rows).toString(),
+      AgentClientService.buildAnthropicRequestBody(endpoint: ep, history: rows).toString(),
+      AgentClientService.buildLocalPrompt(endpoint: local, history: rows),
+    ];
+    for (final o in outputs) {
+      expect('<conversation_summary>'.allMatches(o), hasLength(1));
+      expect(o, contains('Q4 newest'));
+    }
+  });
 }
+

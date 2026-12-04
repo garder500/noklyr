@@ -70,10 +70,12 @@ List<AgentMessage> rowsSinceCompaction(List<AgentMessage> rows) {
   final keepFrom = compactionKeepFrom(c);
   final k = keepFrom == null ? -1 : rows.indexWhere((m) => m.id == keepFrom);
   final kept = k < 0 ? rows.sublist(i + 1) : rows.sublist(k);
+  // An older compaction saved among the kept rows is already folded into
+  // this summary: never replay it as a second summary turn.
   return [
     c,
     for (final m in kept)
-      if (!identical(m, c)) m,
+      if (m.role != AgentMessageRole.compaction) m,
   ];
 }
 
