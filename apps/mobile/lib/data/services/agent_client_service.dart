@@ -443,24 +443,17 @@ class AgentClientService {
   /// reject follow-up tool turns (HTTP 400) unless it is passed back.
   final Map<String, ({String field, String text})> _reasoningByCallId = {};
 
-  Stream<AgentStreamEvent> streamOpenAiCompatible({
+  /// Builds the OpenAI-compatible `/chat/completions` payload. Pure (tested).
+  /// [reasoningFor] returns the reasoning field to replay on the assistant
+  /// tool-call message of [callId] (thinking models), or an empty map.
+  static Map<String, dynamic> buildOpenAiRequestBody({
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
     List<AgentAttachment> latestAttachments = const [],
-  }) async* {
-    final uri = _resolveOpenAiUri(endpoint.baseUrl);
-    final isDeepSeek = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
-        .toLowerCase()
-        .contains('deepseek');
-    // Only send the field to providers that use it (strict APIs may reject it).
-    // Unknown call (e.g. after an app restart): DeepSeek still requires the field.
-    Map<String, String> reasoningFor(String callId) {
-      final r = _reasoningByCallId[callId];
-      if (r != null) return {r.field: r.text};
-      return isDeepSeek ? {'reasoning_content': ''} : const {};
-    }
-
+    Map<String, String> Function(String callId)? reasoningFor,
+  }) {
+    reasoningFor ??= (_) => const {};
     final messages = <Map<String, dynamic>>[
       if (endpoint.systemPrompt != null &&
           endpoint.systemPrompt!.trim().isNotEmpty)
@@ -520,15 +513,7 @@ class AgentClientService {
       }
     }
 
-    final request = http.Request('POST', uri)
-      ..headers['Content-Type'] = 'application/json'
-      ..headers['Accept'] = 'text/event-stream';
-
-    if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
-      request.headers['Authorization'] = 'Bearer ${endpoint.apiKey!.trim()}';
-    }
-
-    request.body = jsonEncode({
+    return {
       'model': (endpoint.model == null || endpoint.model!.trim().isEmpty)
           ? 'gpt-4o-mini'
           : endpoint.model!.trim(),
@@ -537,7 +522,44 @@ class AgentClientService {
       'messages': messages,
       if (tools.isNotEmpty)
         'tools': tools.map((t) => t.toOpenAiJson()).toList(),
-    });
+    };
+  }
+
+  Stream<AgentStreamEvent> streamOpenAiCompatible({
+    required AgentEndpoint endpoint,
+    required List<AgentMessage> history,
+    List<HarnessToolDefinition> tools = const [],
+    List<AgentAttachment> latestAttachments = const [],
+  }) async* {
+    final uri = _resolveOpenAiUri(endpoint.baseUrl);
+    final isDeepSeek = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
+        .toLowerCase()
+        .contains('deepseek');
+    // Only send the field to providers that use it (strict APIs may reject it).
+    // Unknown call (e.g. after an app restart): DeepSeek still requires the field.
+    Map<String, String> reasoningFor(String callId) {
+      final r = _reasoningByCallId[callId];
+      if (r != null) return {r.field: r.text};
+      return isDeepSeek ? {'reasoning_content': ''} : const {};
+    }
+
+    final request = http.Request('POST', uri)
+      ..headers['Content-Type'] = 'application/json'
+      ..headers['Accept'] = 'text/event-stream';
+
+    if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer ${endpoint.apiKey!.trim()}';
+    }
+
+    request.body = jsonEncode(
+      buildOpenAiRequestBody(
+        endpoint: endpoint,
+        history: history,
+        tools: tools,
+        latestAttachments: latestAttachments,
+        reasoningFor: reasoningFor,
+      ),
+    );
 
     final response = await _http.send(request);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -782,35 +804,15 @@ class AgentClientService {
     }
   }
 
-  Stream<AgentStreamEvent> streamLocalOnDevice({
+  /// Builds the on-device prompt (LiteRT plain text, Gemma turns or Qwen
+  /// ChatML), fitted to the small context. Pure (tested); [digests] are the
+  /// condensed tool outputs keyed by message id.
+  static String buildLocalPrompt({
     required AgentEndpoint endpoint,
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
-  }) async* {
-    if (!Platform.isAndroid) {
-      yield const AgentErrorEvent(
-        'On-device Gemma / LiteRT inference is only available on Android.',
-      );
-      return;
-    }
-
-    // Small on-device models (Gemma E2B...) rarely decide to call a tool on
-    // their own. When the user explicitly names MCP / a connected server,
-    // skip the model's decision and route deterministically via run_tool.
-    final last = history.isEmpty ? null : history.last;
-    if (tools.isNotEmpty &&
-        last != null &&
-        last.role == AgentMessageRole.user &&
-        ToolRouter.shouldForceRoute(last.content, tools)) {
-      yield AgentToolCallEvent(
-        toolCallId: 'local_forced_0',
-        name: ToolRouter.metaToolName,
-        input: jsonEncode({'query': last.content, 'task': last.content}),
-      );
-      yield const AgentDoneEvent();
-      return;
-    }
-
+    Map<String, String> digests = const {},
+  }) {
     final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
         .toLowerCase();
     final isLiteRtLm =
@@ -845,32 +847,12 @@ class AgentClientService {
     String clip(String t, int max) => t.length <= max
         ? t
         : '${t.substring(0, max)}\n...[truncated ${t.length - max} chars]';
-    // Long tool results: map-reduce them through several small calls
-    // (one per chunk) instead of truncating, so nothing is silently dropped.
     final question = history
         .lastWhere(
           (m) => m.role == AgentMessageRole.user,
           orElse: () => history.last,
         )
         .content;
-    for (final m in history) {
-      final out = m.toolOutput;
-      if (m.role != AgentMessageRole.tool || out == null) continue;
-      if (_toolDigests.containsKey(m.id)) continue;
-      // 1) Deterministic JSON -> readable text (no model call, lossless).
-      final pretty = ToolResultFormatter.format(out);
-      if (pretty.length <= _digestThreshold) {
-        if (pretty != out) _toolDigests[m.id] = pretty;
-        continue;
-      }
-      // 2) Still too long: map-reduce it through several small model calls.
-      _toolDigests[m.id] = await _digestToolOutput(
-        endpoint: endpoint,
-        toolName: m.toolName ?? 'tool',
-        output: pretty,
-        question: question,
-      );
-    }
     String stripCalls(String t) => t
         .replaceAll(
           RegExp(r'<tool_call>[\s\S]*?</tool_call>'),
@@ -879,7 +861,7 @@ class AgentClientService {
         .trim();
     String text(AgentMessage m) => switch (m.role) {
       AgentMessageRole.tool => clip(
-        _toolDigests[m.id] ?? m.toolOutput ?? '',
+        digests[m.id] ?? m.toolOutput ?? '',
         1500,
       ),
       AgentMessageRole.assistant => clip(stripCalls(m.content), 800),
@@ -963,6 +945,71 @@ class AgentClientService {
       promptBuf.write('<|im_start|>assistant\n');
     }
 
+    return promptBuf.toString();
+  }
+
+  Stream<AgentStreamEvent> streamLocalOnDevice({
+    required AgentEndpoint endpoint,
+    required List<AgentMessage> history,
+    List<HarnessToolDefinition> tools = const [],
+  }) async* {
+    if (!Platform.isAndroid) {
+      yield const AgentErrorEvent(
+        'On-device Gemma / LiteRT inference is only available on Android.',
+      );
+      return;
+    }
+
+    // Small on-device models (Gemma E2B...) rarely decide to call a tool on
+    // their own. When the user explicitly names MCP / a connected server,
+    // skip the model's decision and route deterministically via run_tool.
+    final last = history.isEmpty ? null : history.last;
+    if (tools.isNotEmpty &&
+        last != null &&
+        last.role == AgentMessageRole.user &&
+        ToolRouter.shouldForceRoute(last.content, tools)) {
+      yield AgentToolCallEvent(
+        toolCallId: 'local_forced_0',
+        name: ToolRouter.metaToolName,
+        input: jsonEncode({'query': last.content, 'task': last.content}),
+      );
+      yield const AgentDoneEvent();
+      return;
+    }
+
+    // Long tool results: map-reduce them through several small calls
+    // (one per chunk) instead of truncating, so nothing is silently dropped.
+    final question = history
+        .lastWhere(
+          (m) => m.role == AgentMessageRole.user,
+          orElse: () => history.last,
+        )
+        .content;
+    for (final m in history) {
+      final out = m.toolOutput;
+      if (m.role != AgentMessageRole.tool || out == null) continue;
+      if (_toolDigests.containsKey(m.id)) continue;
+      // 1) Deterministic JSON -> readable text (no model call, lossless).
+      final pretty = ToolResultFormatter.format(out);
+      if (pretty.length <= _digestThreshold) {
+        if (pretty != out) _toolDigests[m.id] = pretty;
+        continue;
+      }
+      // 2) Still too long: map-reduce it through several small model calls.
+      _toolDigests[m.id] = await _digestToolOutput(
+        endpoint: endpoint,
+        toolName: m.toolName ?? 'tool',
+        output: pretty,
+        question: question,
+      );
+    }
+    final prompt = buildLocalPrompt(
+      endpoint: endpoint,
+      history: history,
+      tools: tools,
+      digests: _toolDigests,
+    );
+
     try {
       final path = endpoint.baseUrl.trim();
       final fullBuf = StringBuffer();
@@ -971,7 +1018,7 @@ class AgentClientService {
       if (path.toLowerCase() == 'aicore') {
         const ch = MethodChannel('com.noklyr.app/aicore');
         final reply = await ch.invokeMethod<String>('generate', {
-          'prompt': promptBuf.toString(),
+          'prompt': prompt,
         });
         if (reply != null && reply.isNotEmpty) {
           fullBuf.write(reply.trim());
@@ -984,7 +1031,7 @@ class AgentClientService {
         try {
           await for (final chunk in streamChannel.receiveBroadcastStream({
             'modelPath': path,
-            'prompt': promptBuf.toString(),
+            'prompt': prompt,
           })) {
             var text = chunk?.toString() ?? '';
             if (text.isEmpty) continue;
@@ -1076,7 +1123,7 @@ class AgentClientService {
 
       // The on-device runtime reports no token counts: estimate (~4 chars/token).
       yield AgentUsageEvent(
-        inputTokens: (promptBuf.length / 4).ceil(),
+        inputTokens: (prompt.length / 4).ceil(),
         outputTokens: (rawOut.length / 4).ceil(),
       );
       yield const AgentDoneEvent();
