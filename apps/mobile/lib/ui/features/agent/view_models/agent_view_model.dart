@@ -130,6 +130,23 @@ class AgentViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<List<String>> fetchAvailableModels({
+    required AgentBackendKind kind,
+    required String baseUrl,
+    String? apiKey,
+  }) {
+    return _client.fetchModels(kind: kind, baseUrl: baseUrl, apiKey: apiKey);
+  }
+
+  Future<void> updateSelectedModel(String model) async {
+    final ep = selectedEndpoint;
+    if (ep == null || model.trim().isEmpty) return;
+    final updated = ep.copyWith(model: model.trim());
+    await _repository.updateEndpoint(updated);
+    _endpoints = await _repository.listEndpoints();
+    notifyListeners();
+  }
+
   Future<AgentEndpoint> addEndpoint({
     required String label,
     required String baseUrl,

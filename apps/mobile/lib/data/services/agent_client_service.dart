@@ -83,6 +83,78 @@ class AgentClientService {
   final http.Client _http;
   final Map<String, WebSocket> _sockets = {};
 
+  /// Dynamically fetches available model IDs from an OpenAI-compatible or
+  /// Anthropic-compatible `/v1/models` endpoint.
+  Future<List<String>> fetchModels({
+    required AgentBackendKind kind,
+    required String baseUrl,
+    String? apiKey,
+  }) async {
+    if (kind == AgentBackendKind.remoteGateway) return const [];
+
+    final uri = _resolveModelsUri(baseUrl);
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+
+    final key = apiKey?.trim();
+    if (kind == AgentBackendKind.anthropic) {
+      headers['anthropic-version'] = '2023-06-01';
+      if (key != null && key.isNotEmpty) {
+        headers['x-api-key'] = key;
+      }
+    } else if (key != null && key.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $key';
+    }
+
+    final response = await _http.get(uri, headers: headers);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('HTTP ${response.statusCode}: ${response.body}');
+    }
+
+    return parseModelsListResponse(response.body);
+  }
+
+  static Uri _resolveModelsUri(String baseUrl) {
+    final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.endsWith('/models')) return Uri.parse(trimmed);
+    if (trimmed.endsWith('/chat/completions')) {
+      return Uri.parse(
+        trimmed.replaceFirst(RegExp(r'/chat/completions$'), '/models'),
+      );
+    }
+    if (trimmed.endsWith('/messages')) {
+      return Uri.parse(trimmed.replaceFirst(RegExp(r'/messages$'), '/models'));
+    }
+    if (trimmed.endsWith('/v1')) return Uri.parse('$trimmed/models');
+    return Uri.parse('$trimmed/v1/models');
+  }
+
+  /// Parses model IDs from OpenAI/Anthropic `{"data": [{"id": ...}]}` or
+  /// Ollama `{"models": [{"name": ...}]}` JSON responses.
+  static List<String> parseModelsListResponse(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    final ids = <String>[];
+    if (decoded is Map<String, dynamic>) {
+      final data = decoded['data'];
+      if (data is List) {
+        for (final item in data.whereType<Map<String, dynamic>>()) {
+          final id = item['id']?.toString();
+          if (id != null && id.isNotEmpty) ids.add(id);
+        }
+      }
+      final models = decoded['models'];
+      if (ids.isEmpty && models is List) {
+        for (final item in models.whereType<Map<String, dynamic>>()) {
+          final name = (item['id'] ?? item['name'])?.toString();
+          if (name != null && name.isNotEmpty) ids.add(name);
+        }
+      }
+    }
+    ids.sort();
+    return ids;
+  }
+
   // ---------------------------------------------------------------------------
   // 1. Anthropic Messages API (with 3-breakpoint Prompt Caching)
   // ---------------------------------------------------------------------------

@@ -31,7 +31,37 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   bool _enableS3 = true;
   bool _enableMemory = true;
   final Set<String> _selectedMcpIds = {};
+  List<String> _fetchedModels = const [];
+  bool _fetchingModels = false;
+  String? _fetchModelsError;
   bool _saving = false;
+
+  Future<void> _fetchModels() async {
+    final url = _urlCtrl.text.trim();
+    if (url.isEmpty || _fetchingModels) return;
+    setState(() {
+      _fetchingModels = true;
+      _fetchModelsError = null;
+    });
+    try {
+      final models = await widget.viewModel.fetchAvailableModels(
+        kind: _kind,
+        baseUrl: url,
+        apiKey: _apiKeyCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _fetchedModels = models;
+        if (models.isNotEmpty && _modelCtrl.text.trim().isEmpty) {
+          _modelCtrl.text = models.first;
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _fetchModelsError = e.toString());
+    } finally {
+      if (mounted) setState(() => _fetchingModels = false);
+    }
+  }
 
   @override
   void initState() {
@@ -225,15 +255,69 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _modelCtrl,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Model',
-                        hintText: 'claude-sonnet-4-6',
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _modelCtrl,
+                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                .copyWith(color: cs.onSurface),
+                            decoration: const InputDecoration(
+                              labelText: 'Model',
+                              hintText: 'deepseek-chat / claude-sonnet-4-6',
+                            ),
+                          ),
+                        ),
+                        if (_kind != AgentBackendKind.remoteGateway) ...[
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: _fetchingModels ? null : _fetchModels,
+                            child: Text(_fetchingModels ? '...' : 'Fetch'),
+                          ),
+                        ],
+                      ],
                     ),
+                    if (_fetchModelsError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _fetchModelsError!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 10)
+                            .copyWith(color: cs.error),
+                      ),
+                    ],
+                    if (_fetchedModels.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 34,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _fetchedModels.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 6),
+                          itemBuilder: (ctx, i) {
+                            final m = _fetchedModels[i];
+                            final selected = _modelCtrl.text.trim() == m;
+                            return ChoiceChip(
+                              label: Text(
+                                m,
+                                style: NoklyrTheme.monoStyle(ctx, fontSize: 10)
+                                    .copyWith(
+                                  color: selected
+                                      ? cs.onPrimary
+                                      : cs.onSurfaceVariant,
+                                ),
+                              ),
+                              selected: selected,
+                              selectedColor: cs.primary,
+                              onSelected: (_) =>
+                                  setState(() => _modelCtrl.text = m),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _apiKeyCtrl,

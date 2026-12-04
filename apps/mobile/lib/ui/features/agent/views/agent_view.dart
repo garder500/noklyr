@@ -90,6 +90,134 @@ class _AgentViewState extends State<AgentView> {
     );
   }
 
+  Future<void> _showModelPickerSheet() async {
+    final ep = widget.viewModel.selectedEndpoint;
+    if (ep == null || ep.kind == AgentBackendKind.remoteGateway) return;
+
+    List<String> models = const [];
+    String? error;
+    bool loading = true;
+    String filter = '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          if (loading && models.isEmpty && error == null) {
+            widget.viewModel
+                .fetchAvailableModels(
+              kind: ep.kind,
+              baseUrl: ep.baseUrl,
+              apiKey: ep.apiKey,
+            )
+                .then((list) {
+              if (ctx.mounted) {
+                setModalState(() {
+                  models = list;
+                  loading = false;
+                });
+              }
+            }).catchError((Object e) {
+              if (ctx.mounted) {
+                setModalState(() {
+                  error = e.toString();
+                  loading = false;
+                });
+              }
+            });
+          }
+
+          final visible = filter.isEmpty
+              ? models
+              : models
+                  .where((m) => m.toLowerCase().contains(filter.toLowerCase()))
+                  .toList();
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                height: 420,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Select Model (${ep.label})',
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      onChanged: (v) => setModalState(() => filter = v),
+                      style: NoklyrTheme.monoStyle(ctx, fontSize: 12),
+                      decoration: const InputDecoration(
+                        hintText: 'Filter models...',
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (loading)
+                      const Expanded(
+                        child: Center(
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    else if (error != null)
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            error!,
+                            style: NoklyrTheme.monoStyle(ctx, fontSize: 11)
+                                .copyWith(
+                              color: Theme.of(ctx).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: visible.length,
+                          separatorBuilder: (_, _) => const Divider(),
+                          itemBuilder: (ctx, i) {
+                            final m = visible[i];
+                            final selected = ep.model == m;
+                            return ListTile(
+                              dense: true,
+                              selected: selected,
+                              title: Text(
+                                m,
+                                style: NoklyrTheme.monoStyle(ctx, fontSize: 12)
+                                    .copyWith(
+                                  color: Theme.of(ctx).colorScheme.onSurface,
+                                ),
+                              ),
+                              trailing: selected
+                                  ? const Icon(Icons.check, size: 18)
+                                  : null,
+                              onTap: () async {
+                                await widget.viewModel.updateSelectedModel(m);
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showConversationsSheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -256,6 +384,8 @@ class _AgentViewState extends State<AgentView> {
                   switch (value) {
                     case 'new_agent':
                       _openAddEndpoint();
+                    case 'switch_model':
+                      _showModelPickerSheet();
                     case 'mcp':
                       _openExternalMcp();
                     case 'compact':
@@ -277,6 +407,11 @@ class _AgentViewState extends State<AgentView> {
                   ),
                   if (endpoint != null) ...[
                     const PopupMenuDivider(),
+                    if (endpoint.kind != AgentBackendKind.remoteGateway)
+                      const PopupMenuItem(
+                        value: 'switch_model',
+                        child: Text('Switch Model (Fetch)'),
+                      ),
                     const PopupMenuItem(
                       value: 'compact',
                       child: Text('Compact context'),

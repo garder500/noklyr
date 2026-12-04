@@ -91,6 +91,23 @@ void main() {
       );
     });
 
+    test('parses dynamic /v1/models responses (OpenAI, DeepSeek, Anthropic, Ollama)',
+        () {
+      const openAiResp =
+          '{"object":"list","data":[{"id":"deepseek-reasoner"},{"id":"deepseek-chat"}]}';
+      expect(
+        AgentClientService.parseModelsListResponse(openAiResp),
+        ['deepseek-chat', 'deepseek-reasoner'],
+      );
+
+      const ollamaResp =
+          '{"models":[{"name":"qwen3-coder:32b"},{"name":"llama3.3:70b"}]}';
+      expect(
+        AgentClientService.parseModelsListResponse(ollamaResp),
+        ['llama3.3:70b', 'qwen3-coder:32b'],
+      );
+    });
+
     test('parses Remote Gateway JSON events', () {
       final approval = AgentClientService.parseGatewayEvent(
         '{"type":"approval_request","id":"apr-1","tool":"ssh.exec","target":"vps-prod","command":"journalctl --vacuum-time=7d"}',
