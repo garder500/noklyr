@@ -94,7 +94,11 @@ enum AgentMessageRole {
   user,
   assistant,
   tool,
-  approval;
+  approval,
+
+  /// Summary of the older turns (context compaction). Older rows are kept for
+  /// display; the transcript sent to the model starts at the last compaction.
+  compaction;
 
   static AgentMessageRole fromName(String raw) =>
       AgentMessageRole.values.firstWhere(
@@ -488,12 +492,16 @@ class AgentEndpoint {
     this.enableLocalS3Tools = true,
     this.enableLocalMemoryTools = true,
     this.enabledMcpServerIds = const [],
+    this.contextWindow,
     required this.createdAt,
   });
 
   final String id;
   final String label;
   final String baseUrl;
+
+  /// User-set model context window in tokens; null or 0 = automatic.
+  final int? contextWindow;
   final AgentBackendKind kind;
   final String? model;
   final String? apiKey;
@@ -519,8 +527,10 @@ class AgentEndpoint {
     bool? enableLocalS3Tools,
     bool? enableLocalMemoryTools,
     List<String>? enabledMcpServerIds,
+    int? contextWindow,
   }) {
     return AgentEndpoint(
+      contextWindow: contextWindow ?? this.contextWindow,
       id: id,
       label: label ?? this.label,
       baseUrl: baseUrl ?? this.baseUrl,
@@ -620,6 +630,8 @@ class AgentMessage {
     this.toolOutput,
     this.approvalId,
     this.approvalStatus,
+    this.stepId,
+    this.reasoningJson,
     required this.createdAt,
   });
 
@@ -627,6 +639,12 @@ class AgentMessage {
   final String endpointId;
   final String conversationId;
   final AgentMessageRole role;
+
+  /// Rows of one model response share a step id (null = legacy row).
+  final String? stepId;
+
+  /// Reasoning replayed with this step's tool calls: {"field","text"}.
+  final String? reasoningJson;
   final String content;
   final String? toolCallId;
   final String? toolName;
@@ -655,6 +673,8 @@ class AgentMessage {
       toolOutput: toolOutput ?? this.toolOutput,
       approvalId: approvalId,
       approvalStatus: approvalStatus ?? this.approvalStatus,
+      stepId: stepId,
+      reasoningJson: reasoningJson,
       createdAt: createdAt,
     );
   }

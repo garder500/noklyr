@@ -136,7 +136,12 @@ class AgentRepository {
   Future<List<AgentMessage>> listMessages(String conversationId) async {
     final rows = await (_db.select(_db.agentMessagesTable)
           ..where((t) => t.conversationId.equals(conversationId))
-          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+          // createdAt is stored with 1 s resolution: rowid keeps insertion
+          // order between rows of the same second (tool calls of one step).
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.createdAt),
+            (t) => OrderingTerm.asc(t.rowId),
+          ]))
         .get();
     return rows.map(_mapMessage).toList();
   }
@@ -153,8 +158,12 @@ class AgentRepository {
     String? toolOutput,
     String? approvalId,
     ApprovalStatus? approvalStatus,
+    String? stepId,
+    String? reasoningJson,
   }) async {
     final msg = AgentMessage(
+      stepId: stepId,
+      reasoningJson: reasoningJson,
       id: _uuid.v4(),
       endpointId: endpointId,
       conversationId: conversationId,
@@ -295,6 +304,7 @@ class AgentRepository {
       enableLocalS3Tools: row.enableLocalS3Tools,
       enableLocalMemoryTools: row.enableLocalMemoryTools,
       enabledMcpServerIds: mcpIds,
+      contextWindow: row.contextWindow,
       createdAt: row.createdAt,
     );
   }
@@ -310,6 +320,7 @@ class AgentRepository {
         systemPrompt: Value(ep.systemPrompt),
         executionMode: Value(ep.executionMode.name),
         maxSteps: Value(ep.maxSteps),
+        contextWindow: Value(ep.contextWindow),
         enableLocalSshTools: Value(ep.enableLocalSshTools),
         enableLocalS3Tools: Value(ep.enableLocalS3Tools),
         enableLocalMemoryTools: Value(ep.enableLocalMemoryTools),
@@ -364,6 +375,8 @@ class AgentRepository {
         approvalStatus: row.approvalStatus == null
             ? null
             : ApprovalStatus.fromName(row.approvalStatus!),
+        stepId: row.stepId,
+        reasoningJson: row.reasoningJson,
         createdAt: row.createdAt,
       );
 
@@ -381,6 +394,8 @@ class AgentRepository {
         toolOutput: Value(msg.toolOutput),
         approvalId: Value(msg.approvalId),
         approvalStatus: Value(msg.approvalStatus?.name),
+        stepId: Value(msg.stepId),
+        reasoningJson: Value(msg.reasoningJson),
         createdAt: Value(msg.createdAt),
       );
 

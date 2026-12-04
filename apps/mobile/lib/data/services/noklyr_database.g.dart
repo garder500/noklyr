@@ -2738,6 +2738,17 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         requiredDuringInsert: false,
         defaultValue: const Constant('[]'),
       );
+  static const VerificationMeta _contextWindowMeta = const VerificationMeta(
+    'contextWindow',
+  );
+  @override
+  late final GeneratedColumn<int> contextWindow = GeneratedColumn<int>(
+    'context_window',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -2764,6 +2775,7 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     enableLocalS3Tools,
     enableLocalMemoryTools,
     enabledMcpServerIdsJson,
+    contextWindow,
     createdAt,
   ];
   @override
@@ -2879,6 +2891,15 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         ),
       );
     }
+    if (data.containsKey('context_window')) {
+      context.handle(
+        _contextWindowMeta,
+        contextWindow.isAcceptableOrUnknown(
+          data['context_window']!,
+          _contextWindowMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -2951,6 +2972,10 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.string,
         data['${effectivePrefix}enabled_mcp_server_ids_json'],
       )!,
+      contextWindow: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}context_window'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -2979,6 +3004,9 @@ class AgentEndpointsTableData extends DataClass
   final bool enableLocalS3Tools;
   final bool enableLocalMemoryTools;
   final String enabledMcpServerIdsJson;
+
+  /// Model context window in tokens (null = auto from the known-models table).
+  final int? contextWindow;
   final DateTime createdAt;
   const AgentEndpointsTableData({
     required this.id,
@@ -2994,6 +3022,7 @@ class AgentEndpointsTableData extends DataClass
     required this.enableLocalS3Tools,
     required this.enableLocalMemoryTools,
     required this.enabledMcpServerIdsJson,
+    this.contextWindow,
     required this.createdAt,
   });
   @override
@@ -3020,6 +3049,9 @@ class AgentEndpointsTableData extends DataClass
     map['enabled_mcp_server_ids_json'] = Variable<String>(
       enabledMcpServerIdsJson,
     );
+    if (!nullToAbsent || contextWindow != null) {
+      map['context_window'] = Variable<int>(contextWindow);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -3045,6 +3077,9 @@ class AgentEndpointsTableData extends DataClass
       enableLocalS3Tools: Value(enableLocalS3Tools),
       enableLocalMemoryTools: Value(enableLocalMemoryTools),
       enabledMcpServerIdsJson: Value(enabledMcpServerIdsJson),
+      contextWindow: contextWindow == null && nullToAbsent
+          ? const Value.absent()
+          : Value(contextWindow),
       createdAt: Value(createdAt),
     );
   }
@@ -3074,6 +3109,7 @@ class AgentEndpointsTableData extends DataClass
       enabledMcpServerIdsJson: serializer.fromJson<String>(
         json['enabledMcpServerIdsJson'],
       ),
+      contextWindow: serializer.fromJson<int?>(json['contextWindow']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -3096,6 +3132,7 @@ class AgentEndpointsTableData extends DataClass
       'enabledMcpServerIdsJson': serializer.toJson<String>(
         enabledMcpServerIdsJson,
       ),
+      'contextWindow': serializer.toJson<int?>(contextWindow),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -3114,6 +3151,7 @@ class AgentEndpointsTableData extends DataClass
     bool? enableLocalS3Tools,
     bool? enableLocalMemoryTools,
     String? enabledMcpServerIdsJson,
+    Value<int?> contextWindow = const Value.absent(),
     DateTime? createdAt,
   }) => AgentEndpointsTableData(
     id: id ?? this.id,
@@ -3131,6 +3169,9 @@ class AgentEndpointsTableData extends DataClass
         enableLocalMemoryTools ?? this.enableLocalMemoryTools,
     enabledMcpServerIdsJson:
         enabledMcpServerIdsJson ?? this.enabledMcpServerIdsJson,
+    contextWindow: contextWindow.present
+        ? contextWindow.value
+        : this.contextWindow,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
@@ -3160,6 +3201,9 @@ class AgentEndpointsTableData extends DataClass
       enabledMcpServerIdsJson: data.enabledMcpServerIdsJson.present
           ? data.enabledMcpServerIdsJson.value
           : this.enabledMcpServerIdsJson,
+      contextWindow: data.contextWindow.present
+          ? data.contextWindow.value
+          : this.contextWindow,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -3180,6 +3224,7 @@ class AgentEndpointsTableData extends DataClass
           ..write('enableLocalS3Tools: $enableLocalS3Tools, ')
           ..write('enableLocalMemoryTools: $enableLocalMemoryTools, ')
           ..write('enabledMcpServerIdsJson: $enabledMcpServerIdsJson, ')
+          ..write('contextWindow: $contextWindow, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -3200,6 +3245,7 @@ class AgentEndpointsTableData extends DataClass
     enableLocalS3Tools,
     enableLocalMemoryTools,
     enabledMcpServerIdsJson,
+    contextWindow,
     createdAt,
   );
   @override
@@ -3219,6 +3265,7 @@ class AgentEndpointsTableData extends DataClass
           other.enableLocalS3Tools == this.enableLocalS3Tools &&
           other.enableLocalMemoryTools == this.enableLocalMemoryTools &&
           other.enabledMcpServerIdsJson == this.enabledMcpServerIdsJson &&
+          other.contextWindow == this.contextWindow &&
           other.createdAt == this.createdAt);
 }
 
@@ -3237,6 +3284,7 @@ class AgentEndpointsTableCompanion
   final Value<bool> enableLocalS3Tools;
   final Value<bool> enableLocalMemoryTools;
   final Value<String> enabledMcpServerIdsJson;
+  final Value<int?> contextWindow;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentEndpointsTableCompanion({
@@ -3253,6 +3301,7 @@ class AgentEndpointsTableCompanion
     this.enableLocalS3Tools = const Value.absent(),
     this.enableLocalMemoryTools = const Value.absent(),
     this.enabledMcpServerIdsJson = const Value.absent(),
+    this.contextWindow = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -3270,6 +3319,7 @@ class AgentEndpointsTableCompanion
     this.enableLocalS3Tools = const Value.absent(),
     this.enableLocalMemoryTools = const Value.absent(),
     this.enabledMcpServerIdsJson = const Value.absent(),
+    this.contextWindow = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -3291,6 +3341,7 @@ class AgentEndpointsTableCompanion
     Expression<bool>? enableLocalS3Tools,
     Expression<bool>? enableLocalMemoryTools,
     Expression<String>? enabledMcpServerIdsJson,
+    Expression<int>? contextWindow,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -3312,6 +3363,7 @@ class AgentEndpointsTableCompanion
         'enable_local_memory_tools': enableLocalMemoryTools,
       if (enabledMcpServerIdsJson != null)
         'enabled_mcp_server_ids_json': enabledMcpServerIdsJson,
+      if (contextWindow != null) 'context_window': contextWindow,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3331,6 +3383,7 @@ class AgentEndpointsTableCompanion
     Value<bool>? enableLocalS3Tools,
     Value<bool>? enableLocalMemoryTools,
     Value<String>? enabledMcpServerIdsJson,
+    Value<int?>? contextWindow,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -3350,6 +3403,7 @@ class AgentEndpointsTableCompanion
           enableLocalMemoryTools ?? this.enableLocalMemoryTools,
       enabledMcpServerIdsJson:
           enabledMcpServerIdsJson ?? this.enabledMcpServerIdsJson,
+      contextWindow: contextWindow ?? this.contextWindow,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -3401,6 +3455,9 @@ class AgentEndpointsTableCompanion
         enabledMcpServerIdsJson.value,
       );
     }
+    if (contextWindow.present) {
+      map['context_window'] = Variable<int>(contextWindow.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3426,6 +3483,7 @@ class AgentEndpointsTableCompanion
           ..write('enableLocalS3Tools: $enableLocalS3Tools, ')
           ..write('enableLocalMemoryTools: $enableLocalMemoryTools, ')
           ..write('enabledMcpServerIdsJson: $enabledMcpServerIdsJson, ')
+          ..write('contextWindow: $contextWindow, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -4261,6 +4319,26 @@ class $AgentMessagesTableTable extends AgentMessagesTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _stepIdMeta = const VerificationMeta('stepId');
+  @override
+  late final GeneratedColumn<String> stepId = GeneratedColumn<String>(
+    'step_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _reasoningJsonMeta = const VerificationMeta(
+    'reasoningJson',
+  );
+  @override
+  late final GeneratedColumn<String> reasoningJson = GeneratedColumn<String>(
+    'reasoning_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -4286,6 +4364,8 @@ class $AgentMessagesTableTable extends AgentMessagesTable
     toolOutput,
     approvalId,
     approvalStatus,
+    stepId,
+    reasoningJson,
     createdAt,
   ];
   @override
@@ -4386,6 +4466,21 @@ class $AgentMessagesTableTable extends AgentMessagesTable
         ),
       );
     }
+    if (data.containsKey('step_id')) {
+      context.handle(
+        _stepIdMeta,
+        stepId.isAcceptableOrUnknown(data['step_id']!, _stepIdMeta),
+      );
+    }
+    if (data.containsKey('reasoning_json')) {
+      context.handle(
+        _reasoningJsonMeta,
+        reasoningJson.isAcceptableOrUnknown(
+          data['reasoning_json']!,
+          _reasoningJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -4451,6 +4546,14 @@ class $AgentMessagesTableTable extends AgentMessagesTable
         DriftSqlType.string,
         data['${effectivePrefix}approval_status'],
       ),
+      stepId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}step_id'],
+      ),
+      reasoningJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reasoning_json'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -4478,6 +4581,14 @@ class AgentMessagesTableData extends DataClass
   final String? toolOutput;
   final String? approvalId;
   final String? approvalStatus;
+
+  /// Groups the rows produced by ONE model response (text + its tool calls)
+  /// so the transcript replays them as one assistant turn. Null = legacy row.
+  final String? stepId;
+
+  /// Reasoning to replay with this step's tool calls (thinking models):
+  /// {"field": "reasoning_content", "text": "..."}.
+  final String? reasoningJson;
   final DateTime createdAt;
   const AgentMessagesTableData({
     required this.id,
@@ -4492,6 +4603,8 @@ class AgentMessagesTableData extends DataClass
     this.toolOutput,
     this.approvalId,
     this.approvalStatus,
+    this.stepId,
+    this.reasoningJson,
     required this.createdAt,
   });
   @override
@@ -4522,6 +4635,12 @@ class AgentMessagesTableData extends DataClass
     }
     if (!nullToAbsent || approvalStatus != null) {
       map['approval_status'] = Variable<String>(approvalStatus);
+    }
+    if (!nullToAbsent || stepId != null) {
+      map['step_id'] = Variable<String>(stepId);
+    }
+    if (!nullToAbsent || reasoningJson != null) {
+      map['reasoning_json'] = Variable<String>(reasoningJson);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
@@ -4555,6 +4674,12 @@ class AgentMessagesTableData extends DataClass
       approvalStatus: approvalStatus == null && nullToAbsent
           ? const Value.absent()
           : Value(approvalStatus),
+      stepId: stepId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(stepId),
+      reasoningJson: reasoningJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reasoningJson),
       createdAt: Value(createdAt),
     );
   }
@@ -4577,6 +4702,8 @@ class AgentMessagesTableData extends DataClass
       toolOutput: serializer.fromJson<String?>(json['toolOutput']),
       approvalId: serializer.fromJson<String?>(json['approvalId']),
       approvalStatus: serializer.fromJson<String?>(json['approvalStatus']),
+      stepId: serializer.fromJson<String?>(json['stepId']),
+      reasoningJson: serializer.fromJson<String?>(json['reasoningJson']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -4596,6 +4723,8 @@ class AgentMessagesTableData extends DataClass
       'toolOutput': serializer.toJson<String?>(toolOutput),
       'approvalId': serializer.toJson<String?>(approvalId),
       'approvalStatus': serializer.toJson<String?>(approvalStatus),
+      'stepId': serializer.toJson<String?>(stepId),
+      'reasoningJson': serializer.toJson<String?>(reasoningJson),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -4613,6 +4742,8 @@ class AgentMessagesTableData extends DataClass
     Value<String?> toolOutput = const Value.absent(),
     Value<String?> approvalId = const Value.absent(),
     Value<String?> approvalStatus = const Value.absent(),
+    Value<String?> stepId = const Value.absent(),
+    Value<String?> reasoningJson = const Value.absent(),
     DateTime? createdAt,
   }) => AgentMessagesTableData(
     id: id ?? this.id,
@@ -4629,6 +4760,10 @@ class AgentMessagesTableData extends DataClass
     approvalStatus: approvalStatus.present
         ? approvalStatus.value
         : this.approvalStatus,
+    stepId: stepId.present ? stepId.value : this.stepId,
+    reasoningJson: reasoningJson.present
+        ? reasoningJson.value
+        : this.reasoningJson,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentMessagesTableData copyWithCompanion(AgentMessagesTableCompanion data) {
@@ -4659,6 +4794,10 @@ class AgentMessagesTableData extends DataClass
       approvalStatus: data.approvalStatus.present
           ? data.approvalStatus.value
           : this.approvalStatus,
+      stepId: data.stepId.present ? data.stepId.value : this.stepId,
+      reasoningJson: data.reasoningJson.present
+          ? data.reasoningJson.value
+          : this.reasoningJson,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -4678,6 +4817,8 @@ class AgentMessagesTableData extends DataClass
           ..write('toolOutput: $toolOutput, ')
           ..write('approvalId: $approvalId, ')
           ..write('approvalStatus: $approvalStatus, ')
+          ..write('stepId: $stepId, ')
+          ..write('reasoningJson: $reasoningJson, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -4697,6 +4838,8 @@ class AgentMessagesTableData extends DataClass
     toolOutput,
     approvalId,
     approvalStatus,
+    stepId,
+    reasoningJson,
     createdAt,
   );
   @override
@@ -4715,6 +4858,8 @@ class AgentMessagesTableData extends DataClass
           other.toolOutput == this.toolOutput &&
           other.approvalId == this.approvalId &&
           other.approvalStatus == this.approvalStatus &&
+          other.stepId == this.stepId &&
+          other.reasoningJson == this.reasoningJson &&
           other.createdAt == this.createdAt);
 }
 
@@ -4732,6 +4877,8 @@ class AgentMessagesTableCompanion
   final Value<String?> toolOutput;
   final Value<String?> approvalId;
   final Value<String?> approvalStatus;
+  final Value<String?> stepId;
+  final Value<String?> reasoningJson;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentMessagesTableCompanion({
@@ -4747,6 +4894,8 @@ class AgentMessagesTableCompanion
     this.toolOutput = const Value.absent(),
     this.approvalId = const Value.absent(),
     this.approvalStatus = const Value.absent(),
+    this.stepId = const Value.absent(),
+    this.reasoningJson = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -4763,6 +4912,8 @@ class AgentMessagesTableCompanion
     this.toolOutput = const Value.absent(),
     this.approvalId = const Value.absent(),
     this.approvalStatus = const Value.absent(),
+    this.stepId = const Value.absent(),
+    this.reasoningJson = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -4783,6 +4934,8 @@ class AgentMessagesTableCompanion
     Expression<String>? toolOutput,
     Expression<String>? approvalId,
     Expression<String>? approvalStatus,
+    Expression<String>? stepId,
+    Expression<String>? reasoningJson,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -4799,6 +4952,8 @@ class AgentMessagesTableCompanion
       if (toolOutput != null) 'tool_output': toolOutput,
       if (approvalId != null) 'approval_id': approvalId,
       if (approvalStatus != null) 'approval_status': approvalStatus,
+      if (stepId != null) 'step_id': stepId,
+      if (reasoningJson != null) 'reasoning_json': reasoningJson,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -4817,6 +4972,8 @@ class AgentMessagesTableCompanion
     Value<String?>? toolOutput,
     Value<String?>? approvalId,
     Value<String?>? approvalStatus,
+    Value<String?>? stepId,
+    Value<String?>? reasoningJson,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -4833,6 +4990,8 @@ class AgentMessagesTableCompanion
       toolOutput: toolOutput ?? this.toolOutput,
       approvalId: approvalId ?? this.approvalId,
       approvalStatus: approvalStatus ?? this.approvalStatus,
+      stepId: stepId ?? this.stepId,
+      reasoningJson: reasoningJson ?? this.reasoningJson,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -4877,6 +5036,12 @@ class AgentMessagesTableCompanion
     if (approvalStatus.present) {
       map['approval_status'] = Variable<String>(approvalStatus.value);
     }
+    if (stepId.present) {
+      map['step_id'] = Variable<String>(stepId.value);
+    }
+    if (reasoningJson.present) {
+      map['reasoning_json'] = Variable<String>(reasoningJson.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4901,6 +5066,8 @@ class AgentMessagesTableCompanion
           ..write('toolOutput: $toolOutput, ')
           ..write('approvalId: $approvalId, ')
           ..write('approvalStatus: $approvalStatus, ')
+          ..write('stepId: $stepId, ')
+          ..write('reasoningJson: $reasoningJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -11402,6 +11569,7 @@ typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
       Value<bool> enableLocalS3Tools,
       Value<bool> enableLocalMemoryTools,
       Value<String> enabledMcpServerIdsJson,
+      Value<int?> contextWindow,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -11420,6 +11588,7 @@ typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
       Value<bool> enableLocalS3Tools,
       Value<bool> enableLocalMemoryTools,
       Value<String> enabledMcpServerIdsJson,
+      Value<int?> contextWindow,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -11495,6 +11664,11 @@ class $$AgentEndpointsTableTableFilterComposer
 
   ColumnFilters<String> get enabledMcpServerIdsJson => $composableBuilder(
     column: $table.enabledMcpServerIdsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get contextWindow => $composableBuilder(
+    column: $table.contextWindow,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11578,6 +11752,11 @@ class $$AgentEndpointsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get contextWindow => $composableBuilder(
+    column: $table.contextWindow,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -11644,6 +11823,11 @@ class $$AgentEndpointsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get contextWindow => $composableBuilder(
+    column: $table.contextWindow,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -11704,6 +11888,7 @@ class $$AgentEndpointsTableTableTableManager
                 Value<bool> enableLocalS3Tools = const Value.absent(),
                 Value<bool> enableLocalMemoryTools = const Value.absent(),
                 Value<String> enabledMcpServerIdsJson = const Value.absent(),
+                Value<int?> contextWindow = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion(
@@ -11720,6 +11905,7 @@ class $$AgentEndpointsTableTableTableManager
                 enableLocalS3Tools: enableLocalS3Tools,
                 enableLocalMemoryTools: enableLocalMemoryTools,
                 enabledMcpServerIdsJson: enabledMcpServerIdsJson,
+                contextWindow: contextWindow,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -11738,6 +11924,7 @@ class $$AgentEndpointsTableTableTableManager
                 Value<bool> enableLocalS3Tools = const Value.absent(),
                 Value<bool> enableLocalMemoryTools = const Value.absent(),
                 Value<String> enabledMcpServerIdsJson = const Value.absent(),
+                Value<int?> contextWindow = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion.insert(
@@ -11754,6 +11941,7 @@ class $$AgentEndpointsTableTableTableManager
                 enableLocalS3Tools: enableLocalS3Tools,
                 enableLocalMemoryTools: enableLocalMemoryTools,
                 enabledMcpServerIdsJson: enabledMcpServerIdsJson,
+                contextWindow: contextWindow,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -12171,6 +12359,8 @@ typedef $$AgentMessagesTableTableCreateCompanionBuilder =
       Value<String?> toolOutput,
       Value<String?> approvalId,
       Value<String?> approvalStatus,
+      Value<String?> stepId,
+      Value<String?> reasoningJson,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -12188,6 +12378,8 @@ typedef $$AgentMessagesTableTableUpdateCompanionBuilder =
       Value<String?> toolOutput,
       Value<String?> approvalId,
       Value<String?> approvalStatus,
+      Value<String?> stepId,
+      Value<String?> reasoningJson,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -12258,6 +12450,16 @@ class $$AgentMessagesTableTableFilterComposer
 
   ColumnFilters<String> get approvalStatus => $composableBuilder(
     column: $table.approvalStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stepId => $composableBuilder(
+    column: $table.stepId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reasoningJson => $composableBuilder(
+    column: $table.reasoningJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12336,6 +12538,16 @@ class $$AgentMessagesTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get stepId => $composableBuilder(
+    column: $table.stepId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reasoningJson => $composableBuilder(
+    column: $table.reasoningJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -12401,6 +12613,14 @@ class $$AgentMessagesTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get stepId =>
+      $composableBuilder(column: $table.stepId, builder: (column) => column);
+
+  GeneratedColumn<String> get reasoningJson => $composableBuilder(
+    column: $table.reasoningJson,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -12457,6 +12677,8 @@ class $$AgentMessagesTableTableTableManager
                 Value<String?> toolOutput = const Value.absent(),
                 Value<String?> approvalId = const Value.absent(),
                 Value<String?> approvalStatus = const Value.absent(),
+                Value<String?> stepId = const Value.absent(),
+                Value<String?> reasoningJson = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentMessagesTableCompanion(
@@ -12472,6 +12694,8 @@ class $$AgentMessagesTableTableTableManager
                 toolOutput: toolOutput,
                 approvalId: approvalId,
                 approvalStatus: approvalStatus,
+                stepId: stepId,
+                reasoningJson: reasoningJson,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -12489,6 +12713,8 @@ class $$AgentMessagesTableTableTableManager
                 Value<String?> toolOutput = const Value.absent(),
                 Value<String?> approvalId = const Value.absent(),
                 Value<String?> approvalStatus = const Value.absent(),
+                Value<String?> stepId = const Value.absent(),
+                Value<String?> reasoningJson = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentMessagesTableCompanion.insert(
@@ -12504,6 +12730,8 @@ class $$AgentMessagesTableTableTableManager
                 toolOutput: toolOutput,
                 approvalId: approvalId,
                 approvalStatus: approvalStatus,
+                stepId: stepId,
+                reasoningJson: reasoningJson,
                 createdAt: createdAt,
                 rowid: rowid,
               ),

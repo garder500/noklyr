@@ -1096,3 +1096,63 @@ class _ComposerIconButton extends StatelessWidget {
     );
   }
 }
+
+/// Marks a context compaction: the turns above were summarized for the model
+/// (they stay visible here). Tap to read the summary.
+class CompactionDivider extends StatefulWidget {
+  const CompactionDivider({super.key, required this.message});
+
+  final AgentMessage message;
+
+  @override
+  State<CompactionDivider> createState() => _CompactionDividerState();
+}
+
+class _CompactionDividerState extends State<CompactionDivider> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Row(
+              children: [
+                Expanded(child: Divider(color: cs.outline)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    'Context compacted · earlier turns summarized ${_open ? '▴' : '▾'}',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 10)
+                        .copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+                Expanded(child: Divider(color: cs.outline)),
+              ],
+            ),
+          ),
+          if (_open)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: cs.outline),
+              ),
+              child: SelectableText(
+                widget.message.content,
+                style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+

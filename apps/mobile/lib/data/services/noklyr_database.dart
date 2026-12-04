@@ -98,6 +98,9 @@ class AgentEndpointsTable extends Table {
       boolean().withDefault(const Constant(true))();
   TextColumn get enabledMcpServerIdsJson =>
       text().withDefault(const Constant('[]'))();
+
+  /// Model context window in tokens (null = auto from the known-models table).
+  IntColumn get contextWindow => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -140,6 +143,14 @@ class AgentMessagesTable extends Table {
   TextColumn get toolOutput => text().nullable()();
   TextColumn get approvalId => text().nullable()();
   TextColumn get approvalStatus => text().nullable()();
+
+  /// Groups the rows produced by ONE model response (text + its tool calls)
+  /// so the transcript replays them as one assistant turn. Null = legacy row.
+  TextColumn get stepId => text().nullable()();
+
+  /// Reasoning to replay with this step's tool calls (thinking models):
+  /// {"field": "reasoning_content", "text": "..."}.
+  TextColumn get reasoningJson => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -345,7 +356,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -425,6 +436,17 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             await m.addColumn(
               agentConversationsTable,
               agentConversationsTable.contextPromptTokens,
+            );
+          }
+          if (from < 13) {
+            await m.addColumn(agentMessagesTable, agentMessagesTable.stepId);
+            await m.addColumn(
+              agentMessagesTable,
+              agentMessagesTable.reasoningJson,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.contextWindow,
             );
           }
         },

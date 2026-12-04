@@ -236,6 +236,7 @@ class AgentClientService {
             });
           }
         case AgentMessageRole.approval:
+        case AgentMessageRole.compaction:
           break;
       }
     }

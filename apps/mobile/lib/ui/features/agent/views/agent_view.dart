@@ -634,6 +634,8 @@ class _AgentViewState extends State<AgentView> {
                                             approved: approved,
                                           ),
                                         ),
+                                      AgentMessageRole.compaction =>
+                                        CompactionDivider(message: msg),
                                     };
                                   },
                                 ),
