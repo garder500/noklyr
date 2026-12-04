@@ -614,7 +614,9 @@ class MainActivity : FlutterActivity() {
                         )
                         if (extDir.exists()) {
                             extDir.listFiles()?.forEach { f ->
-                                if (f.isFile && f.length() > 1024 * 1024) {
+                                val lower = f.name.lowercase()
+                                val isModel = lower.endsWith(".litertlm") || lower.endsWith(".task")
+                                if (f.isFile && isModel && f.length() > 1024 * 1024) {
                                     map[f.name] = f.absolutePath
                                 }
                             }
@@ -637,14 +639,16 @@ class MainActivity : FlutterActivity() {
                             } catch (_: Exception) {
                                 false
                             }
-                            // Also clean up any matching XNNPack cache files in cacheDir
-                            try {
-                                cacheDir.listFiles()?.forEach { c ->
-                                    if (c.isFile && c.name.startsWith(name)) {
-                                        c.delete()
+                            // Clean up any matching XNNPack / MLDrift cache files in cacheDir and parent dir
+                            listOfNotNull(cacheDir, f.parentFile).forEach { dir ->
+                                try {
+                                    dir.listFiles()?.forEach { c ->
+                                        if (c.isFile && c.name != name && c.name.startsWith(name)) {
+                                            c.delete()
+                                        }
                                     }
-                                }
-                            } catch (_: Exception) {}
+                                } catch (_: Exception) {}
+                            }
                             withContext(Dispatchers.Main) { result.success(deleted) }
                         }
                     }

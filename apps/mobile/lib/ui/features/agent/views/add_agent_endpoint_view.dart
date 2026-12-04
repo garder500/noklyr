@@ -56,14 +56,14 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
     _LocalModelCatalogItem(
       name: 'Gemma 4 E2B IT (Google)',
       fileName: 'gemma-4-E2B-it.litertlm',
-      sizeHint: '~2.6 GB · LiteRT-LM · No token',
+      sizeHint: '~2.6 GB · 8 GB+ RAM · LiteRT-LM',
       url:
           'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm',
     ),
     _LocalModelCatalogItem(
       name: 'Gemma 4 E4B IT (Google)',
       fileName: 'gemma-4-E4B-it.litertlm',
-      sizeHint: '~3.6 GB · LiteRT-LM · No token',
+      sizeHint: '~3.6 GB · 12 GB+ RAM · LiteRT-LM',
       url:
           'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm',
     ),
