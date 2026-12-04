@@ -5,8 +5,9 @@ import 'package:noklyr/data/harness/harness_engine.dart';
 import 'package:noklyr/data/services/notification_service.dart';
 
 /// Coordinates Android Foreground Service promotion, throttled notification
-/// updates, lifecycle tracking, and out-of-app completion alerts so running
-/// Agent loops continue reliably when the user leaves Noklyr.
+/// updates, interactive Accept/Deny approval notifications, lifecycle tracking,
+/// and out-of-app completion alerts so running Agent loops continue reliably
+/// when the user leaves Noklyr.
 class AgentBackgroundService with WidgetsBindingObserver {
   AgentBackgroundService({
     this.notificationService,
@@ -14,6 +15,8 @@ class AgentBackgroundService with WidgetsBindingObserver {
     this.startNative,
     this.updateNative,
     this.stopNative,
+    this.showApprovalNative,
+    this.cancelApprovalNative,
     this.isBackgroundOverride,
     DateTime Function()? clock,
     this.minUpdateInterval = const Duration(milliseconds: 800),
@@ -35,6 +38,12 @@ class AgentBackgroundService with WidgetsBindingObserver {
   final Future<void> Function(String title, String status)? startNative;
   final Future<void> Function(String title, String status)? updateNative;
   final Future<void> Function()? stopNative;
+  final Future<void> Function(
+    String approvalMessageId,
+    String title,
+    String body,
+  )? showApprovalNative;
+  final Future<void> Function()? cancelApprovalNative;
   final bool Function()? isBackgroundOverride;
   final DateTime Function() _clock;
   final Duration minUpdateInterval;
@@ -43,18 +52,24 @@ class AgentBackgroundService with WidgetsBindingObserver {
   bool _attachedObserver = false;
   bool _inBackground = false;
   bool _active = false;
+  bool _approvalPromptActive = false;
   String _currentTitle = 'Noklyr Agent';
   String _lastStatus = '';
   DateTime? _lastUpdateAt;
 
-  /// Invoked when the user taps the Stop action inside the foreground notification.
+  /// Invoked when the user taps Stop inside the ongoing foreground notification.
   VoidCallback? onStopRequested;
+
+  /// Invoked when the user taps Accept/Deny directly inside the approval notification.
+  Future<void> Function(String approvalMessageId, bool approved)?
+      onApprovalDecision;
 
   /// Invoked when the app returns to foreground so UI state can resync from DB.
   VoidCallback? onAppResumed;
 
   bool get isPlatformActive => _enablePlatformChannel;
   bool get isActive => _active;
+  bool get hasActiveApprovalPrompt => _approvalPromptActive;
   bool get isAppInBackground => isBackgroundOverride?.call() ?? _inBackground;
 
   void attachLifecycleObserver() {
@@ -80,6 +95,7 @@ class AgentBackgroundService with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         _inBackground = false;
         notificationService?.cancel(completionNotifId);
+        cancelApprovalPrompt();
         onAppResumed?.call();
     }
   }
@@ -87,6 +103,16 @@ class AgentBackgroundService with WidgetsBindingObserver {
   Future<dynamic> _handleNativeCall(MethodCall call) async {
     if (call.method == 'onStopRequested') {
       onStopRequested?.call();
+    } else if (call.method == 'onApprovalDecision') {
+      final args = call.arguments;
+      if (args is Map) {
+        final msgId = args['approvalMessageId']?.toString() ?? '';
+        final approved = args['approved'] == true;
+        _approvalPromptActive = false;
+        if (msgId.isNotEmpty) {
+          await onApprovalDecision?.call(msgId, approved);
+        }
+      }
     }
     return null;
   }
@@ -98,6 +124,7 @@ class AgentBackgroundService with WidgetsBindingObserver {
     final cleanLabel =
         assistantLabel.trim().isEmpty ? 'Agent' : assistantLabel.trim();
     _active = true;
+    _approvalPromptActive = false;
     _currentTitle = 'Noklyr · $cleanLabel';
     _lastStatus = (status ?? 'Réflexion en cours…').trim();
     _lastUpdateAt = _clock();
@@ -149,6 +176,53 @@ class AgentBackgroundService with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  Future<void> showApprovalPrompt({
+    required String assistantLabel,
+    required String approvalMessageId,
+    required String toolName,
+    String? inputPreview,
+  }) async {
+    if (!isAppInBackground || approvalMessageId.trim().isEmpty) return;
+    final cleanLabel =
+        assistantLabel.trim().isEmpty ? 'Agent' : assistantLabel.trim();
+    final title = 'Accord requis · $cleanLabel';
+    final compactArgs = summarizePreview(inputPreview ?? '', maxChars: 110);
+    final body = compactArgs.isEmpty ? toolName : '$toolName · $compactArgs';
+
+    _approvalPromptActive = true;
+
+    if (showApprovalNative != null) {
+      await showApprovalNative!(approvalMessageId, title, body);
+      return;
+    }
+    if (!_enablePlatformChannel) return;
+    try {
+      await _channel.invokeMethod<void>('showApproval', {
+        'approvalMessageId': approvalMessageId,
+        'title': title,
+        'body': body,
+      });
+    } on MissingPluginException {
+      // Non-Android / unit tests.
+    } catch (_) {}
+  }
+
+  Future<void> cancelApprovalPrompt() async {
+    if (!_approvalPromptActive) return;
+    _approvalPromptActive = false;
+
+    if (cancelApprovalNative != null) {
+      await cancelApprovalNative!();
+      return;
+    }
+    if (!_enablePlatformChannel) return;
+    try {
+      await _channel.invokeMethod<void>('cancelApproval');
+    } on MissingPluginException {
+      // Non-Android / unit tests.
+    } catch (_) {}
+  }
+
   Future<void> stopRun() async {
     if (!_active && _lastStatus.isEmpty) return;
     _active = false;
@@ -175,6 +249,9 @@ class AgentBackgroundService with WidgetsBindingObserver {
   }) async {
     await stopRun();
     if (!isAppInBackground || outcome == RunOutcome.stopped) return;
+    if (outcome == RunOutcome.awaitingApproval && _approvalPromptActive) {
+      return;
+    }
 
     final cleanLabel =
         assistantLabel.trim().isEmpty ? 'Agent' : assistantLabel.trim();

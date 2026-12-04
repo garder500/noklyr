@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartssh2/dartssh2.dart';
+import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -973,5 +974,33 @@ class SshService {
       fingerprint: conn.fingerprint,
       jumpFingerprint: conn.jumpFingerprint,
     );
+  }
+
+  /// Appends [publicKeyOpenSsh] idempotently into `~/.ssh/authorized_keys` on
+  /// [node] using [SshKeyGenerator.buildOneClickInstallCommand].
+  Future<void> installPublicKey(
+    SshNode node, {
+    required String publicKeyOpenSsh,
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
+  }) async {
+    final cmd = SshKeyGenerator.buildOneClickInstallCommand(publicKeyOpenSsh);
+    final res = await execOneShot(
+      node,
+      cmd,
+      key: key,
+      trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
+    );
+    if (res.exitCode != 0) {
+      throw StateError(
+        'Échec installation clé (exit ${res.exitCode}) : ${res.combinedOutput}',
+      );
+    }
   }
 }

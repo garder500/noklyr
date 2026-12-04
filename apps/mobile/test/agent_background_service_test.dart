@@ -294,5 +294,131 @@ void main() {
       await run2.timeout(const Duration(seconds: 2));
       expect(vm2.isStreaming, isFalse);
     });
+
+    test('shows interactive approval prompt in background and resumes cleanly via respondToApprovalById',
+        () async {
+      final db = NoklyrDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final notifs = _RecordingNotifications();
+      final approvalPrompts = <({String id, String title, String body})>[];
+      var approvalCancelledCount = 0;
+
+      final bg = AgentBackgroundService(
+        notificationService: notifs,
+        showApprovalNative: (id, title, body) async =>
+            approvalPrompts.add((id: id, title: title, body: body)),
+        cancelApprovalNative: () async => approvalCancelledCount++,
+        enablePlatformChannel: false,
+      );
+      bg.didChangeAppLifecycleState(AppLifecycleState.paused);
+
+      final agentRepo = AgentRepository(database: db);
+      final toolsRegistry = LocalToolsRegistry(
+        nodesRepository: NodesRepository(database: db),
+        storageRepository: StorageRepository(database: db),
+        agentRepository: agentRepo,
+        automationsRepository: AutomationsRepository(database: db),
+        cockpitRepository: CockpitRepository(database: db),
+        apiConnectorsRepository: ApiConnectorsRepository(database: db),
+        notificationService: notifs,
+      );
+
+      var turn = 0;
+      var executedTool = false;
+      final engine = HarnessEngine(
+        repository: agentRepo,
+        tools: _ApprovalTestToolHost(
+          onExecute: () async {
+            executedTool = true;
+            return 'stdout: restarted service';
+          },
+        ),
+        models: _FakeModelGateway(() {
+          turn++;
+          if (turn == 1) {
+            return Stream.fromIterable([
+              const AgentToolCallEvent(
+                toolCallId: 'call_1',
+                name: 'ssh_exec',
+                input: '{"command":"systemctl restart caddy"}',
+              ),
+              const AgentDoneEvent(),
+            ]);
+          }
+          return Stream.fromIterable([
+            const AgentTextDeltaEvent('Service redémarré après accord.'),
+            const AgentDoneEvent(),
+          ]);
+        }),
+      );
+
+      final vm = AgentViewModel(
+        repository: agentRepo,
+        toolsRegistry: toolsRegistry,
+        engine: engine,
+        backgroundService: bg,
+      );
+      addTearDown(vm.dispose);
+      await vm.addEndpoint(
+        label: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        kind: AgentBackendKind.openAiCompatible,
+        model: 'deepseek-chat',
+      );
+
+      await vm.sendPrompt('Redémarre caddy');
+
+      // Approval notification shown with Accept/Deny metadata; no duplicate generic alert.
+      expect(approvalPrompts, hasLength(1));
+      expect(approvalPrompts.single.title, 'Accord requis · DeepSeek');
+      expect(approvalPrompts.single.body, contains('ssh_exec'));
+      expect(notifs.shown, isEmpty);
+      expect(executedTool, isFalse);
+
+      // Simulate user tapping "Accepter" directly from Android notification
+      await vm.respondToApprovalById(
+        approvalPrompts.single.id,
+        approved: true,
+      );
+
+      expect(approvalCancelledCount, 1);
+      expect(executedTool, isTrue);
+      expect(notifs.shown, hasLength(1));
+      expect(notifs.shown.single.body, 'Service redémarré après accord.');
+    });
   });
+}
+
+class _ApprovalTestToolHost implements ToolHost {
+  _ApprovalTestToolHost({required this.onExecute});
+
+  final Future<String> Function() onExecute;
+
+  @override
+  List<String> get issues => const [];
+
+  @override
+  Future<List<HarnessToolDefinition>> catalog(AgentEndpoint endpoint) async => const [
+    HarnessToolDefinition(
+      name: 'ssh_exec',
+      description: 'Execute SSH command',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localSsh,
+    ),
+  ];
+
+  @override
+  Future<EffectiveToolDecision> decide(
+    AgentEndpoint endpoint,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) async =>
+      EffectiveToolDecision.confirm;
+
+  @override
+  Future<String> execute(
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) =>
+      onExecute();
 }

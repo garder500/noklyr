@@ -620,6 +620,12 @@ class AgentViewModel extends ChangeNotifier {
                 'Approbation requise : ${message.toolName ?? message.content}',
                 force: true,
               );
+              _backgroundService.showApprovalPrompt(
+                assistantLabel: assistantLabel,
+                approvalMessageId: message.id,
+                toolName: message.toolName ?? message.content,
+                inputPreview: message.toolInput,
+              );
             } else if (message.role == AgentMessageRole.assistant &&
                 message.content.trim().isNotEmpty) {
               lastAssistantText = message.content;
@@ -792,6 +798,12 @@ class AgentViewModel extends ChangeNotifier {
               approvalStatus: ApprovalStatus.pending,
             );
             _messages = [..._messages, approvalMsg];
+            _backgroundService.showApprovalPrompt(
+              assistantLabel: ep.label,
+              approvalMessageId: approvalMsg.id,
+              toolName: toolName,
+              inputPreview: input,
+            );
             notifyListeners();
 
           case AgentReasoningDeltaEvent(:final delta):
@@ -854,10 +866,27 @@ class AgentViewModel extends ChangeNotifier {
     );
   }
 
+  /// Resolves an approval card directly by DB row ID (used by interactive
+  /// Android notification Accept/Deny actions).
+  Future<void> respondToApprovalById(
+    String approvalMessageId, {
+    required bool approved,
+  }) async {
+    AgentMessage? target =
+        _messages.where((m) => m.id == approvalMessageId).firstOrNull;
+    if (target == null && _selectedConversationId != null) {
+      final rows = await _repository.listMessages(_selectedConversationId!);
+      target = rows.where((m) => m.id == approvalMessageId).firstOrNull;
+    }
+    if (target == null) return;
+    await respondToApproval(target, approved: approved);
+  }
+
   Future<void> respondToApproval(
     AgentMessage approvalMessage, {
     required bool approved,
   }) async {
+    await _backgroundService.cancelApprovalPrompt();
     final ep = selectedEndpoint;
     final conv = selectedConversation;
     if (ep == null || conv == null || approvalMessage.approvalId == null) {

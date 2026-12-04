@@ -107,6 +107,9 @@ Future<void> main() async {
   agentBackgroundService.onStopRequested = () {
     agentViewModel.stopStreaming();
   };
+  agentBackgroundService.onApprovalDecision = (msgId, approved) {
+    return agentViewModel.respondToApprovalById(msgId, approved: approved);
+  };
   agentBackgroundService.onAppResumed = () {
     agentViewModel.syncSelectedConversationFromDb();
   };

@@ -133,6 +133,28 @@ class NodesViewModel extends ChangeNotifier {
     );
   }
 
+  /// Installs [publicKeyOpenSsh] into `~/.ssh/authorized_keys` on [node] in
+  /// one idempotent SSH command.
+  Future<void> installPublicKeyOnServer(
+    SshNode node, {
+    required String publicKeyOpenSsh,
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
+  }) {
+    return _sshService.installPublicKey(
+      node,
+      publicKeyOpenSsh: publicKeyOpenSsh,
+      key: key,
+      trustFingerprint: trustFingerprint,
+      jumpNode: jumpNode,
+      jumpKey: jumpKey,
+      jumpTrustFingerprint: jumpTrustFingerprint,
+    );
+  }
+
   Future<SshNode> addNode({
     required String label,
     required String host,

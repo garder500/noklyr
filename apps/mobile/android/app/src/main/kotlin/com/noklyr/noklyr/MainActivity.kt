@@ -242,6 +242,17 @@ class MainActivity : FlutterActivity() {
                 agentBgChannel.invokeMethod("onStopRequested", null)
             }
         }
+        AgentForegroundService.onApprovalDecision = { approvalMsgId, approved ->
+            mainHandler.post {
+                agentBgChannel.invokeMethod(
+                    "onApprovalDecision",
+                    mapOf(
+                        "approvalMessageId" to approvalMsgId,
+                        "approved" to approved,
+                    ),
+                )
+            }
+        }
         agentBgChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
@@ -260,6 +271,17 @@ class MainActivity : FlutterActivity() {
                 }
                 "stop" -> {
                     AgentForegroundService.stop(applicationContext)
+                    result.success(true)
+                }
+                "showApproval" -> {
+                    val msgId = call.argument<String>("approvalMessageId") ?: ""
+                    val title = call.argument<String>("title") ?: "Approbation requise"
+                    val body = call.argument<String>("body") ?: ""
+                    AgentForegroundService.showApprovalNotification(applicationContext, msgId, title, body)
+                    result.success(true)
+                }
+                "cancelApproval" -> {
+                    AgentForegroundService.cancelApprovalNotification(applicationContext)
                     result.success(true)
                 }
                 "isRunning" -> {
@@ -1450,6 +1472,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         AgentForegroundService.onStopRequested = null
+        AgentForegroundService.onApprovalDecision = null
         localLlmBridge.unload()
         speechRecognizer?.destroy()
         tts?.shutdown()

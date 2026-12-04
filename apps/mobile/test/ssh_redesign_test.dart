@@ -1,7 +1,6 @@
-import 'dart:typed_data';
-
 import 'package:dartssh2/dartssh2.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
@@ -315,6 +314,72 @@ void main() {
       expect(saved.jumpHostNodeId, bastion.id);
       expect(saved.hostKeyFingerprint, 'SHA256:FakeTargetFp123');
       expect(saved.label, 'root@10.0.4.20');
+    });
+
+    test('SshKeyGenerator.buildOneClickInstallCommand builds idempotent escaped command', () {
+      final cmd = SshKeyGenerator.buildOneClickInstallCommand(
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITest admin@jeremy's-s24",
+      );
+      expect(cmd, contains('mkdir -p ~/.ssh && chmod 700 ~/.ssh'));
+      expect(cmd, contains('grep -qxF'));
+      expect(cmd, contains('chmod 600 ~/.ssh/authorized_keys'));
+      expect(cmd, contains(r"admin@jeremy'\''s-s24"));
+    });
+
+    testWidgets('AddNodeView supports Bitwarden clipboard key import with wipe and 1-click install actions',
+        (tester) async {
+      final generated = SshKeyGenerator.generateEd25519(comment: 'bw@s24');
+      var clipboardValue = generated.privateKeyPem;
+      final binding = tester.binding;
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.getData') {
+            return <String, dynamic>{'text': clipboardValue};
+          }
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            clipboardValue = args['text']?.toString() ?? '';
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final db = NoklyrDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repo = NodesRepository(database: db);
+      final vm = NodesViewModel(repository: repo, sshService: _FakeSshService());
+      await vm.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: NoklyrTheme.dark(),
+          home: AddNodeView(viewModel: vm),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Depuis Bitwarden'));
+      await tester.pumpAndSettle();
+
+      // Key imported into Vault & clipboard wiped immediately
+      expect(vm.keys, hasLength(1));
+      expect(vm.keys.single.fingerprint, generated.fingerprint);
+      expect(clipboardValue, isEmpty);
+
+      // 1-click install controls appear cleanly
+      expect(find.text('Commande 1-clic'), findsOneWidget);
+      expect(find.text('Installer sur serveur'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Commande 1-clic'));
+      await tester.tap(find.text('Commande 1-clic'));
+      await tester.pumpAndSettle();
+      expect(clipboardValue, contains('mkdir -p ~/.ssh'));
+      expect(clipboardValue, contains(generated.publicKeyOpenSsh));
     });
   });
 }

@@ -113,4 +113,19 @@ class SshKeyGenerator {
     if (lower.contains('rsa')) return 'rsa';
     return keyType;
   }
+
+  /// Builds an idempotent one-line shell command that appends
+  /// [publicKeyOpenSsh] into `~/.ssh/authorized_keys` with strict `700`/`600`
+  /// permissions, safely single-quote escaped.
+  static String buildOneClickInstallCommand(String publicKeyOpenSsh) {
+    final clean = publicKeyOpenSsh.trim();
+    if (clean.isEmpty) {
+      throw const FormatException('Public SSH key cannot be empty.');
+    }
+    final escaped = clean.replaceAll("'", r"'\''");
+    return "mkdir -p ~/.ssh && chmod 700 ~/.ssh && "
+        "(grep -qxF '$escaped' ~/.ssh/authorized_keys 2>/dev/null || "
+        "echo '$escaped' >> ~/.ssh/authorized_keys) && "
+        "chmod 600 ~/.ssh/authorized_keys";
+  }
 }

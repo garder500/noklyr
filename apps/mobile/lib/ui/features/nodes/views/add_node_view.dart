@@ -1,12 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/nodes/views/tofu_dialog.dart';
 
 /// Guided SSH Node creator & editor with minimal essential fields, inline
 /// Ed25519 key generation/PEM import, step-by-step connection diagnostics with
@@ -319,6 +321,195 @@ class _AddNodeViewState extends State<AddNodeView> {
         duration: const Duration(seconds: 2),
       ),
     );
+  }
+
+  Future<void> _importFromBitwardenClipboard() async {
+    if (_importingPem) return;
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    final raw = (clip?.text ?? '').trim();
+    if (raw.isEmpty || !raw.contains('BEGIN ')) {
+      if (!mounted) return;
+      setState(() {
+        _showPastePem = true;
+        _keyActionError =
+            'Copiez votre clé privée depuis Bitwarden puis appuyez ici (ou collez-la ci-dessous).';
+      });
+      return;
+    }
+
+    setState(() {
+      _importingPem = true;
+      _keyActionError = null;
+    });
+    try {
+      final hostPart =
+          _hostCtrl.text.trim().isEmpty ? 'bitwarden' : _hostCtrl.text.trim();
+      final key = await widget.viewModel.importPrivateKey(
+        label: '$hostPart-bitwarden',
+        privateKeyPem: raw,
+      );
+      // Immediately scrub private key from Android clipboard.
+      await Clipboard.setData(const ClipboardData(text: ''));
+      if (!mounted) return;
+      setState(() {
+        _selectedKeyId = key.id;
+        _showPastePem = false;
+        _newlyGeneratedPubKey = key.publicKeyOpenSsh;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Clé Bitwarden importée dans le Vault · presse-papiers effacé',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _showPastePem = true;
+        _pemCtrl.text = raw;
+        _keyActionError =
+            'Clé Bitwarden protégée ou invalide ($e) : ajoutez la passphrase ci-dessous.';
+      });
+    } finally {
+      if (mounted) setState(() => _importingPem = false);
+    }
+  }
+
+  Future<void> _installKeyOnServer(String publicKeyOpenSsh) async {
+    if (_hostCtrl.text.trim().isEmpty || _userCtrl.text.trim().isEmpty) {
+      setState(() {
+        _keyActionError =
+            'Renseignez Hôte et Utilisateur avant d’installer la clé.';
+      });
+      return;
+    }
+
+    final tempPwdCtrl = TextEditingController();
+    final pwd = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Installer la clé sur le serveur'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Mot de passe SSH temporaire pour ${_userCtrl.text.trim()}@${_hostCtrl.text.trim()} (utilisé une seule fois pour ajouter la clé) :',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: tempPwdCtrl,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Mot de passe SSH'),
+            ),
+          ],
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(tempPwdCtrl.text),
+            child: const Text('Installer'),
+          ),
+        ],
+      ),
+    );
+    tempPwdCtrl.dispose();
+    if (pwd == null || pwd.isEmpty || !mounted) return;
+
+    await _runRemoteKeyInstall(
+      publicKeyOpenSsh: publicKeyOpenSsh,
+      temporaryPassword: pwd,
+    );
+  }
+
+  Future<void> _runRemoteKeyInstall({
+    required String publicKeyOpenSsh,
+    required String temporaryPassword,
+  }) async {
+    setState(() {
+      _testing = true;
+      _keyActionError = null;
+    });
+    try {
+      final passwordDraft = _buildDraftNode(widget.viewModel.keys).copyWith(
+        authKind: SshAuthKind.password,
+        password: temporaryPassword,
+      );
+      SshNode? jumpNode;
+      SshKeyRecord? jumpKey;
+      if (passwordDraft.jumpHostNodeId != null) {
+        jumpNode = widget.viewModel.allNodes
+            .where((n) => n.id == passwordDraft.jumpHostNodeId)
+            .firstOrNull;
+        if (jumpNode != null) {
+          jumpKey = await widget.viewModel.getKeyForNode(jumpNode);
+        }
+      }
+
+      await widget.viewModel.installPublicKeyOnServer(
+        passwordDraft,
+        publicKeyOpenSsh: publicKeyOpenSsh,
+        trustFingerprint: _trustedTargetFp,
+        jumpNode: jumpNode,
+        jumpKey: jumpKey,
+        jumpTrustFingerprint: _trustedJumpFp ?? jumpNode?.hostKeyFingerprint,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Clé publique ajoutée dans ~/.ssh/authorized_keys ! Appuyez sur Tester.',
+          ),
+        ),
+      );
+    } on HostKeyFirstSeenException catch (e) {
+      if (!mounted) return;
+      final trusted = await showTofuFirstSeenDialog(context, e);
+      if (trusted && mounted) {
+        if (e.isJumpHost) {
+          _trustedJumpFp = e.fingerprint;
+        } else {
+          _trustedTargetFp = e.fingerprint;
+        }
+        setState(() => _testing = false);
+        await _runRemoteKeyInstall(
+          publicKeyOpenSsh: publicKeyOpenSsh,
+          temporaryPassword: temporaryPassword,
+        );
+        return;
+      }
+      setState(() => _keyActionError = 'Empreinte SSH non approuvée.');
+    } on HostKeyMismatchException catch (e) {
+      if (!mounted) return;
+      final accept = await showTofuMismatchDialog(context, e);
+      if (accept && mounted) {
+        if (e.isJumpHost) {
+          _trustedJumpFp = e.actualFingerprint;
+        } else {
+          _trustedTargetFp = e.actualFingerprint;
+        }
+        setState(() => _testing = false);
+        await _runRemoteKeyInstall(
+          publicKeyOpenSsh: publicKeyOpenSsh,
+          temporaryPassword: temporaryPassword,
+        );
+        return;
+      }
+      setState(() => _keyActionError = 'Bloqué : empreinte SSH différente.');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _keyActionError = 'Install clé échouée : $e');
+      }
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
   }
 
   bool _validateBeforeAction() {
@@ -779,6 +970,12 @@ class _AddNodeViewState extends State<AddNodeView> {
                     _showPastePem ? 'Fermer import PEM' : 'Coller PEM',
                   ),
                 ),
+                OutlinedButton.icon(
+                  onPressed:
+                      _importingPem ? null : _importFromBitwardenClipboard,
+                  icon: const Icon(Icons.shield_outlined, size: 15),
+                  label: const Text('Depuis Bitwarden'),
+                ),
               ],
             ),
             if (pubKeyPreview != null && pubKeyPreview.isNotEmpty) ...[
@@ -818,6 +1015,30 @@ class _AddNodeViewState extends State<AddNodeView> {
                       maxLines: 2,
                       style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                           .copyWith(color: cs.onSurface),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _copyText(
+                            SshKeyGenerator.buildOneClickInstallCommand(
+                              pubKeyPreview,
+                            ),
+                            'Commande 1-clic copiée pour le terminal du serveur',
+                          ),
+                          icon: const Icon(Icons.terminal, size: 14),
+                          label: const Text('Commande 1-clic'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _testing
+                              ? null
+                              : () => _installKeyOnServer(pubKeyPreview),
+                          icon: const Icon(Icons.cloud_upload_outlined, size: 14),
+                          label: const Text('Installer sur serveur'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
