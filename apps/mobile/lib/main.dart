@@ -70,6 +70,12 @@ Future<void> main() async {
     cockpitRepository: cockpitRepository,
     apiConnectorsRepository: apiConnectorsRepository,
     notificationService: notificationService,
+    onAppStateChanged: () async {
+      await nodesViewModel.reload();
+      await storageViewModel.initialize();
+      await cockpitViewModel.reload();
+      await automationsViewModel.reload();
+    },
   );
   final agentViewModel = AgentViewModel(
     repository: agentRepository,

@@ -125,5 +125,46 @@ void main() {
         'image/png',
       );
     });
+
+    test('AI can add SSH nodes, snippets, and external MCP servers from chat',
+        () async {
+      final ep = await agentRepo.createEndpoint(
+        label: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        kind: AgentBackendKind.openAiCompatible,
+      );
+      final catalog = await registry.buildToolCatalog(ep);
+
+      final addNode = catalog.firstWhere((t) => t.name == 'noklyr_add_node');
+      final addSnippet =
+          catalog.firstWhere((t) => t.name == 'noklyr_add_snippet');
+      final addMcp =
+          catalog.firstWhere((t) => t.name == 'noklyr_add_external_mcp');
+
+      await registry.executeTool(addNode, {
+        'ssh_command': 'ssh deploy@100.64.0.77 -p 2222',
+        'label': 'prod-chat',
+        'tags': 'Prod, Tailscale',
+      });
+      await registry.executeTool(addSnippet, {
+        'name': 'Check Docker',
+        'command': 'docker ps',
+        'node': 'prod-chat',
+      });
+      await registry.executeTool(addMcp, {
+        'label': 'linear-mcp',
+        'url': 'https://mcp.linear.app/mcp',
+        'skip_discover': true,
+      });
+
+      final nodes = await registry.nodesRepository.listNodes();
+      expect(nodes.single.label, 'prod-chat');
+      expect(nodes.single.port, 2222);
+
+      final servers = await agentRepo.listExternalMcpServers();
+      expect(servers.single.label, 'linear-mcp');
+      final refreshedEp = (await agentRepo.listEndpoints()).single;
+      expect(refreshedEp.enabledMcpServerIds, contains(servers.single.id));
+    });
   });
 }

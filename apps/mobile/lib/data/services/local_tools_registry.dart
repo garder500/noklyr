@@ -13,6 +13,7 @@ import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/s3_service.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/domain/models/ssh_quick_import.dart';
 
 /// Effective decision for executing a tool in the mobile Agent Harness.
 enum EffectiveToolDecision {
@@ -33,6 +34,7 @@ class LocalToolsRegistry {
     this.automationsRepository,
     this.cockpitRepository,
     this.apiConnectorsRepository,
+    this.onAppStateChanged,
     NotificationService? notificationService,
     SshService? sshService,
     S3Service? s3Service,
@@ -50,6 +52,7 @@ class LocalToolsRegistry {
   final AutomationsRepository? automationsRepository;
   final CockpitRepository? cockpitRepository;
   final ApiConnectorsRepository? apiConnectorsRepository;
+  Future<void> Function()? onAppStateChanged;
   final NotificationService _notificationService;
   final SshService _sshService;
   final S3Service _s3Service;
@@ -80,6 +83,7 @@ class LocalToolsRegistry {
     if (apiConnectorsRepository != null) {
       tools.addAll(_businessApiToolDefinitions);
     }
+    tools.addAll(_appManagementToolDefinitions);
 
     if (endpoint.enabledMcpServerIds.isNotEmpty) {
       final allServers = await agentRepository.listExternalMcpServers();
@@ -176,6 +180,9 @@ class LocalToolsRegistry {
         return server?.defaultPolicy ?? ToolPolicy.confirm;
       case HarnessToolSource.localSsh:
         if (tool.name == 'noklyr_list_nodes') return ToolPolicy.auto;
+        if (tool.name == 'noklyr_add_node' || tool.name == 'noklyr_add_snippet') {
+          return ToolPolicy.confirm;
+        }
         final node = await _findNode(arguments['node']?.toString() ?? '');
         if (node == null) return ToolPolicy.auto;
         if (tool.name == 'noklyr_ssh_probe_metrics' ||
@@ -185,6 +192,7 @@ class LocalToolsRegistry {
         return node.mcpExecPolicy;
       case HarnessToolSource.localS3:
         if (tool.name == 'noklyr_list_buckets') return ToolPolicy.auto;
+        if (tool.name == 'noklyr_add_s3_bucket') return ToolPolicy.confirm;
         final profile =
             await _findBucket(arguments['bucket']?.toString() ?? '');
         if (profile == null) return ToolPolicy.auto;
@@ -206,7 +214,8 @@ class LocalToolsRegistry {
     Map<String, dynamic> args,
   ) async {
     try {
-      if (tool.source == HarnessToolSource.externalMcp) {
+      if (tool.source == HarnessToolSource.externalMcp &&
+          tool.mcpServerId != null) {
         final servers = await agentRepository.listExternalMcpServers();
         final server = servers
             .where((s) => s.id == tool.mcpServerId)
@@ -219,40 +228,47 @@ class LocalToolsRegistry {
         );
       }
 
-      return switch (tool.name) {
-        'noklyr_list_nodes' => await _execListNodes(),
-        'noklyr_ssh_probe_metrics' => await _execSshProbe(args),
+      final result = await switch (tool.name) {
+        'noklyr_list_nodes' => _execListNodes(),
+        'noklyr_add_node' => _execAddNode(args),
+        'noklyr_add_snippet' => _execAddSnippet(args),
+        'noklyr_ssh_probe_metrics' => _execSshProbe(args),
         'noklyr_ssh_exec_readonly' || 'noklyr_ssh_exec' =>
-          await _execSshCommand(args),
-        'noklyr_run_snippet' => await _execRunSnippet(args),
-        'noklyr_list_buckets' => await _execListBuckets(),
-        'noklyr_s3_list' => await _execS3List(args),
-        'noklyr_s3_read_text' => await _execS3ReadText(args),
-        'noklyr_s3_write_text' => await _execS3WriteText(args),
-        'noklyr_s3_patch_text' => await _execS3PatchText(args),
-        'noklyr_s3_delete' => await _execS3Delete(args),
-        'noklyr_s3_presign_url' => await _execS3Presign(args),
-        'noklyr_memory_list' => await _execMemoryList(),
-        'noklyr_memory_get' => await _execMemoryGet(args),
-        'noklyr_memory_set' => await _execMemorySet(args),
-        'noklyr_schedule_reminder' => await _execScheduleReminder(args),
+          _execSshCommand(args),
+        'noklyr_run_snippet' => _execRunSnippet(args),
+        'noklyr_list_buckets' => _execListBuckets(),
+        'noklyr_add_s3_bucket' => _execAddS3Bucket(args),
+        'noklyr_s3_list' => _execS3List(args),
+        'noklyr_s3_read_text' => _execS3ReadText(args),
+        'noklyr_s3_write_text' => _execS3WriteText(args),
+        'noklyr_s3_patch_text' => _execS3PatchText(args),
+        'noklyr_s3_delete' => _execS3Delete(args),
+        'noklyr_s3_presign_url' => _execS3Presign(args),
+        'noklyr_memory_list' => _execMemoryList(),
+        'noklyr_memory_get' => _execMemoryGet(args),
+        'noklyr_memory_set' => _execMemorySet(args),
+        'noklyr_schedule_reminder' => _execScheduleReminder(args),
         'noklyr_schedule_background_check' =>
-          await _execScheduleBackgroundCheck(args),
-        'noklyr_list_automations' => await _execListAutomations(),
-        'noklyr_delete_automation' => await _execDeleteAutomation(args),
-        'noklyr_create_project' => await _execCreateProject(args),
-        'noklyr_list_projects' => await _execListProjects(),
-        'noklyr_create_panel' => await _execCreatePanel(args),
-        'noklyr_list_panels' => await _execListPanels(),
-        'noklyr_delete_panel' => await _execDeletePanel(args),
-        'noklyr_github_list_repos' => await _execGithubListRepos(args),
-        'noklyr_github_read_file' => await _execGithubReadFile(args),
-        'noklyr_github_commit_file' => await _execGithubCommitFile(args),
-        'noklyr_github_patch_file' => await _execGithubPatchFile(args),
-        'noklyr_github_ci_runs' => await _execGithubCiRuns(args),
-        'noklyr_business_api_fetch' => await _execBusinessApiFetch(args),
-        _ => 'Error: Unknown tool ${tool.name}',
+          _execScheduleBackgroundCheck(args),
+        'noklyr_list_automations' => _execListAutomations(),
+        'noklyr_delete_automation' => _execDeleteAutomation(args),
+        'noklyr_create_project' => _execCreateProject(args),
+        'noklyr_list_projects' => _execListProjects(),
+        'noklyr_create_panel' => _execCreatePanel(args),
+        'noklyr_list_panels' => _execListPanels(),
+        'noklyr_delete_panel' => _execDeletePanel(args),
+        'noklyr_add_external_mcp' => _execAddExternalMcp(args),
+        'noklyr_add_api_connector' => _execAddApiConnector(args),
+        'noklyr_github_list_repos' => _execGithubListRepos(args),
+        'noklyr_github_read_file' => _execGithubReadFile(args),
+        'noklyr_github_commit_file' => _execGithubCommitFile(args),
+        'noklyr_github_patch_file' => _execGithubPatchFile(args),
+        'noklyr_github_ci_runs' => _execGithubCiRuns(args),
+        'noklyr_business_api_fetch' => _execBusinessApiFetch(args),
+        _ => Future.value('Error: Unknown tool ${tool.name}'),
       };
+      await onAppStateChanged?.call();
+      return result;
     } catch (e) {
       return 'Tool execution error: $e';
     }
@@ -762,6 +778,192 @@ class LocalToolsRegistry {
   }
 
   // ---------------------------------------------------------------------------
+  // Agent-Native App Configuration Tools (Add Nodes, Snippets, S3, MCP, APIs)
+  // ---------------------------------------------------------------------------
+
+  Future<String> _execAddNode(Map<String, dynamic> args) async {
+    String label = args['label']?.toString().trim() ?? '';
+    String host = args['host']?.toString().trim() ?? '';
+    String username = args['username']?.toString().trim() ?? '';
+    int port = int.tryParse(args['port']?.toString() ?? '') ?? 22;
+
+    final rawCmd = args['ssh_command']?.toString() ?? '';
+    if (rawCmd.isNotEmpty) {
+      final parsed = parseSshQuickImport(rawCmd);
+      if (host.isEmpty && parsed.host != null) host = parsed.host!;
+      if (username.isEmpty && parsed.username != null) {
+        username = parsed.username!;
+      }
+      if (parsed.port != null && args['port'] == null) port = parsed.port!;
+      if (label.isEmpty && parsed.label != null) label = parsed.label!;
+    }
+
+    if (host.isEmpty) return 'Error: host or ssh_command is required.';
+    if (username.isEmpty) username = 'root';
+    if (label.isEmpty) label = host;
+
+    final tagsRaw = args['tags'];
+    final tags = tagsRaw is List
+        ? tagsRaw.map((e) => e.toString()).toList()
+        : (tagsRaw?.toString() ?? '')
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+
+    final keys = await nodesRepository.listKeys();
+    final created = await nodesRepository.createNode(
+      label: label,
+      host: host,
+      port: port,
+      username: username,
+      authKind: keys.isNotEmpty ? SshAuthKind.ed25519Key : SshAuthKind.password,
+      sshKeyId: keys.firstOrNull?.id,
+      tags: tags,
+    );
+
+    return jsonEncode({
+      'id': created.id,
+      'label': created.label,
+      'endpoint': created.endpointDisplay,
+      'tags': created.tags,
+    });
+  }
+
+  Future<String> _execAddSnippet(Map<String, dynamic> args) async {
+    final name = args['name']?.toString().trim() ?? '';
+    final command = args['command']?.toString().trim() ?? '';
+    if (name.isEmpty || command.isEmpty) {
+      return 'Error: name and command are required.';
+    }
+    String? nodeId;
+    if (args['node'] != null && args['node'].toString().trim().isNotEmpty) {
+      nodeId = (await _findNode(args['node'].toString()))?.id;
+    }
+    final created = await nodesRepository.createSnippet(
+      nodeId: nodeId,
+      name: name,
+      command: command,
+      confirmBeforeRun: args['confirm_before_run'] == true,
+    );
+    return jsonEncode({
+      'id': created.id,
+      'name': created.name,
+      'scope': created.isGlobal ? 'global' : 'node',
+    });
+  }
+
+  Future<String> _execAddS3Bucket(Map<String, dynamic> args) async {
+    final endpoint = args['endpoint']?.toString().trim() ?? '';
+    final bucket = args['bucket']?.toString().trim() ?? '';
+    final accessKey = args['access_key_id']?.toString().trim() ?? '';
+    final secretKey = args['secret_access_key']?.toString().trim() ?? '';
+    if (endpoint.isEmpty || bucket.isEmpty) {
+      return 'Error: endpoint and bucket are required.';
+    }
+    final provider = S3ProviderPreset.fromName(
+      args['provider']?.toString() ?? 'r2',
+    );
+    final created = await storageRepository.createProfile(
+      label: (args['label']?.toString().trim().isNotEmpty == true)
+          ? args['label'].toString().trim()
+          : bucket,
+      provider: provider,
+      endpoint: endpoint,
+      region: args['region']?.toString().trim() ?? provider.defaultRegion,
+      bucket: bucket,
+      accessKeyId: accessKey,
+      secretAccessKey: secretKey,
+      pathStyle: args['path_style'] as bool? ?? provider.defaultPathStyle,
+    );
+    return jsonEncode({
+      'id': created.id,
+      'label': created.label,
+      'bucket': created.bucket,
+    });
+  }
+
+  Future<String> _execAddExternalMcp(Map<String, dynamic> args) async {
+    final label = args['label']?.toString().trim() ?? '';
+    final url = args['url']?.toString().trim() ?? '';
+    if (label.isEmpty || url.isEmpty) {
+      return 'Error: label and url are required.';
+    }
+    final policy = ToolPolicy.fromName(
+      args['default_policy']?.toString() ?? 'confirm',
+    );
+    var server = await agentRepository.createExternalMcpServer(
+      label: label,
+      url: url,
+      authHeader: args['auth_header']?.toString(),
+      defaultPolicy: policy,
+    );
+
+    int discoveredCount = 0;
+    if (args['skip_discover'] != true) {
+      try {
+        final discovered = await _mcpClient.discoverTools(server);
+        discoveredCount = discovered.length;
+        server = server.copyWith(
+          cachedToolsJson: jsonEncode(discovered),
+          lastSyncedAt: DateTime.now(),
+        );
+        await agentRepository.updateExternalMcpServer(server);
+      } catch (_) {
+        // Server saved even if offline during initial discovery.
+      }
+    }
+
+    // Automatically attach the new MCP server to all configured assistants.
+    final endpoints = await agentRepository.listEndpoints();
+    for (final ep in endpoints) {
+      if (!ep.enabledMcpServerIds.contains(server.id)) {
+        await agentRepository.updateEndpoint(
+          ep.copyWith(
+            enabledMcpServerIds: [...ep.enabledMcpServerIds, server.id],
+          ),
+        );
+      }
+    }
+
+    return jsonEncode({
+      'id': server.id,
+      'label': server.label,
+      'url': server.url,
+      'discovered_tools': discoveredCount,
+    });
+  }
+
+  Future<String> _execAddApiConnector(Map<String, dynamic> args) async {
+    final repo = apiConnectorsRepository;
+    if (repo == null) return 'Error: API connectors repository unavailable.';
+    final preset = ApiConnectorPreset.fromName(
+      args['preset']?.toString() ?? 'custom',
+    );
+    final label = (args['label']?.toString().trim().isNotEmpty == true)
+        ? args['label'].toString().trim()
+        : preset.label;
+    final baseUrl = (args['base_url']?.toString().trim().isNotEmpty == true)
+        ? args['base_url'].toString().trim()
+        : preset.defaultBaseUrl;
+    final created = await repo.createConnector(
+      label: label,
+      preset: preset,
+      baseUrl: baseUrl,
+      secretToken: args['secret_token']?.toString() ?? '',
+      defaultPolicy: ToolPolicy.fromName(
+        args['default_policy']?.toString() ?? 'confirm',
+      ),
+    );
+    return jsonEncode({
+      'id': created.id,
+      'label': created.label,
+      'preset': created.preset.name,
+      'base_url': created.baseUrl,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Static Tool Schemas
   // ---------------------------------------------------------------------------
 
@@ -1185,6 +1387,108 @@ class LocalToolsRegistry {
           'body': {'type': 'string'},
         },
         'required': ['connector', 'path'],
+      },
+      source: HarnessToolSource.localBusinessApi,
+    ),
+  ];
+
+  static const _appManagementToolDefinitions = <HarnessToolDefinition>[
+    HarnessToolDefinition(
+      name: 'noklyr_add_node',
+      description:
+          'Add a new SSH server node directly into Noklyr Vault (supports raw ssh_command quick-import or explicit host/user/port).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'label': {'type': 'string'},
+          'host': {'type': 'string'},
+          'port': {'type': 'integer'},
+          'username': {'type': 'string'},
+          'ssh_command': {
+            'type': 'string',
+            'description': 'Optional quick import e.g. ssh deploy@100.64.0.12 -p 2222',
+          },
+          'tags': {'type': 'string', 'description': 'Comma-separated tags'},
+        },
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_add_snippet',
+      description: 'Create a global or node-specific SSH quick snippet in Noklyr.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'name': {'type': 'string'},
+          'command': {'type': 'string'},
+          'node': {'type': 'string', 'description': 'Omit for global snippet'},
+          'confirm_before_run': {'type': 'boolean'},
+        },
+        'required': ['name', 'command'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_add_s3_bucket',
+      description: 'Add a new S3 / R2 / MinIO bucket profile directly into Noklyr Vault.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'label': {'type': 'string'},
+          'provider': {
+            'type': 'string',
+            'enum': ['r2', 'aws', 'minio', 'ovh', 'scaleway', 'custom'],
+          },
+          'endpoint': {'type': 'string'},
+          'region': {'type': 'string'},
+          'bucket': {'type': 'string'},
+          'access_key_id': {'type': 'string'},
+          'secret_access_key': {'type': 'string'},
+          'path_style': {'type': 'boolean'},
+        },
+        'required': ['endpoint', 'bucket'],
+      },
+      source: HarnessToolSource.localS3,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_add_external_mcp',
+      description:
+          'Add an external Streamable HTTP MCP server to Noklyr, discover its tools, and attach it to your assistants.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'label': {'type': 'string'},
+          'url': {'type': 'string'},
+          'auth_header': {'type': 'string'},
+          'default_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+        },
+        'required': ['label', 'url'],
+      },
+      source: HarnessToolSource.externalMcp,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_add_api_connector',
+      description:
+          'Add a GitHub, Stripe, PayPal, or Custom REST API connector into Noklyr Vault.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'label': {'type': 'string'},
+          'preset': {
+            'type': 'string',
+            'enum': ['github', 'stripe', 'paypal', 'custom'],
+          },
+          'base_url': {'type': 'string'},
+          'secret_token': {'type': 'string'},
+          'default_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+        },
+        'required': ['preset', 'secret_token'],
       },
       source: HarnessToolSource.localBusinessApi,
     ),
