@@ -551,6 +551,7 @@ class AgentConversation {
     this.outputTokens = 0,
     this.cacheReadTokens = 0,
     this.cacheCreationTokens = 0,
+    this.contextPromptTokens = 0,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -558,6 +559,11 @@ class AgentConversation {
   final String id;
   final String endpointId;
   final String title;
+
+  /// Prompt size (incl. cache) of the last request = current context usage.
+  /// The 4 other counters are cumulative BILLING totals; [inputTokens] is the
+  /// uncached part only (cache reads/writes are counted separately).
+  final int contextPromptTokens;
   final String? toolSnapshotJson;
   final int inputTokens;
   final int outputTokens;
@@ -579,9 +585,11 @@ class AgentConversation {
     int? outputTokens,
     int? cacheReadTokens,
     int? cacheCreationTokens,
+    int? contextPromptTokens,
     DateTime? updatedAt,
   }) {
     return AgentConversation(
+      contextPromptTokens: contextPromptTokens ?? this.contextPromptTokens,
       id: id,
       endpointId: endpointId,
       title: title ?? this.title,

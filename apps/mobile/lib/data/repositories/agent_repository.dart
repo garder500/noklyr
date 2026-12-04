@@ -327,6 +327,7 @@ class AgentRepository {
         outputTokens: row.outputTokens,
         cacheReadTokens: row.cacheReadTokens,
         cacheCreationTokens: row.cacheCreationTokens,
+        contextPromptTokens: row.contextPromptTokens,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       );
@@ -343,6 +344,7 @@ class AgentRepository {
         outputTokens: Value(c.outputTokens),
         cacheReadTokens: Value(c.cacheReadTokens),
         cacheCreationTokens: Value(c.cacheCreationTokens),
+        contextPromptTokens: Value(c.contextPromptTokens),
         createdAt: Value(c.createdAt),
         updatedAt: Value(c.updatedAt),
       );

@@ -114,6 +114,11 @@ class AgentConversationsTable extends Table {
   IntColumn get cacheReadTokens => integer().withDefault(const Constant(0))();
   IntColumn get cacheCreationTokens =>
       integer().withDefault(const Constant(0))();
+
+  /// Prompt size (incl. cached tokens) of the LAST model request: what the
+  /// conversation currently occupies in the context window (not a sum).
+  IntColumn get contextPromptTokens =>
+      integer().withDefault(const Constant(0))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 
@@ -340,7 +345,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -414,6 +419,12 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             await m.addColumn(
               externalMcpServersTable,
               externalMcpServersTable.enabled,
+            );
+          }
+          if (from < 12) {
+            await m.addColumn(
+              agentConversationsTable,
+              agentConversationsTable.contextPromptTokens,
             );
           }
         },

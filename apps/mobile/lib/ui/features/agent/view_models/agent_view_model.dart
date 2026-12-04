@@ -333,6 +333,16 @@ class AgentViewModel extends ChangeNotifier {
     }
 
     _messages = rebuilt;
+    // The real size is known at the next request; until then estimate it
+    // (~3.5 chars/token) so the context chip drops right after compacting.
+    final chars = rebuilt.fold<int>(
+      0,
+      (n, m) => n + m.content.length + (m.toolOutput?.length ?? 0),
+    );
+    await _repository.updateConversation(
+      conv.copyWith(contextPromptTokens: (chars / 3.5).ceil()),
+    );
+    _conversations = await _repository.listConversations(ep.id);
     notifyListeners();
   }
 
@@ -573,8 +583,15 @@ class AgentViewModel extends ChangeNotifier {
             ):
               final current = selectedConversation;
               if (current != null) {
+                // Context = size of THIS request's prompt (not a running sum
+                // over loop steps). Anthropic sends output in a 2nd event
+                // with no input: keep the previous value then.
+                final prompt =
+                    inputTokens + cacheReadTokens + cacheCreationTokens;
                 await _repository.updateConversation(
                   current.copyWith(
+                    contextPromptTokens:
+                        prompt > 0 ? prompt : current.contextPromptTokens,
                     inputTokens: current.inputTokens + inputTokens,
                     outputTokens: current.outputTokens + outputTokens,
                     cacheReadTokens: current.cacheReadTokens + cacheReadTokens,

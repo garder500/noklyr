@@ -3526,6 +3526,17 @@ class $AgentConversationsTableTable extends AgentConversationsTable
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _contextPromptTokensMeta =
+      const VerificationMeta('contextPromptTokens');
+  @override
+  late final GeneratedColumn<int> contextPromptTokens = GeneratedColumn<int>(
+    'context_prompt_tokens',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3558,6 +3569,7 @@ class $AgentConversationsTableTable extends AgentConversationsTable
     outputTokens,
     cacheReadTokens,
     cacheCreationTokens,
+    contextPromptTokens,
     createdAt,
     updatedAt,
   ];
@@ -3639,6 +3651,15 @@ class $AgentConversationsTableTable extends AgentConversationsTable
         ),
       );
     }
+    if (data.containsKey('context_prompt_tokens')) {
+      context.handle(
+        _contextPromptTokensMeta,
+        contextPromptTokens.isAcceptableOrUnknown(
+          data['context_prompt_tokens']!,
+          _contextPromptTokensMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3699,6 +3720,10 @@ class $AgentConversationsTableTable extends AgentConversationsTable
         DriftSqlType.int,
         data['${effectivePrefix}cache_creation_tokens'],
       )!,
+      contextPromptTokens: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}context_prompt_tokens'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -3726,6 +3751,10 @@ class AgentConversationsTableData extends DataClass
   final int outputTokens;
   final int cacheReadTokens;
   final int cacheCreationTokens;
+
+  /// Prompt size (incl. cached tokens) of the LAST model request: what the
+  /// conversation currently occupies in the context window (not a sum).
+  final int contextPromptTokens;
   final DateTime createdAt;
   final DateTime updatedAt;
   const AgentConversationsTableData({
@@ -3737,6 +3766,7 @@ class AgentConversationsTableData extends DataClass
     required this.outputTokens,
     required this.cacheReadTokens,
     required this.cacheCreationTokens,
+    required this.contextPromptTokens,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -3753,6 +3783,7 @@ class AgentConversationsTableData extends DataClass
     map['output_tokens'] = Variable<int>(outputTokens);
     map['cache_read_tokens'] = Variable<int>(cacheReadTokens);
     map['cache_creation_tokens'] = Variable<int>(cacheCreationTokens);
+    map['context_prompt_tokens'] = Variable<int>(contextPromptTokens);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -3770,6 +3801,7 @@ class AgentConversationsTableData extends DataClass
       outputTokens: Value(outputTokens),
       cacheReadTokens: Value(cacheReadTokens),
       cacheCreationTokens: Value(cacheCreationTokens),
+      contextPromptTokens: Value(contextPromptTokens),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -3791,6 +3823,9 @@ class AgentConversationsTableData extends DataClass
       cacheCreationTokens: serializer.fromJson<int>(
         json['cacheCreationTokens'],
       ),
+      contextPromptTokens: serializer.fromJson<int>(
+        json['contextPromptTokens'],
+      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -3807,6 +3842,7 @@ class AgentConversationsTableData extends DataClass
       'outputTokens': serializer.toJson<int>(outputTokens),
       'cacheReadTokens': serializer.toJson<int>(cacheReadTokens),
       'cacheCreationTokens': serializer.toJson<int>(cacheCreationTokens),
+      'contextPromptTokens': serializer.toJson<int>(contextPromptTokens),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -3821,6 +3857,7 @@ class AgentConversationsTableData extends DataClass
     int? outputTokens,
     int? cacheReadTokens,
     int? cacheCreationTokens,
+    int? contextPromptTokens,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => AgentConversationsTableData(
@@ -3834,6 +3871,7 @@ class AgentConversationsTableData extends DataClass
     outputTokens: outputTokens ?? this.outputTokens,
     cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
     cacheCreationTokens: cacheCreationTokens ?? this.cacheCreationTokens,
+    contextPromptTokens: contextPromptTokens ?? this.contextPromptTokens,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -3861,6 +3899,9 @@ class AgentConversationsTableData extends DataClass
       cacheCreationTokens: data.cacheCreationTokens.present
           ? data.cacheCreationTokens.value
           : this.cacheCreationTokens,
+      contextPromptTokens: data.contextPromptTokens.present
+          ? data.contextPromptTokens.value
+          : this.contextPromptTokens,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -3877,6 +3918,7 @@ class AgentConversationsTableData extends DataClass
           ..write('outputTokens: $outputTokens, ')
           ..write('cacheReadTokens: $cacheReadTokens, ')
           ..write('cacheCreationTokens: $cacheCreationTokens, ')
+          ..write('contextPromptTokens: $contextPromptTokens, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -3893,6 +3935,7 @@ class AgentConversationsTableData extends DataClass
     outputTokens,
     cacheReadTokens,
     cacheCreationTokens,
+    contextPromptTokens,
     createdAt,
     updatedAt,
   );
@@ -3908,6 +3951,7 @@ class AgentConversationsTableData extends DataClass
           other.outputTokens == this.outputTokens &&
           other.cacheReadTokens == this.cacheReadTokens &&
           other.cacheCreationTokens == this.cacheCreationTokens &&
+          other.contextPromptTokens == this.contextPromptTokens &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -3922,6 +3966,7 @@ class AgentConversationsTableCompanion
   final Value<int> outputTokens;
   final Value<int> cacheReadTokens;
   final Value<int> cacheCreationTokens;
+  final Value<int> contextPromptTokens;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -3934,6 +3979,7 @@ class AgentConversationsTableCompanion
     this.outputTokens = const Value.absent(),
     this.cacheReadTokens = const Value.absent(),
     this.cacheCreationTokens = const Value.absent(),
+    this.contextPromptTokens = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -3947,6 +3993,7 @@ class AgentConversationsTableCompanion
     this.outputTokens = const Value.absent(),
     this.cacheReadTokens = const Value.absent(),
     this.cacheCreationTokens = const Value.absent(),
+    this.contextPromptTokens = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -3964,6 +4011,7 @@ class AgentConversationsTableCompanion
     Expression<int>? outputTokens,
     Expression<int>? cacheReadTokens,
     Expression<int>? cacheCreationTokens,
+    Expression<int>? contextPromptTokens,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -3978,6 +4026,8 @@ class AgentConversationsTableCompanion
       if (cacheReadTokens != null) 'cache_read_tokens': cacheReadTokens,
       if (cacheCreationTokens != null)
         'cache_creation_tokens': cacheCreationTokens,
+      if (contextPromptTokens != null)
+        'context_prompt_tokens': contextPromptTokens,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -3993,6 +4043,7 @@ class AgentConversationsTableCompanion
     Value<int>? outputTokens,
     Value<int>? cacheReadTokens,
     Value<int>? cacheCreationTokens,
+    Value<int>? contextPromptTokens,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -4006,6 +4057,7 @@ class AgentConversationsTableCompanion
       outputTokens: outputTokens ?? this.outputTokens,
       cacheReadTokens: cacheReadTokens ?? this.cacheReadTokens,
       cacheCreationTokens: cacheCreationTokens ?? this.cacheCreationTokens,
+      contextPromptTokens: contextPromptTokens ?? this.contextPromptTokens,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -4039,6 +4091,9 @@ class AgentConversationsTableCompanion
     if (cacheCreationTokens.present) {
       map['cache_creation_tokens'] = Variable<int>(cacheCreationTokens.value);
     }
+    if (contextPromptTokens.present) {
+      map['context_prompt_tokens'] = Variable<int>(contextPromptTokens.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4062,6 +4117,7 @@ class AgentConversationsTableCompanion
           ..write('outputTokens: $outputTokens, ')
           ..write('cacheReadTokens: $cacheReadTokens, ')
           ..write('cacheCreationTokens: $cacheCreationTokens, ')
+          ..write('contextPromptTokens: $contextPromptTokens, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -11752,6 +11808,7 @@ typedef $$AgentConversationsTableTableCreateCompanionBuilder =
       Value<int> outputTokens,
       Value<int> cacheReadTokens,
       Value<int> cacheCreationTokens,
+      Value<int> contextPromptTokens,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -11766,6 +11823,7 @@ typedef $$AgentConversationsTableTableUpdateCompanionBuilder =
       Value<int> outputTokens,
       Value<int> cacheReadTokens,
       Value<int> cacheCreationTokens,
+      Value<int> contextPromptTokens,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -11817,6 +11875,11 @@ class $$AgentConversationsTableTableFilterComposer
 
   ColumnFilters<int> get cacheCreationTokens => $composableBuilder(
     column: $table.cacheCreationTokens,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get contextPromptTokens => $composableBuilder(
+    column: $table.contextPromptTokens,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11880,6 +11943,11 @@ class $$AgentConversationsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get contextPromptTokens => $composableBuilder(
+    column: $table.contextPromptTokens,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -11933,6 +12001,11 @@ class $$AgentConversationsTableTableAnnotationComposer
 
   GeneratedColumn<int> get cacheCreationTokens => $composableBuilder(
     column: $table.cacheCreationTokens,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get contextPromptTokens => $composableBuilder(
+    column: $table.contextPromptTokens,
     builder: (column) => column,
   );
 
@@ -11997,6 +12070,7 @@ class $$AgentConversationsTableTableTableManager
                 Value<int> outputTokens = const Value.absent(),
                 Value<int> cacheReadTokens = const Value.absent(),
                 Value<int> cacheCreationTokens = const Value.absent(),
+                Value<int> contextPromptTokens = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -12009,6 +12083,7 @@ class $$AgentConversationsTableTableTableManager
                 outputTokens: outputTokens,
                 cacheReadTokens: cacheReadTokens,
                 cacheCreationTokens: cacheCreationTokens,
+                contextPromptTokens: contextPromptTokens,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -12023,6 +12098,7 @@ class $$AgentConversationsTableTableTableManager
                 Value<int> outputTokens = const Value.absent(),
                 Value<int> cacheReadTokens = const Value.absent(),
                 Value<int> cacheCreationTokens = const Value.absent(),
+                Value<int> contextPromptTokens = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -12035,6 +12111,7 @@ class $$AgentConversationsTableTableTableManager
                 outputTokens: outputTokens,
                 cacheReadTokens: cacheReadTokens,
                 cacheCreationTokens: cacheCreationTokens,
+                contextPromptTokens: contextPromptTokens,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,

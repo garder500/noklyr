@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
@@ -280,7 +281,7 @@ class _AgentViewState extends State<AgentView> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            'in:${c.inputTokens} · cache:${c.cacheHitPercent}% · out:${c.outputTokens}',
+                            'ctx:${ContextMeter.short(c.contextPromptTokens)} · cache:${c.cacheHitPercent}% · Σin:${ContextMeter.short(c.inputTokens + c.cacheReadTokens + c.cacheCreationTokens)} · out:${ContextMeter.short(c.outputTokens)}',
                             style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
                           ),
                           trailing: IconButton(
@@ -483,7 +484,7 @@ class _AgentViewState extends State<AgentView> {
                               Row(
                                 children: [
                                   Text(
-                                    '${tools.length} tools · in:${conv?.inputTokens ?? 0} · cache:${conv?.cacheHitPercent ?? 0}% · out:${conv?.outputTokens ?? 0}',
+                                    '${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
                                     style: NoklyrTheme.monoStyle(
                                       context,
                                       fontSize: 10,
@@ -597,11 +598,15 @@ class _AgentViewState extends State<AgentView> {
                                                       AgentMessageRole
                                                           .assistant,
                                                 );
+                                    // Billing totals of the whole thread (all
+                                    // loop steps), distinct from the context.
                                     final totalTok = (conv?.inputTokens ?? 0) +
+                                        (conv?.cacheReadTokens ?? 0) +
+                                        (conv?.cacheCreationTokens ?? 0) +
                                         (conv?.outputTokens ?? 0);
                                     final footerMeta =
                                         isLastAssistant && totalTok > 0
-                                            ? '$totalTok tok · ${conv?.cacheHitPercent ?? 0}% cache'
+                                            ? 'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache'
                                             : null;
 
                                     return switch (msg.role) {
@@ -647,10 +652,7 @@ class _AgentViewState extends State<AgentView> {
                           controller: _inputCtrl,
                           modelLabel: endpoint.model ?? endpoint.kind.shortTag,
                           executionModeLabel: endpoint.executionMode.label,
-                          contextPercent: (((conv?.inputTokens ?? 0) / 128000) *
-                                  100)
-                              .round()
-                              .clamp(0, 100),
+                          contextPercent: ContextMeter.percent(conv, endpoint),
                           isStreaming: widget.viewModel.isStreaming,
                           pendingAttachments: _pendingAttachments,
                           onRemoveAttachment: (i) =>
