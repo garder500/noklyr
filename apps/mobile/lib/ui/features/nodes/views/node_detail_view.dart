@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
@@ -9,6 +11,7 @@ import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/add_node_view.dart';
 import 'package:noklyr/ui/features/nodes/views/ssh_terminal_view.dart';
 import 'package:noklyr/ui/features/nodes/views/tofu_dialog.dart';
+import 'package:noklyr/ui/features/nodes/widgets/node_metrics_dashboard.dart';
 
 /// Server Cockpit view ("Fiche Nœud") with agentless metrics, one-shot snippets,
 /// inline `+ Snippet` creator, MCP opt-in policies, and TOFU host key info.
@@ -34,9 +37,14 @@ class NodeDetailView extends StatefulWidget {
 
 class _NodeDetailViewState extends State<NodeDetailView> {
   List<SshSnippet> _snippets = const [];
-  NodeMetrics? _metrics;
+  final List<NodeMetrics> _metricsHistory = <NodeMetrics>[];
   bool _probing = false;
+  bool _livePolling = false;
+  Timer? _liveTimer;
   String? _probeError;
+
+  NodeMetrics? get _latestMetrics =>
+      _metricsHistory.isEmpty ? null : _metricsHistory.last;
 
   bool _showAddSnippet = false;
   final _snipNameCtrl = TextEditingController();
@@ -64,9 +72,35 @@ class _NodeDetailViewState extends State<NodeDetailView> {
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     _snipNameCtrl.dispose();
     _snipCmdCtrl.dispose();
     super.dispose();
+  }
+
+  void _toggleLivePolling() {
+    if (_livePolling) {
+      _stopLivePolling();
+      return;
+    }
+    setState(() => _livePolling = true);
+    if (!_probing) {
+      _probeMetrics();
+    }
+    _liveTimer?.cancel();
+    _liveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!_probing && mounted) {
+        _probeMetrics();
+      }
+    });
+  }
+
+  void _stopLivePolling() {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+    if (mounted && _livePolling) {
+      setState(() => _livePolling = false);
+    }
   }
 
   Future<void> _loadSnippets() async {
@@ -105,7 +139,14 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         await widget.nodesViewModel
             .updateNode(node.copyWith(hostKeyFingerprint: trustFingerprint));
       }
-      if (mounted) setState(() => _metrics = metrics);
+      if (mounted) {
+        setState(() {
+          _metricsHistory.add(metrics);
+          if (_metricsHistory.length > 24) {
+            _metricsHistory.removeAt(0);
+          }
+        });
+      }
     } on HostKeyFirstSeenException catch (e) {
       if (!mounted) return;
       final ok = await showTofuFirstSeenDialog(context, e);
@@ -118,6 +159,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         );
         return;
       }
+      _stopLivePolling();
       setState(() => _probeError = 'Host key not trusted.');
     } on HostKeyMismatchException catch (e) {
       if (!mounted) return;
@@ -132,8 +174,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         );
         return;
       }
+      _stopLivePolling();
       setState(() => _probeError = 'Blocked: host key mismatch.');
     } catch (e) {
+      _stopLivePolling();
       if (mounted) setState(() => _probeError = e.toString());
     } finally {
       if (mounted) setState(() => _probing = false);
@@ -346,50 +390,15 @@ class _NodeDetailViewState extends State<NodeDetailView> {
               ),
               const SizedBox(height: 16),
 
-              // Agentless Metrics
-              Text(
-                'METRICS (AGENTLESS SSH)',
-                style: NoklyrTheme.monoStyle(context, fontSize: 10),
-              ),
-              const SizedBox(height: 8),
-              if (_probeError != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    _probeError!,
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                        .copyWith(color: cs.error),
-                  ),
-                ),
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                childAspectRatio: 2.1,
-                children: [
-                  _MetricTile(
-                    label: 'LOAD AVG',
-                    value: _metrics?.loadAvg ?? '—',
-                  ),
-                  _MetricTile(
-                    label: 'UPTIME',
-                    value: _metrics?.uptime ?? '—',
-                  ),
-                  _MetricTile(
-                    label: 'RAM',
-                    value: _metrics == null
-                        ? '—'
-                        : '${_metrics!.ramUsedPercent}% · ${_metrics!.ramSummary}',
-                  ),
-                  _MetricTile(
-                    label: 'DISK /',
-                    value: _metrics == null
-                        ? '—'
-                        : '${_metrics!.diskUsedPercent}% · ${_metrics!.diskSummary}',
-                  ),
-                ],
+              // Visual Agentless Telemetry Charts
+              NodeMetricsDashboard(
+                latest: _latestMetrics,
+                history: _metricsHistory,
+                isProbing: _probing,
+                isLive: _livePolling,
+                error: _probeError,
+                onProbe: () => _probeMetrics(),
+                onToggleLive: _toggleLivePolling,
               ),
               const SizedBox(height: 20),
 
@@ -767,41 +776,6 @@ class _NodeDetailViewState extends State<NodeDetailView> {
           ),
         );
       },
-    );
-  }
-}
-
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({
-    required this.label,
-    required this.value,
-  });
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(label, style: NoklyrTheme.monoStyle(context, fontSize: 10)),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                  .copyWith(color: cs.onSurface, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

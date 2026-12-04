@@ -326,12 +326,28 @@ class NodeMetrics {
     required this.diskUsedPercent,
     required this.diskSummary,
     required this.fetchedAt,
+    this.load1m,
+    this.load5m,
+    this.load15m,
+    this.cpuCores = 0,
+    this.cpuUsedPercent,
+    this.ramCachedMb = 0,
+    this.swapUsedMb = 0,
+    this.swapTotalMb = 0,
   });
 
   final String uptime;
   final String loadAvg;
+  final double? load1m;
+  final double? load5m;
+  final double? load15m;
+  final int cpuCores;
+  final int? cpuUsedPercent;
   final int ramUsedMb;
   final int ramTotalMb;
+  final int ramCachedMb;
+  final int swapUsedMb;
+  final int swapTotalMb;
   final int diskUsedPercent;
   final String diskSummary;
   final DateTime fetchedAt;
@@ -344,6 +360,25 @@ class NodeMetrics {
     final usedGb = (ramUsedMb / 1024).toStringAsFixed(1);
     final totalGb = (ramTotalMb / 1024).toStringAsFixed(1);
     return '$usedGb / $totalGb GB';
+  }
+
+  int get swapUsedPercent =>
+      swapTotalMb <= 0 ? 0 : ((swapUsedMb / swapTotalMb) * 100).round().clamp(0, 100);
+
+  String get swapSummary {
+    if (swapTotalMb <= 0) return '—';
+    final usedGb = (swapUsedMb / 1024).toStringAsFixed(1);
+    final totalGb = (swapTotalMb / 1024).toStringAsFixed(1);
+    return '$usedGb / $totalGb GB';
+  }
+
+  /// Normalized CPU load/usage % using real `/proc/stat` delta when available,
+  /// falling back to 1-minute load relative to core count.
+  int get effectiveCpuPercent {
+    if (cpuUsedPercent != null) return cpuUsedPercent!.clamp(0, 100);
+    final l1 = load1m ?? double.tryParse(loadAvg) ?? 0.0;
+    final denom = cpuCores > 0 ? cpuCores : 1;
+    return ((l1 / denom) * 100).round().clamp(0, 100);
   }
 }
 

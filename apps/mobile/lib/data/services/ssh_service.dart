@@ -795,7 +795,8 @@ class SshService {
     }
   }
 
-  /// Collects lightweight agentless metrics (uptime, load, RAM, disk `/`).
+  /// Collects lightweight agentless metrics (uptime, 1m/5m/15m load, CPU %,
+  /// RAM + cache, Swap, disk `/`).
   Future<NodeMetrics> fetchAgentlessMetrics(
     SshNode node, {
     SshKeyRecord? key,
@@ -806,8 +807,10 @@ class SshService {
   }) async {
     const probeCmd =
         r'echo "---UPTIME---"; uptime -p 2>/dev/null || uptime; '
-        r'echo "---LOAD---"; cat /proc/loadavg 2>/dev/null | awk "{print \$1}"; '
-        r'echo "---RAM---"; free -m 2>/dev/null | awk "/^Mem:/{print \$3,\$2}"; '
+        r'echo "---LOAD---"; cat /proc/loadavg 2>/dev/null | awk "{print \$1,\$2,\$3}"; '
+        r'echo "---CPU---"; (nproc 2>/dev/null || echo 1); awk "/^cpu /{print \$2,\$3,\$4,\$5,\$6,\$7,\$8}" /proc/stat 2>/dev/null; sleep 0.2; awk "/^cpu /{print \$2,\$3,\$4,\$5,\$6,\$7,\$8}" /proc/stat 2>/dev/null; '
+        r'echo "---RAM---"; free -m 2>/dev/null | awk "/^Mem:/{print \$3,\$2,\$6}"; '
+        r'echo "---SWAP---"; free -m 2>/dev/null | awk "/^Swap:/{print \$3,\$2}"; '
         r'echo "---DISK---"; df -h / 2>/dev/null | awk "NR==2{print \$5,\$3,\$2}"';
 
     final res = await execOneShot(
@@ -835,12 +838,63 @@ class SshService {
     }
 
     final uptimeRaw = section('UPTIME').replaceFirst(RegExp(r'^up\s+'), '');
-    final loadRaw = section('LOAD');
-    final ramParts = section('RAM').split(RegExp(r'\s+'));
-    final diskParts = section('DISK').split(RegExp(r'\s+'));
+    final loadTokens = section('LOAD')
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final loadAvg = loadTokens.isEmpty ? '—' : loadTokens.first;
+    final load1m =
+        loadTokens.isNotEmpty ? double.tryParse(loadTokens[0]) : null;
+    final load5m =
+        loadTokens.length > 1 ? double.tryParse(loadTokens[1]) : null;
+    final load15m =
+        loadTokens.length > 2 ? double.tryParse(loadTokens[2]) : null;
 
+    var cpuCores = 0;
+    int? cpuUsedPercent;
+    final cpuSection = section('CPU');
+    if (cpuSection.isNotEmpty) {
+      final lines = cpuSection
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      if (lines.isNotEmpty) {
+        cpuCores = int.tryParse(lines[0]) ?? 0;
+      }
+      if (lines.length >= 3) {
+        List<int> parseCols(String line) => line
+            .split(RegExp(r'\s+'))
+            .map(int.tryParse)
+            .whereType<int>()
+            .toList();
+        final c0 = parseCols(lines[1]);
+        final c1 = parseCols(lines[2]);
+        if (c0.length >= 4 && c1.length >= 4) {
+          final total0 = c0.fold<int>(0, (a, b) => a + b);
+          final total1 = c1.fold<int>(0, (a, b) => a + b);
+          final idle0 = c0[3] + (c0.length > 4 ? c0[4] : 0);
+          final idle1 = c1[3] + (c1.length > 4 ? c1[4] : 0);
+          final dTotal = total1 - total0;
+          final dIdle = idle1 - idle0;
+          if (dTotal > 0) {
+            cpuUsedPercent =
+                (((dTotal - dIdle) / dTotal) * 100).round().clamp(0, 100);
+          }
+        }
+      }
+    }
+
+    final ramParts = section('RAM').split(RegExp(r'\s+'));
     final ramUsed = ramParts.isNotEmpty ? int.tryParse(ramParts[0]) ?? 0 : 0;
     final ramTotal = ramParts.length > 1 ? int.tryParse(ramParts[1]) ?? 0 : 0;
+    final ramCached = ramParts.length > 2 ? int.tryParse(ramParts[2]) ?? 0 : 0;
+
+    final swapParts = section('SWAP').split(RegExp(r'\s+'));
+    final swapUsed = swapParts.isNotEmpty ? int.tryParse(swapParts[0]) ?? 0 : 0;
+    final swapTotal = swapParts.length > 1 ? int.tryParse(swapParts[1]) ?? 0 : 0;
+
+    final diskParts = section('DISK').split(RegExp(r'\s+'));
     final diskPct = diskParts.isNotEmpty
         ? int.tryParse(diskParts[0].replaceAll('%', '')) ?? 0
         : 0;
@@ -850,9 +904,17 @@ class SshService {
 
     return NodeMetrics(
       uptime: uptimeRaw.isEmpty ? '—' : uptimeRaw,
-      loadAvg: loadRaw.isEmpty ? '—' : loadRaw,
+      loadAvg: loadAvg,
+      load1m: load1m,
+      load5m: load5m,
+      load15m: load15m,
+      cpuCores: cpuCores,
+      cpuUsedPercent: cpuUsedPercent,
       ramUsedMb: ramUsed,
       ramTotalMb: ramTotal,
+      ramCachedMb: ramCached,
+      swapUsedMb: swapUsed,
+      swapTotalMb: swapTotal,
       diskUsedPercent: diskPct.clamp(0, 100),
       diskSummary: diskSummary,
       fetchedAt: DateTime.now(),
