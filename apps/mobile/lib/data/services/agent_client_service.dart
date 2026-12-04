@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/services/local_llm_gate.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
 import 'package:noklyr/data/services/tool_router.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
@@ -32,10 +33,7 @@ final class AgentToolCallEvent extends AgentStreamEvent {
 }
 
 final class AgentToolResultEvent extends AgentStreamEvent {
-  const AgentToolResultEvent({
-    this.name,
-    required this.output,
-  });
+  const AgentToolResultEvent({this.name, required this.output});
   final String? name;
   final String output;
 }
@@ -81,7 +79,7 @@ final class AgentErrorEvent extends AgentStreamEvent {
 /// 3. Remote Agent Gateway WebSocket (ZeroClaw / custom harness JSON events)
 class AgentClientService {
   AgentClientService({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+    : _http = httpClient ?? http.Client();
 
   final http.Client _http;
   final Map<String, WebSocket> _sockets = {};
@@ -99,9 +97,7 @@ class AgentClientService {
     }
 
     final uri = _resolveModelsUri(baseUrl);
-    final headers = <String, String>{
-      'Accept': 'application/json',
-    };
+    final headers = <String, String>{'Accept': 'application/json'};
 
     final key = apiKey?.trim();
     if (kind == AgentBackendKind.anthropic) {
@@ -175,7 +171,8 @@ class AgentClientService {
     List<AgentAttachment> latestAttachments = const [],
     int maxTokens = 4096,
   }) {
-    final systemText = (endpoint.systemPrompt != null &&
+    final systemText =
+        (endpoint.systemPrompt != null &&
             endpoint.systemPrompt!.trim().isNotEmpty)
         ? endpoint.systemPrompt!.trim()
         : 'You are Noklyr, a concise local-first infrastructure & personal AI assistant.';
@@ -245,8 +242,7 @@ class AgentClientService {
 
     // Attach multimodal images/files to the latest user message if provided.
     if (latestAttachments.isNotEmpty && messages.isNotEmpty) {
-      final lastUserIdx =
-          messages.lastIndexWhere((m) => m['role'] == 'user');
+      final lastUserIdx = messages.lastIndexWhere((m) => m['role'] == 'user');
       if (lastUserIdx != -1) {
         final blocks = messages[lastUserIdx]['content'] as List<dynamic>;
         for (final att in latestAttachments) {
@@ -356,7 +352,8 @@ class AgentClientService {
         switch (type) {
           case 'message_start':
             final msg = decoded['message'];
-            if (msg is Map<String, dynamic> && msg['usage'] is Map<String, dynamic>) {
+            if (msg is Map<String, dynamic> &&
+                msg['usage'] is Map<String, dynamic>) {
               final u = msg['usage'] as Map<String, dynamic>;
               yield AgentUsageEvent(
                 inputTokens: (u['input_tokens'] as num?)?.toInt() ?? 0,
@@ -383,7 +380,9 @@ class AgentClientService {
                 final text = delta['text']?.toString() ?? '';
                 if (text.isNotEmpty) yield AgentTextDeltaEvent(text);
               } else if (delta['type'] == 'input_json_delta') {
-                activeToolInputBuf.write(delta['partial_json']?.toString() ?? '');
+                activeToolInputBuf.write(
+                  delta['partial_json']?.toString() ?? '',
+                );
               }
             }
 
@@ -433,10 +432,10 @@ class AgentClientService {
   /// "key: value" text (no quotes/braces/indentation, nulls dropped). Deterministic,
   /// so the provider's prompt cache still hits on later turns.
   static String _compactForRemote(String output) => ToolResultFormatter.format(
-        output,
-        maxString: 4000,
-        collapseWhitespace: false,
-      );
+    output,
+    maxString: 4000,
+    collapseWhitespace: false,
+  );
 
   /// Reasoning ("thinking") of the response that issued each tool call, with
   /// the field name the provider used (`reasoning_content`: DeepSeek, Kimi,
@@ -461,6 +460,7 @@ class AgentClientService {
       if (r != null) return {r.field: r.text};
       return isDeepSeek ? {'reasoning_content': ''} : const {};
     }
+
     final messages = <Map<String, dynamic>>[
       if (endpoint.systemPrompt != null &&
           endpoint.systemPrompt!.trim().isNotEmpty)
@@ -575,10 +575,13 @@ class AgentClientService {
           // DeepSeek reports cache hits via `prompt_cache_hit_tokens`.
           final deepSeekCached =
               (usage['prompt_cache_hit_tokens'] as num?)?.toInt() ?? 0;
-          final cached =
-              openAiCached > 0 ? openAiCached : deepSeekCached;
+          final cached = openAiCached > 0 ? openAiCached : deepSeekCached;
+          // OpenAI-style prompt_tokens INCLUDES cached tokens: normalise to the
+          // Anthropic convention (inputTokens = uncached part only) so
+          // input + cacheRead = full prompt and cache % is not double counted.
+          final prompt = (usage['prompt_tokens'] as num?)?.toInt() ?? 0;
           yield AgentUsageEvent(
-            inputTokens: (usage['prompt_tokens'] as num?)?.toInt() ?? 0,
+            inputTokens: (prompt - cached).clamp(0, prompt),
             outputTokens: (usage['completion_tokens'] as num?)?.toInt() ?? 0,
             cacheReadTokens: cached,
           );
@@ -628,8 +631,10 @@ class AgentClientService {
 
     for (final entry in pendingCalls.values) {
       if (reasoning.isNotEmpty) {
-        _reasoningByCallId[entry.id] =
-            (field: reasoningField, text: reasoning.toString());
+        _reasoningByCallId[entry.id] = (
+          field: reasoningField,
+          text: reasoning.toString(),
+        );
       }
       yield AgentToolCallEvent(
         toolCallId: entry.id,
@@ -667,7 +672,9 @@ class AgentClientService {
         chunks.add(cur.toString());
         cur = StringBuffer();
       }
-      cur.writeln(line.length > _digestChunk ? line.substring(0, _digestChunk) : line);
+      cur.writeln(
+        line.length > _digestChunk ? line.substring(0, _digestChunk) : line,
+      );
     }
     if (cur.isNotEmpty) chunks.add(cur.toString());
     final notes = <String>[];
@@ -705,23 +712,74 @@ class AgentClientService {
     if (lower.endsWith('.litertlm')) {
       prompt = '$system\n\nUser: $user\nAssistant:';
     } else if (lower.contains('gemma')) {
-      prompt = '<start_of_turn>user\n$system\n\n$user<end_of_turn>\n<start_of_turn>model\n';
+      prompt =
+          '<start_of_turn>user\n$system\n\n$user<end_of_turn>\n<start_of_turn>model\n';
     } else {
-      prompt = '<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n';
+      prompt =
+          '<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n';
     }
-    final buf = StringBuffer();
-    const ch = EventChannel('com.noklyr.app/local_llm_stream');
-    await for (final chunk
-        in ch.receiveBroadcastStream({'modelPath': path, 'prompt': prompt})) {
-      final t = chunk?.toString() ?? '';
-      if (t.contains('<|im_end|>') || t.contains('<end_of_turn>')) {
-        buf.write(t.replaceAll('<|im_end|>', '').replaceAll('<end_of_turn>', ''));
-        break;
+    return LocalLlmGate.instance.run(() async {
+      final buf = StringBuffer();
+      const ch = EventChannel('com.noklyr.app/local_llm_stream');
+      // Breaking out of the loop cancels the subscription, which cancels the
+      // native generation (EventChannel onCancel).
+      await for (final chunk in ch.receiveBroadcastStream({
+        'modelPath': path,
+        'prompt': prompt,
+      })) {
+        final t = chunk?.toString() ?? '';
+        if (t.contains('<|im_end|>') || t.contains('<end_of_turn>')) {
+          buf.write(
+            t.replaceAll('<|im_end|>', '').replaceAll('<end_of_turn>', ''),
+          );
+          break;
+        }
+        buf.write(t);
+        if (buf.length > 2000) break;
       }
-      buf.write(t);
-      if (buf.length > 2000) break;
+      return buf.toString();
+    });
+  }
+
+  /// One-shot completion on any non-gateway endpoint, routed by backend kind
+  /// (on-device endpoints no longer fall into the OpenAI path).
+  Future<String> completeOnce({
+    required AgentEndpoint endpoint,
+    required String system,
+    required String user,
+  }) async {
+    switch (endpoint.kind) {
+      case AgentBackendKind.localOnDevice:
+        return (await completeLocalOnce(
+          endpoint: endpoint,
+          system: system,
+          user: user,
+        )).trim();
+      case AgentBackendKind.remoteGateway:
+        throw UnsupportedError(
+          'Gateway assistants cannot run one-shot prompts.',
+        );
+      case AgentBackendKind.anthropic:
+      case AgentBackendKind.openAiCompatible:
+        final ep = endpoint.copyWith(systemPrompt: system);
+        final msg = AgentMessage(
+          id: 'once_${DateTime.now().microsecondsSinceEpoch}',
+          endpointId: endpoint.id,
+          conversationId: 'once',
+          role: AgentMessageRole.user,
+          content: user,
+          createdAt: DateTime.now(),
+        );
+        final stream = endpoint.kind == AgentBackendKind.anthropic
+            ? streamAnthropic(endpoint: ep, history: [msg])
+            : streamOpenAiCompatible(endpoint: ep, history: [msg]);
+        final buf = StringBuffer();
+        await for (final ev in stream) {
+          if (ev is AgentTextDeltaEvent) buf.write(ev.delta);
+          if (ev is AgentErrorEvent) throw Exception(ev.message);
+        }
+        return buf.toString().trim();
     }
-    return buf.toString();
   }
 
   Stream<AgentStreamEvent> streamLocalOnDevice({
@@ -753,8 +811,10 @@ class AgentClientService {
       return;
     }
 
-    final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'.toLowerCase();
-    final isLiteRtLm = lowerModel.endsWith('.litertlm') ||
+    final lowerModel = '${endpoint.baseUrl} ${endpoint.model ?? ''}'
+        .toLowerCase();
+    final isLiteRtLm =
+        lowerModel.endsWith('.litertlm') ||
         endpoint.baseUrl.toLowerCase().endsWith('.litertlm');
     final isGemma = lowerModel.contains('gemma');
 
@@ -763,7 +823,7 @@ class AgentClientService {
       endpoint.systemPrompt?.trim().isNotEmpty == true
           ? endpoint.systemPrompt!.trim()
           : 'You are Noklyr, a concise local-first mobile assistant running on-device. '
-              'Answer clearly in the user\'s language without inventing fake facts.',
+                'Answer clearly in the user\'s language without inventing fake facts.',
     );
 
     if (tools.isNotEmpty) {
@@ -787,10 +847,12 @@ class AgentClientService {
         : '${t.substring(0, max)}\n...[truncated ${t.length - max} chars]';
     // Long tool results: map-reduce them through several small calls
     // (one per chunk) instead of truncating, so nothing is silently dropped.
-    final question = history.lastWhere(
-      (m) => m.role == AgentMessageRole.user,
-      orElse: () => history.last,
-    ).content;
+    final question = history
+        .lastWhere(
+          (m) => m.role == AgentMessageRole.user,
+          orElse: () => history.last,
+        )
+        .content;
     for (final m in history) {
       final out = m.toolOutput;
       if (m.role != AgentMessageRole.tool || out == null) continue;
@@ -810,14 +872,19 @@ class AgentClientService {
       );
     }
     String stripCalls(String t) => t
-        .replaceAll(RegExp(r'<tool_call>[\s\S]*?</tool_call>'), '(called a tool)')
+        .replaceAll(
+          RegExp(r'<tool_call>[\s\S]*?</tool_call>'),
+          '(called a tool)',
+        )
         .trim();
     String text(AgentMessage m) => switch (m.role) {
-          AgentMessageRole.tool =>
-            clip(_toolDigests[m.id] ?? m.toolOutput ?? '', 1500),
-          AgentMessageRole.assistant => clip(stripCalls(m.content), 800),
-          _ => clip(m.content, 1000),
-        };
+      AgentMessageRole.tool => clip(
+        _toolDigests[m.id] ?? m.toolOutput ?? '',
+        1500,
+      ),
+      AgentMessageRole.assistant => clip(stripCalls(m.content), 800),
+      _ => clip(m.content, 1000),
+    };
     bool keep(AgentMessage m) =>
         m.role == AgentMessageRole.user ||
         (m.role == AgentMessageRole.assistant && m.content.trim().isNotEmpty) ||
@@ -832,9 +899,10 @@ class AgentClientService {
       fitted.insert(0, m);
     }
 
-    final answerCue = fitted.isNotEmpty && fitted.last.role == AgentMessageRole.tool
+    final answerCue =
+        fitted.isNotEmpty && fitted.last.role == AgentMessageRole.tool
         ? '\nUsing the tool result above, answer the user\'s request "$question" '
-            'directly and concisely, in the user\'s language. Do not greet, do not call a tool again.'
+              'directly and concisely, in the user\'s language. Do not greet, do not call a tool again.'
         : '';
 
     final promptBuf = StringBuffer();
@@ -902,49 +970,54 @@ class AgentClientService {
 
       if (path.toLowerCase() == 'aicore') {
         const ch = MethodChannel('com.noklyr.app/aicore');
-        final reply = await ch.invokeMethod<String>(
-          'generate',
-          {'prompt': promptBuf.toString()},
-        );
+        final reply = await ch.invokeMethod<String>('generate', {
+          'prompt': promptBuf.toString(),
+        });
         if (reply != null && reply.isNotEmpty) {
           fullBuf.write(reply.trim());
           yield AgentTextDeltaEvent(reply.trim());
         }
       } else {
         const streamChannel = EventChannel('com.noklyr.app/local_llm_stream');
-        await for (final chunk in streamChannel.receiveBroadcastStream({
-          'modelPath': path,
-          'prompt': promptBuf.toString(),
-        })) {
-          var text = chunk?.toString() ?? '';
-          if (text.isEmpty) continue;
-          // Stop cleanly if model emits end-of-turn token
-          if (text.contains('<|im_end|>') || text.contains('<end_of_turn>')) {
-            text = text
-                .replaceAll('<|im_end|>', '')
-                .replaceAll('<end_of_turn>', '');
-            if (text.isNotEmpty) {
-              fullBuf.write(text);
-              yield AgentTextDeltaEvent(text);
+        // One local generation at a time (shared engine, single listener).
+        final release = await LocalLlmGate.instance.acquire();
+        try {
+          await for (final chunk in streamChannel.receiveBroadcastStream({
+            'modelPath': path,
+            'prompt': promptBuf.toString(),
+          })) {
+            var text = chunk?.toString() ?? '';
+            if (text.isEmpty) continue;
+            // Stop cleanly if model emits end-of-turn token
+            if (text.contains('<|im_end|>') || text.contains('<end_of_turn>')) {
+              text = text
+                  .replaceAll('<|im_end|>', '')
+                  .replaceAll('<end_of_turn>', '');
+              if (text.isNotEmpty) {
+                fullBuf.write(text);
+                yield AgentTextDeltaEvent(text);
+              }
+              break;
             }
-            break;
+            fullBuf.write(text);
+            // Hold the text back while it looks like a tool call (it is parsed
+            // below and shown as a tool card, not as chat text).
+            final head = fullBuf.toString().trimLeft();
+            if (head.startsWith('<tool_call') ||
+                '<tool_call>'.startsWith(head) ||
+                head.startsWith('```') ||
+                head.startsWith('{"name"')) {
+              held.write(text);
+              continue;
+            }
+            if (held.isNotEmpty) {
+              yield AgentTextDeltaEvent(held.toString());
+              held.clear();
+            }
+            yield AgentTextDeltaEvent(text);
           }
-          fullBuf.write(text);
-          // Hold the text back while it looks like a tool call (it is parsed
-          // below and shown as a tool card, not as chat text).
-          final head = fullBuf.toString().trimLeft();
-          if (head.startsWith('<tool_call') ||
-              '<tool_call>'.startsWith(head) ||
-              head.startsWith('```') ||
-              head.startsWith('{"name"')) {
-            held.write(text);
-            continue;
-          }
-          if (held.isNotEmpty) {
-            yield AgentTextDeltaEvent(held.toString());
-            held.clear();
-          }
-          yield AgentTextDeltaEvent(text);
+        } finally {
+          release();
         }
       }
 
@@ -955,10 +1028,12 @@ class AgentClientService {
       if (bodies.isEmpty) {
         // Lenient fallback: Gemma's native `call:run_tool{...}`, a ```json
         // block or a bare {"name":"run_tool",...} object.
-        final native = RegExp(r'call:\s*run_tool\s*(\{[\s\S]*\})').firstMatch(rawOut);
+        final native = RegExp(r'call:\s*run_tool\s*(\{[\s\S]*\})')
+            .firstMatch(rawOut);
         if (native != null) {
           // Gemma 4 native syntax: {query:<|"|>x<|"|>} -> {"query":"x"}
-          final norm = native.group(1)!
+          final norm = native
+              .group(1)!
               .replaceAll('<|"|>', '"')
               .replaceAllMapped(
                 RegExp(r'([{,]\s*)([A-Za-z_]\w*)\s*:'),
@@ -966,11 +1041,15 @@ class AgentClientService {
               );
           final args = ToolRouter.parseArgs(norm);
           if (args.isNotEmpty) {
-            bodies = [jsonEncode({'name': ToolRouter.metaToolName, 'arguments': args})];
+            bodies = [
+              jsonEncode({'name': ToolRouter.metaToolName, 'arguments': args}),
+            ];
           }
         } else if (rawOut.contains('"${ToolRouter.metaToolName}"')) {
           final obj = ToolRouter.parseArgs(rawOut);
-          if (obj['name'] == ToolRouter.metaToolName) bodies = [jsonEncode(obj)];
+          if (obj['name'] == ToolRouter.metaToolName) {
+            bodies = [jsonEncode(obj)];
+          }
         }
       }
       // Withheld text that turned out not to be a tool call: show it after all.
@@ -1080,8 +1159,8 @@ class AgentClientService {
     final wsUrl = rawUrl.startsWith('http://')
         ? rawUrl.replaceFirst('http://', 'ws://')
         : rawUrl.startsWith('https://')
-            ? rawUrl.replaceFirst('https://', 'wss://')
-            : rawUrl;
+        ? rawUrl.replaceFirst('https://', 'wss://')
+        : rawUrl;
 
     final headers = <String, dynamic>{
       if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty)
@@ -1166,28 +1245,28 @@ class AgentClientService {
 
       return switch (type) {
         'text_delta' || 'text' => AgentTextDeltaEvent(
-            (decoded['delta'] ?? decoded['content'] ?? '').toString(),
-          ),
+          (decoded['delta'] ?? decoded['content'] ?? '').toString(),
+        ),
         'tool_call' => AgentToolCallEvent(
-            toolCallId: decoded['id']?.toString(),
-            name: (decoded['tool'] ?? decoded['name'] ?? 'tool').toString(),
-            target: decoded['target']?.toString(),
-            input: (decoded['input'] ?? decoded['command'] ?? '').toString(),
-          ),
+          toolCallId: decoded['id']?.toString(),
+          name: (decoded['tool'] ?? decoded['name'] ?? 'tool').toString(),
+          target: decoded['target']?.toString(),
+          input: (decoded['input'] ?? decoded['command'] ?? '').toString(),
+        ),
         'tool_result' => AgentToolResultEvent(
-            name: decoded['tool']?.toString(),
-            output: (decoded['output'] ?? decoded['result'] ?? '').toString(),
-          ),
+          name: decoded['tool']?.toString(),
+          output: (decoded['output'] ?? decoded['result'] ?? '').toString(),
+        ),
         'approval_request' => AgentApprovalRequestEvent(
-            approvalId: (decoded['id'] ?? '').toString(),
-            toolName: (decoded['tool'] ?? 'tool').toString(),
-            target: decoded['target']?.toString(),
-            input: (decoded['input'] ?? decoded['command'] ?? '').toString(),
-          ),
+          approvalId: (decoded['id'] ?? '').toString(),
+          toolName: (decoded['tool'] ?? 'tool').toString(),
+          target: decoded['target']?.toString(),
+          input: (decoded['input'] ?? decoded['command'] ?? '').toString(),
+        ),
         'done' => const AgentDoneEvent(),
         'error' => AgentErrorEvent(
-            (decoded['message'] ?? 'Agent error').toString(),
-          ),
+          (decoded['message'] ?? 'Agent error').toString(),
+        ),
         _ => null,
       };
     } catch (_) {

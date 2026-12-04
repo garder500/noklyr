@@ -16,6 +16,10 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
+import android.util.Log
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -43,7 +47,9 @@ import java.io.File
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -78,6 +84,11 @@ class MainActivity : FlutterActivity() {
     private var pendingVoiceResult: MethodChannel.Result? = null
     private var pendingVoiceLocale: String = "fr-FR"
     private var pendingVoiceAllowedLocales: ArrayList<String>? = null
+    /** When true, listenOnce answers a map {text, detectedLocale, confidence}. */
+    private var pendingVoiceDetailed: Boolean = false
+    private val dualSpeech by lazy { DualSpeechRecognizer(this) }
+    private var lastDetectedLocale: String? = null
+    private var lastDetectedConfidence: Int = -1
     private var pendingSpeakResult: MethodChannel.Result? = null
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraFile: File? = null
@@ -226,8 +237,10 @@ class MainActivity : FlutterActivity() {
                                 val out = mlKitBridge.ocrFromFile(path, script)
                                 withContext(Dispatchers.Main) { result.success(out) }
                             } catch (e: Exception) {
+                                val trace = e.stackTraceToString()
+                                Log.e("NoklyrOCR", "ocrFromFile failed (script=$script)\n$trace")
                                 withContext(Dispatchers.Main) {
-                                    result.error("OCR_ERROR", e.message ?: "OCR failed", null)
+                                    result.error("OCR_ERROR", e.message ?: "OCR failed", trace)
                                 }
                             }
                         }
@@ -324,6 +337,9 @@ class MainActivity : FlutterActivity() {
                         }
                         pendingVoiceResult = result
                         pendingVoiceLocale = locale
+                        pendingVoiceDetailed = call.argument<Boolean>("detailed") ?: false
+                        lastDetectedLocale = null
+                        lastDetectedConfidence = -1
                         pendingVoiceAllowedLocales =
                             if (allowed != null && allowed.isNotEmpty()) ArrayList(allowed) else null
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -353,9 +369,11 @@ class MainActivity : FlutterActivity() {
                                 } finally {
                                     idClient.close()
                                 }
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
+                                Log.e("NoklyrLangId", "identifyLanguage failed\n${e.stackTraceToString()}")
                                 "und"
                             }
+                            Log.i("NoklyrLangId", "identify \"${text.take(60)}\" -> $lang")
                             withContext(Dispatchers.Main) { result.success(lang) }
                         }
                     }
@@ -364,9 +382,71 @@ class MainActivity : FlutterActivity() {
                         try {
                             speechRecognizer?.cancel()
                         } catch (_: Exception) {}
-                        pendingVoiceResult?.success("")
-                        pendingVoiceResult = null
+                        deliverVoice("")
                         result.success(true)
+                    }
+
+                    "listenDual" -> {
+                        val a = call.argument<String>("localeA") ?: "fr-FR"
+                        val b = call.argument<String>("localeB") ?: "en-US"
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQ_AUDIO_PERMISSION,
+                            )
+                            result.error("PERMISSION_DENIED", "Microphone permission required", null)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val out = dualSpeech.listenDual(a, b)
+                                withContext(Dispatchers.Main) { result.success(out) }
+                            } catch (e: Exception) {
+                                Log.e("NoklyrSTT", "listenDual failed\n${e.stackTraceToString()}")
+                                withContext(Dispatchers.Main) {
+                                    result.error("STT_DUAL_ERROR", e.message ?: "Dual listen failed", null)
+                                }
+                            }
+                        }
+                    }
+
+                    "stopDual" -> {
+                        dualSpeech.stop()
+                        result.success(true)
+                    }
+
+                    "identifyPossibleLanguages" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        scope.launch {
+                            val out = try {
+                                val idClient = LanguageIdentification.getClient(
+                                    com.google.mlkit.nl.languageid.LanguageIdentificationOptions.Builder()
+                                        .setConfidenceThreshold(0.01f)
+                                        .build(),
+                                )
+                                try {
+                                    idClient.identifyPossibleLanguages(text).awaitResult().map {
+                                        mapOf("lang" to it.languageTag, "p" to it.confidence.toDouble())
+                                    }
+                                } finally {
+                                    idClient.close()
+                                }
+                            } catch (e: Exception) {
+                                Log.e("NoklyrLangId", "identifyPossibleLanguages failed: $e")
+                                emptyList<Map<String, Any>>()
+                            }
+                            withContext(Dispatchers.Main) { result.success(out) }
+                        }
+                    }
+
+                    "speechProbe" -> {
+                        runSpeechProbe(
+                            call.argument<List<String>>("locales") ?: listOf("fr-FR", "en-US"),
+                            result,
+                        )
                     }
 
                     "speak" -> {
@@ -672,6 +752,11 @@ class MainActivity : FlutterActivity() {
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.noklyr.app/local_llm_stream")
             .setStreamHandler(
                 object : EventChannel.StreamHandler {
+                    // Current generation; cancelled when Dart cancels the subscription
+                    // (Stop button, sub-call cut at N chars, screen closed).
+                    private var job: Job? = null
+                    @Volatile private var cancelled = false
+
                     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                         val map = arguments as? Map<*, *>
                         val modelPath = map?.get("modelPath")?.toString()
@@ -680,10 +765,12 @@ class MainActivity : FlutterActivity() {
                             events?.error("INVALID_ARG", "modelPath and prompt are required", null)
                             return
                         }
-                        scope.launch {
+                        cancelled = false
+                        job = scope.launch {
                             try {
                                 localLlmBridge.generateStream(modelPath, prompt) { chunk, done ->
                                     mainHandler.post {
+                                        if (cancelled) return@post
                                         if (chunk.isNotEmpty()) {
                                             events.success(chunk)
                                         }
@@ -692,8 +779,11 @@ class MainActivity : FlutterActivity() {
                                         }
                                     }
                                 }
+                            } catch (e: CancellationException) {
+                                Log.i("NoklyrLLM", "local generation cancelled")
                             } catch (e: Exception) {
                                 mainHandler.post {
+                                    if (cancelled) return@post
                                     events.error(
                                         "LOCAL_LLM_ERROR",
                                         e.message ?: "On-device LLM streaming failed",
@@ -704,7 +794,11 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
-                    override fun onCancel(arguments: Any?) = Unit
+                    override fun onCancel(arguments: Any?) {
+                        cancelled = true
+                        job?.cancel()
+                        job = null
+                    }
                 },
             )
     }
@@ -784,6 +878,78 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** Completes the pending listenOnce call (plain text or detailed map). */
+    private fun deliverVoice(text: String) {
+        val res = pendingVoiceResult ?: return
+        pendingVoiceResult = null
+        if (pendingVoiceDetailed) {
+            res.success(
+                mapOf(
+                    "text" to text,
+                    "detectedLocale" to lastDetectedLocale,
+                    "confidence" to lastDetectedConfidence,
+                ),
+            )
+        } else {
+            res.success(text)
+        }
+    }
+
+    /** Diagnostics: which recognizer is bound and what it supports (logged under NoklyrSTT). */
+    private fun runSpeechProbe(locales: List<String>, result: MethodChannel.Result) {
+        val info = mutableMapOf<String, Any?>(
+            "sdk" to Build.VERSION.SDK_INT,
+            "service" to Settings.Secure.getString(contentResolver, "voice_recognition_service"),
+            "recognitionAvailable" to SpeechRecognizer.isRecognitionAvailable(this),
+            "onDeviceAvailable" to
+                (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)),
+        )
+        if (Build.VERSION.SDK_INT < 33) {
+            Log.i("NoklyrSTT", "probe $info")
+            result.success(info)
+            return
+        }
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locales.firstOrNull() ?: "fr-FR")
+        }
+        var done = false
+        fun finish(extra: Map<String, Any?>) {
+            if (done) return
+            done = true
+            info.putAll(extra)
+            Log.i("NoklyrSTT", "probe $info")
+            try { recognizer.destroy() } catch (_: Exception) {}
+            result.success(info)
+        }
+        try {
+            recognizer.checkRecognitionSupport(
+                intent,
+                ContextCompat.getMainExecutor(this),
+                object : RecognitionSupportCallback {
+                    override fun onSupportResult(support: RecognitionSupport) {
+                        finish(
+                            mapOf(
+                                "installedOnDevice" to support.installedOnDeviceLanguages,
+                                "supportedOnDevice" to support.supportedOnDeviceLanguages,
+                                "pendingOnDevice" to support.pendingOnDeviceLanguages,
+                                "online" to support.onlineLanguages,
+                            ),
+                        )
+                    }
+
+                    override fun onError(error: Int) {
+                        finish(mapOf("supportError" to error))
+                    }
+                },
+            )
+            mainHandler.postDelayed({ finish(mapOf("supportError" to "timeout")) }, 4000L)
+        } catch (e: Exception) {
+            finish(mapOf("supportError" to e.toString()))
+        }
+    }
+
     private fun startSpeechRecognition(
         localeTag: String,
         allowedLocales: ArrayList<String>? = null,
@@ -811,8 +977,14 @@ class MainActivity : FlutterActivity() {
                     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                     override fun onError(error: Int) {
-                        // Error 11 = ERROR_SERVER_DISCONNECTED: cleanly retry once after short delay
-                        if (error == 11 && retryOnDisconnect && pendingVoiceResult != null) {
+                        // Transient errors, retried once after a short delay:
+                        // 11 = SERVER_DISCONNECTED, 5 = CLIENT (recognizer not ready
+                        // right after TTS / previous session), 8 = RECOGNIZER_BUSY.
+                        if ((error == 11 || error == SpeechRecognizer.ERROR_CLIENT ||
+                                error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) &&
+                            retryOnDisconnect && pendingVoiceResult != null
+                        ) {
+                            Log.w("NoklyrSTT", "transient error $error, retrying")
                             mainHandler.postDelayed({
                                 if (pendingVoiceResult != null) {
                                     startSpeechRecognition(
@@ -821,16 +993,16 @@ class MainActivity : FlutterActivity() {
                                         retryOnDisconnect = false,
                                     )
                                 }
-                            }, 250L)
+                            }, 400L)
                             return
                         }
                         if (error == SpeechRecognizer.ERROR_NO_MATCH ||
                             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                         ) {
-                            pendingVoiceResult?.success("")
-                            pendingVoiceResult = null
+                            deliverVoice("")
                             return
                         }
+                        Log.w("NoklyrSTT", "onError $error")
                         val msg = when (error) {
                             SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                             SpeechRecognizer.ERROR_NETWORK -> "Network error during STT"
@@ -844,8 +1016,24 @@ class MainActivity : FlutterActivity() {
                     override fun onResults(results: Bundle?) {
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = matches?.firstOrNull()?.trim() ?: ""
-                        pendingVoiceResult?.success(text)
-                        pendingVoiceResult = null
+                        Log.i(
+                            "NoklyrSTT",
+                            "onResults locale=$localeTag detected=$lastDetectedLocale " +
+                                "conf=$lastDetectedConfidence text=\"$text\"",
+                        )
+                        deliverVoice(text)
+                    }
+
+                    // API 34+: called when EXTRA_ENABLE_LANGUAGE_DETECTION is honoured.
+                    override fun onLanguageDetection(results: Bundle) {
+                        lastDetectedLocale = results.getString(SpeechRecognizer.DETECTED_LANGUAGE)
+                        lastDetectedConfidence =
+                            results.getInt(SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL, -1)
+                        Log.i(
+                            "NoklyrSTT",
+                            "onLanguageDetection detected=$lastDetectedLocale conf=$lastDetectedConfidence " +
+                                "top=${results.getStringArrayList(SpeechRecognizer.TOP_LOCALE_ALTERNATIVES)}",
+                        )
                     }
                 },
             )
@@ -859,6 +1047,16 @@ class MainActivity : FlutterActivity() {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
                 putStringArrayListExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                    allowedLocales,
+                )
+                // Without this the transcript stays in localeTag even when another
+                // allowed language is detected (EN speech transcribed "as French").
+                putExtra(
+                    RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                    RecognizerIntent.LANGUAGE_SWITCH_BALANCED,
+                )
+                putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
                     allowedLocales,
                 )
             }

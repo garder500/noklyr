@@ -5,6 +5,20 @@ import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
+/// Translation engine chosen in Translate Pro.
+enum TranslateEngine {
+  /// AICore -> ML Kit -> assistant LLM cascade.
+  auto,
+  mlKit,
+  aiCore,
+
+  /// A specific assistant (remote or on-device LLM), see `assistantEndpointId`.
+  assistant;
+
+  static TranslateEngine fromName(String? n) => TranslateEngine.values
+      .firstWhere((e) => e.name == n, orElse: () => TranslateEngine.auto);
+}
+
 /// Hybrid On-Device AI Router:
 /// 1. Tries Android AICore (Gemini Nano on Samsung S24 / Pixel) via `MethodChannel`.
 /// 2. Transparently falls back to the user's configured Anthropic/OpenAI assistant
@@ -39,15 +53,40 @@ class OnDeviceAiService {
     required String text,
     required String targetLanguage,
     String sourceLanguage = 'Auto',
+    TranslateEngine engine = TranslateEngine.auto,
+    String? assistantEndpointId,
   }) async {
+    final from = sourceLanguage == 'Auto'
+        ? 'the detected source language'
+        : sourceLanguage;
     final prompt =
-        'Translate the following text from $sourceLanguage to $targetLanguage. '
+        'Translate the following text from $from to $targetLanguage. '
         'Output ONLY the translation, nothing else.\n\n$text';
 
+    if (engine == TranslateEngine.assistant) {
+      final ep = await _pickEndpoint(assistantEndpointId);
+      if (ep == null) {
+        throw Exception('The selected assistant no longer exists.');
+      }
+      final out = await _agentClient.completeOnce(
+        endpoint: ep,
+        system: 'You are a professional translator. '
+            'Reply with the translation only, keeping tone and formatting.',
+        user: prompt,
+      );
+      if (out.isEmpty) throw Exception('${ep.label} returned no translation.');
+      return (output: out, engine: ep.label);
+    }
+
     // 1. Try Android AICore (Gemini Nano on-device)
-    final local = await _tryAiCore(prompt);
-    if (local != null && local.isNotEmpty) {
-      return (output: local, engine: 'AICore (Gemini Nano)');
+    if (engine == TranslateEngine.auto || engine == TranslateEngine.aiCore) {
+      final local = await _tryAiCore(prompt);
+      if (local != null && local.isNotEmpty) {
+        return (output: local, engine: 'AICore (Gemini Nano)');
+      }
+      if (engine == TranslateEngine.aiCore) {
+        throw Exception('AICore (Gemini Nano) is not available on this device.');
+      }
     }
 
     // 2. Try ML Kit On-Device Neural Translation (works on S24 Exynos & all Android)
@@ -68,6 +107,10 @@ class OnDeviceAiService {
       } catch (e) {
         mlKitError = e.toString();
       }
+    }
+
+    if (engine == TranslateEngine.mlKit) {
+      throw Exception('ML Kit translation failed${mlKitError != null ? ': $mlKitError' : '.'}');
     }
 
     // 3. Fallback to configured OpenAI/Anthropic-compatible assistant
@@ -112,31 +155,52 @@ class OnDeviceAiService {
     }
   }
 
-  Future<String?> _runFallbackLlm(String prompt) async {
-    final endpoints = await agentRepository.listEndpoints();
-    final ep = endpoints
-        .where((e) => e.kind != AgentBackendKind.remoteGateway)
-        .firstOrNull;
+  /// Two transcriptions of the same audio, one forced into each language:
+  /// asks the LLM which one is what the person really said. true = A.
+  Future<bool?> judgeTranscripts({
+    required String? endpointId,
+    required String languageA,
+    required String languageB,
+    required String transcriptA,
+    required String transcriptB,
+  }) async {
+    final ep = await _pickEndpoint(endpointId);
     if (ep == null) return null;
-
-    final msg = AgentMessage(
-      id: 'util_${DateTime.now().microsecondsSinceEpoch}',
-      endpointId: ep.id,
-      conversationId: 'util',
-      role: AgentMessageRole.user,
-      content: prompt,
-      createdAt: DateTime.now(),
+    final out = await _agentClient.completeOnce(
+      endpoint: ep,
+      system: 'You compare two speech-recognition transcripts of the SAME audio. '
+          'One recognizer assumed $languageA, the other $languageB. The wrong one '
+          'is usually garbled or meaningless. Answer with a single letter: A or B.',
+      user: 'A ($languageA): "$transcriptA"\nB ($languageB): "$transcriptB"\n'
+          'Which transcript is what the person actually said?',
     );
+    final t = out.trim().toUpperCase();
+    if (t.startsWith('A')) return true;
+    if (t.startsWith('B')) return false;
+    return null;
+  }
 
-    final stream = ep.kind == AgentBackendKind.anthropic
-        ? _agentClient.streamAnthropic(endpoint: ep, history: [msg])
-        : _agentClient.streamOpenAiCompatible(endpoint: ep, history: [msg]);
+  /// Assistants usable for one-shot prompts (everything but WS gateways).
+  Future<List<AgentEndpoint>> listUsableEndpoints() async =>
+      (await agentRepository.listEndpoints())
+          .where((e) => e.kind != AgentBackendKind.remoteGateway)
+          .toList();
 
-    final buf = StringBuffer();
-    await for (final ev in stream) {
-      if (ev is AgentTextDeltaEvent) buf.write(ev.delta);
-      if (ev is AgentErrorEvent) throw Exception(ev.message);
-    }
-    return buf.toString().trim();
+  Future<AgentEndpoint?> _pickEndpoint(String? id) async {
+    final all = await listUsableEndpoints();
+    if (id == null) return all.firstOrNull;
+    return all.where((e) => e.id == id).firstOrNull;
+  }
+
+  Future<String?> _runFallbackLlm(String prompt) async {
+    final ep = await _pickEndpoint(null);
+    if (ep == null) return null;
+    // Routed by backend kind (on-device endpoints used to be sent to the
+    // OpenAI path and always failed).
+    return _agentClient.completeOnce(
+      endpoint: ep,
+      system: 'Follow the instruction exactly. Output only what is asked.',
+      user: prompt,
+    );
   }
 }

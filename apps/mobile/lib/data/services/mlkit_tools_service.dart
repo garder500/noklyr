@@ -181,6 +181,92 @@ class MlKitToolsService {
     return res?.trim() ?? '';
   }
 
+  /// Like [listenOnce] but also returns the language the recognizer detected
+  /// (Android 14+, when the bound speech service supports it).
+  Future<SpeechResult> listenOnceDetailed({
+    required String locale,
+    List<String>? allowedLocales,
+  }) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('Speech recognition is only available on Android');
+    }
+    final res = await _voice.invokeMapMethod<String, dynamic>(
+      'listenOnce',
+      {
+        'locale': locale,
+        'allowedLocales': ?allowedLocales,
+        'detailed': true,
+      },
+    );
+    return SpeechResult(
+      text: (res?['text'] as String? ?? '').trim(),
+      detectedLocale: res?['detectedLocale'] as String?,
+      confidence: (res?['confidence'] as num?)?.toInt() ?? -1,
+    );
+  }
+
+  /// Records ONE utterance and transcribes it in both locales (Android 13+).
+  /// [DualSpeechResult.supported] is false when the speech service cannot
+  /// transcribe recorded audio: fall back to [listenOnceDetailed] then.
+  Future<DualSpeechResult> listenDual({
+    required String localeA,
+    required String localeB,
+  }) async {
+    if (!Platform.isAndroid) {
+      return const DualSpeechResult(supported: false);
+    }
+    final res = await _voice.invokeMapMethod<String, dynamic>(
+      'listenDual',
+      {'localeA': localeA, 'localeB': localeB},
+    );
+    SpeechResult? side(Object? m) {
+      if (m is! Map) return null;
+      return SpeechResult(
+        text: (m['text'] as String? ?? '').trim(),
+        recognizerConfidence: (m['confidence'] as num?)?.toDouble() ?? -1,
+        error: (m['error'] as num?)?.toInt(),
+      );
+    }
+
+    return DualSpeechResult(
+      supported: res?['supported'] == true,
+      a: side(res?['a']),
+      b: side(res?['b']),
+    );
+  }
+
+  Future<void> stopDual() async {
+    if (!Platform.isAndroid) return;
+    await _voice.invokeMethod<void>('stopDual');
+  }
+
+  /// ML Kit language probabilities for [text]: {"fr": 0.93, "en": 0.04, ...}.
+  Future<Map<String, double>> identifyPossibleLanguages(String text) async {
+    if (!Platform.isAndroid || text.trim().isEmpty) return const {};
+    final res = await _voice.invokeListMethod<Map<Object?, Object?>>(
+      'identifyPossibleLanguages',
+      {'text': text},
+    );
+    return {
+      for (final m in res ?? const <Map<Object?, Object?>>[])
+        (m['lang'] as String).toLowerCase(): (m['p'] as num).toDouble(),
+    };
+  }
+
+  /// Diagnostics of the bound speech service (also logged natively as NoklyrSTT).
+  Future<Map<String, dynamic>> speechProbe({List<String>? locales}) async {
+    if (!Platform.isAndroid) return const {};
+    try {
+      return await _voice.invokeMapMethod<String, dynamic>(
+            'speechProbe',
+            {'locales': ?locales},
+          ) ??
+          const {};
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
   /// Identifies the BCP-47 language code of [text] locally via ML Kit Language ID.
   Future<String> identifyLanguage(String text) async {
     if (!Platform.isAndroid || text.trim().isEmpty) return 'und';
@@ -253,4 +339,38 @@ class MlKitToolsService {
       _ => 'en-US',
     };
   }
+}
+
+/// One recognized utterance. [confidence] follows Android's
+/// LANGUAGE_DETECTION_CONFIDENCE_LEVEL_* (0 unknown … 3 highly confident, -1 none).
+class SpeechResult {
+  const SpeechResult({
+    required this.text,
+    this.detectedLocale,
+    this.confidence = -1,
+    this.recognizerConfidence = -1,
+    this.error,
+  });
+
+  final String text;
+  final String? detectedLocale;
+  final int confidence;
+
+  /// Recognizer's own score for the transcript (0..1, -1 when absent).
+  final double recognizerConfidence;
+
+  /// SpeechRecognizer error code when this transcription failed.
+  final int? error;
+}
+
+/// Same utterance transcribed in locale A and in locale B.
+class DualSpeechResult {
+  const DualSpeechResult({required this.supported, this.a, this.b});
+
+  final bool supported;
+  final SpeechResult? a;
+  final SpeechResult? b;
+
+  bool get isEmpty =>
+      (a?.text.isEmpty ?? true) && (b?.text.isEmpty ?? true);
 }
