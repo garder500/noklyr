@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/services/local_model_download_manager.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -88,16 +88,12 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   ];
 
   final _hfTokenCtrl = TextEditingController();
+  final _dlManager = LocalModelDownloadManager.instance;
 
   List<String> _fetchedModels = const [];
   bool _fetchingModels = false;
   String? _fetchModelsError;
   bool _saving = false;
-
-  String? _downloadingModelName;
-  double _downloadProgress = 0;
-  String _downloadStatus = '';
-  Map<String, String> _installedLocalModels = const {};
 
   Future<Directory> _modelsDir() async {
     final docs = await getApplicationDocumentsDirectory();
@@ -106,98 +102,15 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
     return dir;
   }
 
-  Future<void> _refreshInstalledLocalModels() async {
-    try {
-      final dir = await _modelsDir();
-      final map = <String, String>{};
-      for (final entity in dir.listSync()) {
-        if (entity is File && entity.lengthSync() > 1024 * 1024) {
-          map[p.basename(entity.path)] = entity.path;
-        }
-      }
-      if (mounted) setState(() => _installedLocalModels = map);
-    } catch (_) {}
-  }
+  Future<void> _refreshInstalledLocalModels() => _dlManager.refreshInstalled();
 
   Future<void> _downloadLocalModel(_LocalModelCatalogItem item) async {
-    if (_downloadingModelName != null) return;
-    setState(() {
-      _downloadingModelName = item.fileName;
-      _downloadProgress = 0;
-      _downloadStatus = 'Starting download...';
-      _fetchModelsError = null;
-    });
-
-    final client = http.Client();
-    IOSink? sink;
-    File? tempFile;
-    try {
-      final dir = await _modelsDir();
-      final targetFile = File(p.join(dir.path, item.fileName));
-      tempFile = File('${targetFile.path}.part');
-
-      final req = http.Request('GET', Uri.parse(item.url));
-      final hfToken = _hfTokenCtrl.text.trim();
-      if (hfToken.isNotEmpty) {
-        req.headers['Authorization'] =
-            hfToken.startsWith('Bearer ') ? hfToken : 'Bearer $hfToken';
-      }
-      final resp = await client.send(req);
-      if (resp.statusCode == 401 || resp.statusCode == 403) {
-        throw Exception(
-          'HTTP ${resp.statusCode}: Gemma requires a HuggingFace token (hf_...) after accepting the Gemma license on huggingface.co.',
-        );
-      }
-      if (resp.statusCode < 200 || resp.statusCode >= 300) {
-        throw Exception('HTTP ${resp.statusCode} downloading model');
-      }
-      final total = resp.contentLength ?? 0;
-      var received = 0;
-      sink = tempFile.openWrite();
-
-      await for (final chunk in resp.stream) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (mounted) {
-          final mb = (received / (1024 * 1024)).toStringAsFixed(1);
-          final totalMb =
-              total > 0 ? (total / (1024 * 1024)).toStringAsFixed(0) : '?';
-          setState(() {
-            _downloadProgress = total > 0 ? (received / total).clamp(0, 1) : 0;
-            _downloadStatus = '$mb / $totalMb MB';
-          });
-        }
-      }
-      await sink.flush();
-      await sink.close();
-      sink = null;
-      if (targetFile.existsSync()) targetFile.deleteSync();
-      tempFile.renameSync(targetFile.path);
-
-      await _refreshInstalledLocalModels();
-      if (mounted) {
-        setState(() {
-          _urlCtrl.text = targetFile.path;
-          _modelCtrl.text = item.name;
-          _labelCtrl.text = item.name;
-          _downloadingModelName = null;
-          _downloadStatus = '';
-        });
-      }
-    } catch (e) {
-      try {
-        await sink?.close();
-        if (tempFile != null && tempFile.existsSync()) tempFile.deleteSync();
-      } catch (_) {}
-      if (mounted) {
-        setState(() {
-          _downloadingModelName = null;
-          _fetchModelsError = 'Download failed: $e';
-        });
-      }
-    } finally {
-      client.close();
-    }
+    await _dlManager.startBackgroundDownload(
+      url: item.url,
+      fileName: item.fileName,
+      modelName: item.name,
+      hfToken: _hfTokenCtrl.text.trim(),
+    );
   }
 
   Future<void> _fetchModels() async {
@@ -271,11 +184,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
         case 'local_gemma':
           _kind = AgentBackendKind.localOnDevice;
           _labelCtrl.text = 'Local On-Device LLM';
-          final firstInstalled = _installedLocalModels.values.firstOrNull;
+          final firstInstalled = _dlManager.installed.values.firstOrNull;
           _urlCtrl.text = firstInstalled ?? '';
           _modelCtrl.text = firstInstalled != null
               ? p.basename(firstInstalled)
-              : 'qwen-local';
+              : 'local-llm';
           _apiKeyCtrl.text = '';
         case 'zeroclaw':
           _kind = AgentBackendKind.remoteGateway;
@@ -475,7 +388,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     const SizedBox(height: 12),
                     if (_kind == AgentBackendKind.localOnDevice) ...[
                       Text(
-                        'ON-DEVICE MODELS (GEMMA & QWEN)',
+                        'ON-DEVICE MODELS (BACKGROUND DOWNLOAD)',
                         style: NoklyrTheme.monoStyle(context, fontSize: 10),
                       ),
                       const SizedBox(height: 8),
@@ -490,112 +403,147 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      for (final item in _localCatalog) ...[
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: _urlCtrl.text ==
-                                      _installedLocalModels[item.fileName]
-                                  ? const Color(0xFF4ADE80)
-                                  : cs.outline,
-                            ),
-                          ),
-                          child: Column(
+                      ListenableBuilder(
+                        listenable: _dlManager,
+                        builder: (context, _) {
+                          final active = _dlManager.active;
+                          final installed = _dlManager.installed;
+                          final dlError = _dlManager.lastError;
+                          return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.name,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: cs.onSurface,
+                              if (dlError != null) ...[
+                                NoklyrErrorBanner(
+                                  message: dlError,
+                                  onDismiss: _dlManager.clearError,
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                              for (final item in _localCatalog) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cs.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: _urlCtrl.text ==
+                                              installed[item.fileName]
+                                          ? const Color(0xFF4ADE80)
+                                          : cs.outline,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  item.name,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: cs.onSurface,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  item.sizeHint,
+                                                  style: NoklyrTheme.monoStyle(
+                                                    context,
+                                                    fontSize: 10,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
+                                          if (installed
+                                              .containsKey(item.fileName))
+                                            FilledButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _urlCtrl.text =
+                                                      installed[item.fileName]!;
+                                                  _modelCtrl.text = item.name;
+                                                  _labelCtrl.text = item.name;
+                                                });
+                                              },
+                                              style: FilledButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 6,
+                                                ),
+                                                minimumSize: Size.zero,
+                                              ),
+                                              child: const Text('Use ✓'),
+                                            )
+                                          else if (active?.fileName ==
+                                              item.fileName)
+                                            OutlinedButton(
+                                              onPressed:
+                                                  _dlManager.cancelActive,
+                                              style: OutlinedButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 6,
+                                                ),
+                                                minimumSize: Size.zero,
+                                              ),
+                                              child: const Text('Cancel'),
+                                            )
+                                          else
+                                            OutlinedButton(
+                                              onPressed: active != null
+                                                  ? null
+                                                  : () =>
+                                                      _downloadLocalModel(item),
+                                              style: OutlinedButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 6,
+                                                ),
+                                                minimumSize: Size.zero,
+                                              ),
+                                              child: const Text('Download'),
+                                            ),
+                                        ],
+                                      ),
+                                      if (active?.fileName ==
+                                          item.fileName) ...[
+                                        const SizedBox(height: 8),
+                                        LinearProgressIndicator(
+                                          value: active!.progress > 0
+                                              ? active.progress
+                                              : null,
                                         ),
+                                        const SizedBox(height: 4),
                                         Text(
-                                          item.sizeHint,
+                                          active.progressLabel,
                                           style: NoklyrTheme.monoStyle(
                                             context,
                                             fontSize: 10,
                                           ),
                                         ),
                                       ],
-                                    ),
-                                  ),
-                                  if (_installedLocalModels
-                                      .containsKey(item.fileName))
-                                    FilledButton(
-                                      onPressed: () {
-                                        setState(() {
-                                          _urlCtrl.text =
-                                              _installedLocalModels[
-                                                  item.fileName]!;
-                                          _modelCtrl.text = item.name;
-                                          _labelCtrl.text = item.name;
-                                        });
-                                      },
-                                      style: FilledButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                        minimumSize: Size.zero,
-                                      ),
-                                      child: const Text('Use ✓'),
-                                    )
-                                  else
-                                    OutlinedButton(
-                                      onPressed: _downloadingModelName != null
-                                          ? null
-                                          : () => _downloadLocalModel(item),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                        minimumSize: Size.zero,
-                                      ),
-                                      child: Text(
-                                        _downloadingModelName == item.fileName
-                                            ? '...'
-                                            : 'Download',
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              if (_downloadingModelName == item.fileName) ...[
-                                const SizedBox(height: 8),
-                                LinearProgressIndicator(
-                                  value: _downloadProgress > 0
-                                      ? _downloadProgress
-                                      : null,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _downloadStatus,
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
+                                    ],
                                   ),
                                 ),
                               ],
                             ],
-                          ),
-                        ),
-                      ],
+                          );
+                        },
+                      ),
                       const SizedBox(height: 6),
                       Row(
                         children: [

@@ -3,13 +3,16 @@ package com.noklyr.noklyr
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -455,6 +458,127 @@ class MainActivity : FlutterActivity() {
                             localLlmBridge.unload()
                             withContext(Dispatchers.Main) { result.success(true) }
                         }
+                    }
+
+                    "startDownload" -> {
+                        val url = call.argument<String>("url")
+                        val fileName = call.argument<String>("fileName")
+                        val title = call.argument<String>("title") ?: fileName ?: "Noklyr Model"
+                        val authHeader = call.argument<String>("authHeader")
+                        if (url.isNullOrBlank() || fileName.isNullOrBlank()) {
+                            result.error("INVALID_ARG", "url and fileName are required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            val extDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                            val modelsDir = File(extDir, "models").apply { mkdirs() }
+                            val targetFile = File(modelsDir, fileName)
+                            if (targetFile.exists()) targetFile.delete()
+
+                            val req = DownloadManager.Request(Uri.parse(url))
+                                .setTitle("Noklyr · $title")
+                                .setDescription("Downloading on-device AI model...")
+                                .setNotificationVisibility(
+                                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                                )
+                                .setAllowedOverMetered(true)
+                                .setAllowedOverRoaming(true)
+                                .setDestinationInExternalFilesDir(
+                                    this,
+                                    Environment.DIRECTORY_DOWNLOADS,
+                                    "models/$fileName",
+                                )
+                            if (!authHeader.isNullOrBlank()) {
+                                req.addRequestHeader("Authorization", authHeader)
+                            }
+                            val id = dm.enqueue(req)
+                            result.success(
+                                mapOf(
+                                    "downloadId" to id,
+                                    "targetPath" to targetFile.absolutePath,
+                                ),
+                            )
+                        } catch (e: Exception) {
+                            result.error("DOWNLOAD_ERROR", e.message ?: "Enqueue failed", null)
+                        }
+                    }
+
+                    "queryDownload" -> {
+                        val id = (call.argument<Number>("downloadId"))?.toLong()
+                        if (id == null) {
+                            result.error("INVALID_ARG", "downloadId required", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            val cursor = dm.query(DownloadManager.Query().setFilterById(id))
+                            if (cursor != null && cursor.moveToFirst()) {
+                                val statusInt = cursor.getInt(
+                                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS),
+                                )
+                                val downloaded = cursor.getLong(
+                                    cursor.getColumnIndexOrThrow(
+                                        DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR,
+                                    ),
+                                )
+                                val total = cursor.getLong(
+                                    cursor.getColumnIndexOrThrow(
+                                        DownloadManager.COLUMN_TOTAL_SIZE_BYTES,
+                                    ),
+                                )
+                                val reason = cursor.getInt(
+                                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON),
+                                )
+                                cursor.close()
+                                val statusStr = when (statusInt) {
+                                    DownloadManager.STATUS_PENDING -> "pending"
+                                    DownloadManager.STATUS_RUNNING -> "running"
+                                    DownloadManager.STATUS_PAUSED -> "paused"
+                                    DownloadManager.STATUS_SUCCESSFUL -> "successful"
+                                    DownloadManager.STATUS_FAILED -> "failed"
+                                    else -> "unknown"
+                                }
+                                result.success(
+                                    mapOf(
+                                        "status" to statusStr,
+                                        "bytesDownloaded" to downloaded,
+                                        "bytesTotal" to total,
+                                        "reason" to reason,
+                                    ),
+                                )
+                            } else {
+                                cursor?.close()
+                                result.success(mapOf("status" to "not_found"))
+                            }
+                        } catch (e: Exception) {
+                            result.error("QUERY_ERROR", e.message ?: "Query failed", null)
+                        }
+                    }
+
+                    "cancelDownload" -> {
+                        val id = (call.argument<Number>("downloadId"))?.toLong()
+                        if (id != null) {
+                            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            dm.remove(id)
+                        }
+                        result.success(true)
+                    }
+
+                    "listDownloadedModels" -> {
+                        val map = mutableMapOf<String, String>()
+                        val extDir = File(
+                            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                            "models",
+                        )
+                        if (extDir.exists()) {
+                            extDir.listFiles()?.forEach { f ->
+                                if (f.isFile && f.length() > 1024 * 1024) {
+                                    map[f.name] = f.absolutePath
+                                }
+                            }
+                        }
+                        result.success(map)
                     }
 
                     else -> result.notImplemented()
