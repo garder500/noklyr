@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
 import 'package:noklyr/ui/features/minitools/views/dev_utils_view.dart';
+import 'package:noklyr/ui/features/minitools/views/mini_games_view.dart';
 import 'package:noklyr/ui/features/minitools/views/mini_map_view.dart';
 import 'package:noklyr/ui/features/minitools/views/ocr_scanner_view.dart';
 import 'package:noklyr/ui/features/minitools/views/qr_hub_view.dart';
@@ -16,11 +19,15 @@ class MiniToolsHubView extends StatelessWidget {
     required this.onDeviceAi,
     required this.mlKit,
     required this.dynamicToolsRepository,
+    this.miniGamesRepository,
+    this.agentViewModel,
   });
 
   final OnDeviceAiService onDeviceAi;
   final MlKitToolsService mlKit;
   final DynamicToolsRepository dynamicToolsRepository;
+  final MiniGamesRepository? miniGamesRepository;
+  final AgentViewModel? agentViewModel;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +96,21 @@ class MiniToolsHubView extends StatelessWidget {
           ),
         ),
       ),
+      if (miniGamesRepository != null && agentViewModel != null)
+        _MiniToolTileData(
+          icon: Icons.sports_esports_outlined,
+          badge: 'AI · HTML5',
+          title: 'Mini-Games & Apps',
+          subtitle: 'Play & generate offline HTML5 games/apps with your AI',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MiniGamesView(
+                repository: miniGamesRepository!,
+                agentViewModel: agentViewModel!,
+              ),
+            ),
+          ),
+        ),
     ];
 
     return ListView(

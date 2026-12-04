@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
@@ -34,6 +35,7 @@ class NoklyrShell extends StatefulWidget {
     required this.apiConnectorsRepository,
     required this.sessionManager,
     this.dynamicToolsRepository,
+    this.miniGamesRepository,
     this.scriptRunnerService,
     this.mlKitToolsService,
   });
@@ -49,6 +51,7 @@ class NoklyrShell extends StatefulWidget {
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
   final DynamicToolsRepository? dynamicToolsRepository;
+  final MiniGamesRepository? miniGamesRepository;
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
 
@@ -67,6 +70,8 @@ class _NoklyrShellState extends State<NoklyrShell> {
       CockpitView(
         viewModel: widget.cockpitViewModel,
         dynamicToolsRepository: widget.dynamicToolsRepository,
+        miniGamesRepository: widget.miniGamesRepository,
+        agentViewModel: widget.agentViewModel,
         mlKitToolsService: widget.mlKitToolsService,
       ),
       NodesView(

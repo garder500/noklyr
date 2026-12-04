@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/views/panel_widgets.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
@@ -15,17 +17,21 @@ enum _CockpitSection { cockpit, miniTools }
 
 /// Business & Ops Cockpit tab with top switcher (`Cockpit` | `Mini-Tools`):
 /// - `Cockpit`: Project workspace switcher + AI-generated declarative Panels & Charts
-/// - `Mini-Tools`: On-device ML Kit Hub (Translate Pro, OCR, QR, Mini-Map, Dev Utils)
+/// - `Mini-Tools`: On-device ML Kit Hub (Translate Pro, Lens, QR, Mini-Map, Dev Utils, Mini-Games)
 class CockpitView extends StatefulWidget {
   const CockpitView({
     super.key,
     required this.viewModel,
     this.dynamicToolsRepository,
+    this.miniGamesRepository,
+    this.agentViewModel,
     this.mlKitToolsService,
   });
 
   final CockpitViewModel viewModel;
   final DynamicToolsRepository? dynamicToolsRepository;
+  final MiniGamesRepository? miniGamesRepository;
+  final AgentViewModel? agentViewModel;
   final MlKitToolsService? mlKitToolsService;
 
   @override
@@ -189,6 +195,8 @@ class _CockpitViewState extends State<CockpitView> {
                         onDeviceAi: viewModel.onDeviceAi,
                         mlKit: _mlKit,
                         dynamicToolsRepository: widget.dynamicToolsRepository!,
+                        miniGamesRepository: widget.miniGamesRepository,
+                        agentViewModel: widget.agentViewModel,
                       )
                     : viewModel.isLoading
                         ? const Center(

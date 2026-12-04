@@ -269,6 +269,23 @@ class MapPinsTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// AI-generated or starter HTML5/JS Mini-Games & interactive Mini-Apps stored in the Vault.
+class MiniGamesTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  TextColumn get description => text()();
+  TextColumn get category => text().withDefault(const Constant('game'))();
+  TextColumn get htmlCode => text()();
+  IntColumn get highScore => integer().withDefault(const Constant(0))();
+  TextColumn get stateJson => text().withDefault(const Constant('{}'))();
+  TextColumn get createdBy => text().withDefault(const Constant('AI'))();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SshNodesTable,
@@ -287,6 +304,7 @@ class MapPinsTable extends Table {
     ApiConnectorsTable,
     DynamicToolsTable,
     MapPinsTable,
+    MiniGamesTable,
   ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
@@ -319,7 +337,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -385,6 +403,9 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           if (from < 9) {
             await m.createTable(dynamicToolsTable);
             await m.createTable(mapPinsTable);
+          }
+          if (from < 10) {
+            await m.createTable(miniGamesTable);
           }
         },
       );

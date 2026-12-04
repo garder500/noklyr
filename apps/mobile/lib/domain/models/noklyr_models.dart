@@ -1147,3 +1147,54 @@ class MapPin {
   final String? note;
   final DateTime createdAt;
 }
+
+/// AI-generated or starter HTML5/Canvas/JS Mini-Game or interactive Mini-App.
+class MiniGame {
+  const MiniGame({
+    required this.id,
+    required this.title,
+    required this.description,
+    this.category = 'game',
+    required this.htmlCode,
+    this.highScore = 0,
+    this.stateJson = '{}',
+    this.createdBy = 'AI',
+    required this.updatedAt,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String category; // 'game' or 'app'
+  final String htmlCode;
+  final int highScore;
+  final String stateJson;
+  final String createdBy;
+  final DateTime updatedAt;
+  final DateTime createdAt;
+
+  MiniGame copyWith({
+    String? title,
+    String? description,
+    String? category,
+    String? htmlCode,
+    int? highScore,
+    String? stateJson,
+    String? createdBy,
+    DateTime? updatedAt,
+  }) {
+    return MiniGame(
+      id: id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      category: category ?? this.category,
+      htmlCode: htmlCode ?? this.htmlCode,
+      highScore: highScore ?? this.highScore,
+      stateJson: stateJson ?? this.stateJson,
+      createdBy: createdBy ?? this.createdBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+      createdAt: createdAt,
+    );
+  }
+}

@@ -5,6 +5,7 @@ import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
+import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/background_loop_service.dart';
@@ -46,6 +47,7 @@ Future<void> main() async {
   final cockpitRepository = CockpitRepository(database: database);
   final apiConnectorsRepository = ApiConnectorsRepository(database: database);
   final dynamicToolsRepository = DynamicToolsRepository(database);
+  final miniGamesRepository = MiniGamesRepository(database);
 
   final onDeviceAi = OnDeviceAiService(agentRepository: agentRepository);
   final mlKitToolsService = MlKitToolsService();
@@ -79,6 +81,7 @@ Future<void> main() async {
     cockpitRepository: cockpitRepository,
     apiConnectorsRepository: apiConnectorsRepository,
     dynamicToolsRepository: dynamicToolsRepository,
+    miniGamesRepository: miniGamesRepository,
     onDeviceAiService: onDeviceAi,
     scriptRunnerService: scriptRunnerService,
     notificationService: notificationService,
@@ -114,6 +117,7 @@ Future<void> main() async {
       apiConnectorsRepository: apiConnectorsRepository,
       sessionManager: sessionManager,
       dynamicToolsRepository: dynamicToolsRepository,
+      miniGamesRepository: miniGamesRepository,
       scriptRunnerService: scriptRunnerService,
       mlKitToolsService: mlKitToolsService,
     ),
@@ -134,6 +138,7 @@ class NoklyrApp extends StatelessWidget {
     required this.apiConnectorsRepository,
     required this.sessionManager,
     this.dynamicToolsRepository,
+    this.miniGamesRepository,
     this.scriptRunnerService,
     this.mlKitToolsService,
     this.skipSplash = false,
@@ -150,6 +155,7 @@ class NoklyrApp extends StatelessWidget {
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
   final DynamicToolsRepository? dynamicToolsRepository;
+  final MiniGamesRepository? miniGamesRepository;
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
   final bool skipSplash;
@@ -179,6 +185,7 @@ class NoklyrApp extends StatelessWidget {
               apiConnectorsRepository: apiConnectorsRepository,
               sessionManager: sessionManager,
               dynamicToolsRepository: dynamicToolsRepository,
+              miniGamesRepository: miniGamesRepository,
               scriptRunnerService: scriptRunnerService,
               mlKitToolsService: mlKitToolsService,
             ),

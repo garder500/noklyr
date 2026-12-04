@@ -9294,6 +9294,610 @@ class MapPinsTableCompanion extends UpdateCompanion<MapPinsTableData> {
   }
 }
 
+class $MiniGamesTableTable extends MiniGamesTable
+    with TableInfo<$MiniGamesTableTable, MiniGamesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MiniGamesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('game'),
+  );
+  static const VerificationMeta _htmlCodeMeta = const VerificationMeta(
+    'htmlCode',
+  );
+  @override
+  late final GeneratedColumn<String> htmlCode = GeneratedColumn<String>(
+    'html_code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _highScoreMeta = const VerificationMeta(
+    'highScore',
+  );
+  @override
+  late final GeneratedColumn<int> highScore = GeneratedColumn<int>(
+    'high_score',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _stateJsonMeta = const VerificationMeta(
+    'stateJson',
+  );
+  @override
+  late final GeneratedColumn<String> stateJson = GeneratedColumn<String>(
+    'state_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('AI'),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    description,
+    category,
+    htmlCode,
+    highScore,
+    stateJson,
+    createdBy,
+    updatedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'mini_games_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MiniGamesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
+    if (data.containsKey('html_code')) {
+      context.handle(
+        _htmlCodeMeta,
+        htmlCode.isAcceptableOrUnknown(data['html_code']!, _htmlCodeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_htmlCodeMeta);
+    }
+    if (data.containsKey('high_score')) {
+      context.handle(
+        _highScoreMeta,
+        highScore.isAcceptableOrUnknown(data['high_score']!, _highScoreMeta),
+      );
+    }
+    if (data.containsKey('state_json')) {
+      context.handle(
+        _stateJsonMeta,
+        stateJson.isAcceptableOrUnknown(data['state_json']!, _stateJsonMeta),
+      );
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MiniGamesTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MiniGamesTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      )!,
+      htmlCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}html_code'],
+      )!,
+      highScore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}high_score'],
+      )!,
+      stateJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state_json'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MiniGamesTableTable createAlias(String alias) {
+    return $MiniGamesTableTable(attachedDatabase, alias);
+  }
+}
+
+class MiniGamesTableData extends DataClass
+    implements Insertable<MiniGamesTableData> {
+  final String id;
+  final String title;
+  final String description;
+  final String category;
+  final String htmlCode;
+  final int highScore;
+  final String stateJson;
+  final String createdBy;
+  final DateTime updatedAt;
+  final DateTime createdAt;
+  const MiniGamesTableData({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.category,
+    required this.htmlCode,
+    required this.highScore,
+    required this.stateJson,
+    required this.createdBy,
+    required this.updatedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['description'] = Variable<String>(description);
+    map['category'] = Variable<String>(category);
+    map['html_code'] = Variable<String>(htmlCode);
+    map['high_score'] = Variable<int>(highScore);
+    map['state_json'] = Variable<String>(stateJson);
+    map['created_by'] = Variable<String>(createdBy);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  MiniGamesTableCompanion toCompanion(bool nullToAbsent) {
+    return MiniGamesTableCompanion(
+      id: Value(id),
+      title: Value(title),
+      description: Value(description),
+      category: Value(category),
+      htmlCode: Value(htmlCode),
+      highScore: Value(highScore),
+      stateJson: Value(stateJson),
+      createdBy: Value(createdBy),
+      updatedAt: Value(updatedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory MiniGamesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MiniGamesTableData(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      description: serializer.fromJson<String>(json['description']),
+      category: serializer.fromJson<String>(json['category']),
+      htmlCode: serializer.fromJson<String>(json['htmlCode']),
+      highScore: serializer.fromJson<int>(json['highScore']),
+      stateJson: serializer.fromJson<String>(json['stateJson']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'description': serializer.toJson<String>(description),
+      'category': serializer.toJson<String>(category),
+      'htmlCode': serializer.toJson<String>(htmlCode),
+      'highScore': serializer.toJson<int>(highScore),
+      'stateJson': serializer.toJson<String>(stateJson),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  MiniGamesTableData copyWith({
+    String? id,
+    String? title,
+    String? description,
+    String? category,
+    String? htmlCode,
+    int? highScore,
+    String? stateJson,
+    String? createdBy,
+    DateTime? updatedAt,
+    DateTime? createdAt,
+  }) => MiniGamesTableData(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    category: category ?? this.category,
+    htmlCode: htmlCode ?? this.htmlCode,
+    highScore: highScore ?? this.highScore,
+    stateJson: stateJson ?? this.stateJson,
+    createdBy: createdBy ?? this.createdBy,
+    updatedAt: updatedAt ?? this.updatedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  MiniGamesTableData copyWithCompanion(MiniGamesTableCompanion data) {
+    return MiniGamesTableData(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      category: data.category.present ? data.category.value : this.category,
+      htmlCode: data.htmlCode.present ? data.htmlCode.value : this.htmlCode,
+      highScore: data.highScore.present ? data.highScore.value : this.highScore,
+      stateJson: data.stateJson.present ? data.stateJson.value : this.stateJson,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MiniGamesTableData(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('category: $category, ')
+          ..write('htmlCode: $htmlCode, ')
+          ..write('highScore: $highScore, ')
+          ..write('stateJson: $stateJson, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    title,
+    description,
+    category,
+    htmlCode,
+    highScore,
+    stateJson,
+    createdBy,
+    updatedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MiniGamesTableData &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.description == this.description &&
+          other.category == this.category &&
+          other.htmlCode == this.htmlCode &&
+          other.highScore == this.highScore &&
+          other.stateJson == this.stateJson &&
+          other.createdBy == this.createdBy &&
+          other.updatedAt == this.updatedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<String> description;
+  final Value<String> category;
+  final Value<String> htmlCode;
+  final Value<int> highScore;
+  final Value<String> stateJson;
+  final Value<String> createdBy;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const MiniGamesTableCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.description = const Value.absent(),
+    this.category = const Value.absent(),
+    this.htmlCode = const Value.absent(),
+    this.highScore = const Value.absent(),
+    this.stateJson = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MiniGamesTableCompanion.insert({
+    required String id,
+    required String title,
+    required String description,
+    this.category = const Value.absent(),
+    required String htmlCode,
+    this.highScore = const Value.absent(),
+    this.stateJson = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    required DateTime updatedAt,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       description = Value(description),
+       htmlCode = Value(htmlCode),
+       updatedAt = Value(updatedAt),
+       createdAt = Value(createdAt);
+  static Insertable<MiniGamesTableData> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<String>? description,
+    Expression<String>? category,
+    Expression<String>? htmlCode,
+    Expression<int>? highScore,
+    Expression<String>? stateJson,
+    Expression<String>? createdBy,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (description != null) 'description': description,
+      if (category != null) 'category': category,
+      if (htmlCode != null) 'html_code': htmlCode,
+      if (highScore != null) 'high_score': highScore,
+      if (stateJson != null) 'state_json': stateJson,
+      if (createdBy != null) 'created_by': createdBy,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MiniGamesTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<String>? description,
+    Value<String>? category,
+    Value<String>? htmlCode,
+    Value<int>? highScore,
+    Value<String>? stateJson,
+    Value<String>? createdBy,
+    Value<DateTime>? updatedAt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return MiniGamesTableCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      category: category ?? this.category,
+      htmlCode: htmlCode ?? this.htmlCode,
+      highScore: highScore ?? this.highScore,
+      stateJson: stateJson ?? this.stateJson,
+      createdBy: createdBy ?? this.createdBy,
+      updatedAt: updatedAt ?? this.updatedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
+    if (htmlCode.present) {
+      map['html_code'] = Variable<String>(htmlCode.value);
+    }
+    if (highScore.present) {
+      map['high_score'] = Variable<int>(highScore.value);
+    }
+    if (stateJson.present) {
+      map['state_json'] = Variable<String>(stateJson.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MiniGamesTableCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('category: $category, ')
+          ..write('htmlCode: $htmlCode, ')
+          ..write('highScore: $highScore, ')
+          ..write('stateJson: $stateJson, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
@@ -9328,6 +9932,7 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   late final $DynamicToolsTableTable dynamicToolsTable =
       $DynamicToolsTableTable(this);
   late final $MapPinsTableTable mapPinsTable = $MapPinsTableTable(this);
+  late final $MiniGamesTableTable miniGamesTable = $MiniGamesTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -9349,6 +9954,7 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     apiConnectorsTable,
     dynamicToolsTable,
     mapPinsTable,
+    miniGamesTable,
   ];
 }
 
@@ -14273,6 +14879,322 @@ typedef $$MapPinsTableTableProcessedTableManager =
       MapPinsTableData,
       PrefetchHooks Function()
     >;
+typedef $$MiniGamesTableTableCreateCompanionBuilder =
+    MiniGamesTableCompanion Function({
+      required String id,
+      required String title,
+      required String description,
+      Value<String> category,
+      required String htmlCode,
+      Value<int> highScore,
+      Value<String> stateJson,
+      Value<String> createdBy,
+      required DateTime updatedAt,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$MiniGamesTableTableUpdateCompanionBuilder =
+    MiniGamesTableCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<String> description,
+      Value<String> category,
+      Value<String> htmlCode,
+      Value<int> highScore,
+      Value<String> stateJson,
+      Value<String> createdBy,
+      Value<DateTime> updatedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$MiniGamesTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $MiniGamesTableTable> {
+  $$MiniGamesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get htmlCode => $composableBuilder(
+    column: $table.htmlCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get highScore => $composableBuilder(
+    column: $table.highScore,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stateJson => $composableBuilder(
+    column: $table.stateJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MiniGamesTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $MiniGamesTableTable> {
+  $$MiniGamesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get htmlCode => $composableBuilder(
+    column: $table.htmlCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get highScore => $composableBuilder(
+    column: $table.highScore,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stateJson => $composableBuilder(
+    column: $table.stateJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MiniGamesTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $MiniGamesTableTable> {
+  $$MiniGamesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get htmlCode =>
+      $composableBuilder(column: $table.htmlCode, builder: (column) => column);
+
+  GeneratedColumn<int> get highScore =>
+      $composableBuilder(column: $table.highScore, builder: (column) => column);
+
+  GeneratedColumn<String> get stateJson =>
+      $composableBuilder(column: $table.stateJson, builder: (column) => column);
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$MiniGamesTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $MiniGamesTableTable,
+          MiniGamesTableData,
+          $$MiniGamesTableTableFilterComposer,
+          $$MiniGamesTableTableOrderingComposer,
+          $$MiniGamesTableTableAnnotationComposer,
+          $$MiniGamesTableTableCreateCompanionBuilder,
+          $$MiniGamesTableTableUpdateCompanionBuilder,
+          (
+            MiniGamesTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $MiniGamesTableTable,
+              MiniGamesTableData
+            >,
+          ),
+          MiniGamesTableData,
+          PrefetchHooks Function()
+        > {
+  $$MiniGamesTableTableTableManager(
+    _$NoklyrDatabase db,
+    $MiniGamesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MiniGamesTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MiniGamesTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MiniGamesTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> category = const Value.absent(),
+                Value<String> htmlCode = const Value.absent(),
+                Value<int> highScore = const Value.absent(),
+                Value<String> stateJson = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MiniGamesTableCompanion(
+                id: id,
+                title: title,
+                description: description,
+                category: category,
+                htmlCode: htmlCode,
+                highScore: highScore,
+                stateJson: stateJson,
+                createdBy: createdBy,
+                updatedAt: updatedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required String description,
+                Value<String> category = const Value.absent(),
+                required String htmlCode,
+                Value<int> highScore = const Value.absent(),
+                Value<String> stateJson = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                required DateTime updatedAt,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => MiniGamesTableCompanion.insert(
+                id: id,
+                title: title,
+                description: description,
+                category: category,
+                htmlCode: htmlCode,
+                highScore: highScore,
+                stateJson: stateJson,
+                createdBy: createdBy,
+                updatedAt: updatedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MiniGamesTableTable, MiniGamesTableData>(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $MiniGamesTableTable,
+                    MiniGamesTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MiniGamesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $MiniGamesTableTable,
+      MiniGamesTableData,
+      $$MiniGamesTableTableFilterComposer,
+      $$MiniGamesTableTableOrderingComposer,
+      $$MiniGamesTableTableAnnotationComposer,
+      $$MiniGamesTableTableCreateCompanionBuilder,
+      $$MiniGamesTableTableUpdateCompanionBuilder,
+      (
+        MiniGamesTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $MiniGamesTableTable,
+          MiniGamesTableData
+        >,
+      ),
+      MiniGamesTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -14315,4 +15237,6 @@ class $NoklyrDatabaseManager {
       $$DynamicToolsTableTableTableManager(_db, _db.dynamicToolsTable);
   $$MapPinsTableTableTableManager get mapPinsTable =>
       $$MapPinsTableTableTableManager(_db, _db.mapPinsTable);
+  $$MiniGamesTableTableTableManager get miniGamesTable =>
+      $$MiniGamesTableTableTableManager(_db, _db.miniGamesTable);
 }

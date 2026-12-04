@@ -6,6 +6,7 @@ import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/business_api_service.dart';
@@ -39,6 +40,7 @@ class LocalToolsRegistry {
     this.cockpitRepository,
     this.apiConnectorsRepository,
     this.dynamicToolsRepository,
+    this.miniGamesRepository,
     this.onDeviceAiService,
     this.scriptRunnerService,
     this.onAppStateChanged,
@@ -62,6 +64,7 @@ class LocalToolsRegistry {
   final CockpitRepository? cockpitRepository;
   final ApiConnectorsRepository? apiConnectorsRepository;
   final DynamicToolsRepository? dynamicToolsRepository;
+  final MiniGamesRepository? miniGamesRepository;
   final OnDeviceAiService? onDeviceAiService;
   final ScriptRunnerService? scriptRunnerService;
   Future<void> Function()? onAppStateChanged;
@@ -98,6 +101,9 @@ class LocalToolsRegistry {
     }
     tools.addAll(_appManagementToolDefinitions);
     tools.addAll(_webAndScriptToolDefinitions);
+    if (miniGamesRepository != null) {
+      tools.addAll(_miniGameToolDefinitions);
+    }
 
     if (dynamicToolsRepository != null) {
       final savedDynamic = await dynamicToolsRepository!.listTools();
@@ -318,6 +324,10 @@ class LocalToolsRegistry {
         'invoke_script' => _execInvokeScript(args),
         'noklyr_create_tool' => _execCreateDynamicTool(args),
         'noklyr_delete_tool' => _execDeleteDynamicTool(args),
+        'noklyr_list_minigames' => _execListMiniGames(),
+        'noklyr_create_minigame' => _execCreateMiniGame(args),
+        'noklyr_update_minigame' => _execUpdateMiniGame(args),
+        'noklyr_delete_minigame' => _execDeleteMiniGame(args),
         _ => tool.source == HarnessToolSource.dynamicScript
             ? _execSavedDynamicTool(tool.name, args)
             : Future.value('Error: Unknown tool ${tool.name}'),
@@ -1819,6 +1829,143 @@ class LocalToolsRegistry {
           'name_or_id': {'type': 'string'},
         },
         'required': ['name_or_id'],
+      },
+      source: HarnessToolSource.dynamicScript,
+    ),
+  ];
+
+  // ---------------------------------------------------------------------------
+  // AI Mini-Games & Interactive Mini-Apps Tool Suite
+  // ---------------------------------------------------------------------------
+
+  Future<String> _execListMiniGames() async {
+    final repo = miniGamesRepository;
+    if (repo == null) return '[]';
+    await repo.ensureStarterGames();
+    final games = await repo.listGames();
+    return jsonEncode(
+      games
+          .map(
+            (g) => {
+              'id': g.id,
+              'title': g.title,
+              'category': g.category,
+              'description': g.description,
+              'high_score': g.highScore,
+              'created_by': g.createdBy,
+            },
+          )
+          .toList(),
+    );
+  }
+
+  Future<String> _execCreateMiniGame(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final title = args['title']?.toString().trim() ?? '';
+    final html = args['html_code']?.toString().trim() ?? '';
+    if (title.isEmpty || html.isEmpty) {
+      return 'Error: title and html_code are required.';
+    }
+    final created = await repo.createGame(
+      title: title,
+      description: args['description']?.toString().trim() ?? 'AI Mini-Game',
+      category: args['category']?.toString().trim() ?? 'game',
+      htmlCode: html,
+      createdBy: 'Agent',
+    );
+    return jsonEncode({
+      'status': 'created',
+      'id': created.id,
+      'title': created.title,
+      'category': created.category,
+      'note': 'Available in Cockpit -> Mini-Tools -> Mini-Games & Apps',
+    });
+  }
+
+  Future<String> _execUpdateMiniGame(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final ref = args['id_or_title']?.toString().trim() ?? '';
+    if (ref.isEmpty) return 'Error: id_or_title is required.';
+    final existing = await repo.findByIdOrTitle(ref);
+    if (existing == null) return 'Error: Mini-game "$ref" not found.';
+    final updated = await repo.updateGame(
+      existing.copyWith(
+        title: args['title']?.toString().trim(),
+        description: args['description']?.toString().trim(),
+        htmlCode: args['html_code']?.toString(),
+      ),
+    );
+    return jsonEncode({'status': 'updated', 'id': updated.id, 'title': updated.title});
+  }
+
+  Future<String> _execDeleteMiniGame(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final ref = args['id_or_title']?.toString().trim() ?? '';
+    if (ref.isEmpty) return 'Error: id_or_title is required.';
+    await repo.deleteGame(ref);
+    return jsonEncode({'status': 'deleted', 'ref': ref});
+  }
+
+  static const _miniGameToolDefinitions = <HarnessToolDefinition>[
+    HarnessToolDefinition(
+      name: 'noklyr_list_minigames',
+      description:
+          'List all HTML5 Mini-Games and interactive Mini-Apps saved in Mini-Tools.',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_create_minigame',
+      description:
+          'Create a self-contained single-file HTML5/Canvas/JS mobile mini-game or interactive mini-app in Mini-Tools. '
+          'Use dark monochrome obsidian styling (#0B0B0D bg, #F4F4F6 text, #4ADE80 accent), touch controls, '
+          'and call window.NoklyrGame.saveScore(n), window.NoklyrGame.saveState(obj), and window.NoklyrGame.haptic().',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'title': {'type': 'string'},
+          'description': {'type': 'string'},
+          'category': {
+            'type': 'string',
+            'enum': ['game', 'app'],
+          },
+          'html_code': {
+            'type': 'string',
+            'description': 'Complete offline HTML5 document starting with <!doctype html>',
+          },
+        },
+        'required': ['title', 'html_code'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_minigame',
+      description:
+          'Update/remix an existing Mini-Game or Mini-App by id or title with new HTML5 code or metadata.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'title': {'type': 'string'},
+          'description': {'type': 'string'},
+          'html_code': {'type': 'string'},
+        },
+        'required': ['id_or_title'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_minigame',
+      description: 'Delete a Mini-Game or Mini-App by id or title.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+        },
+        'required': ['id_or_title'],
       },
       source: HarnessToolSource.dynamicScript,
     ),
