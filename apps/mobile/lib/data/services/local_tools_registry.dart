@@ -75,11 +75,16 @@ class LocalToolsRegistry {
   final ExternalMcpClient _mcpClient;
   final WebToolsService _webTools;
 
+  /// Enabled MCP servers that exposed no tools on the last catalog build
+  /// ("Label: reason"). Lets the router/UI explain WHY nothing is reachable.
+  final List<String> mcpIssues = [];
+
   /// Returns an alphabetically sorted, deterministic tool list for [endpoint].
   Future<List<HarnessToolDefinition>> buildToolCatalog(
     AgentEndpoint endpoint,
   ) async {
     final tools = <HarnessToolDefinition>[];
+    mcpIssues.clear();
 
     if (endpoint.enableLocalSshTools) {
       tools.addAll(_sshToolDefinitions);
@@ -129,12 +134,24 @@ class LocalToolsRegistry {
       }
     }
 
-    if (endpoint.enabledMcpServerIds.isNotEmpty) {
+    // MCP servers are enabled GLOBALLY (server.enabled), for every assistant.
+    {
       final allServers = await agentRepository.listExternalMcpServers();
+      final disabled = [for (final s in allServers) if (!s.enabled) s.label];
+      if (disabled.isNotEmpty) {
+        mcpIssues.add(
+          'MCP server(s) ${disabled.join(', ')} are disabled (enable them in the MCP servers list).',
+        );
+      }
       for (var server in allServers) {
-        if (!endpoint.enabledMcpServerIds.contains(server.id)) continue;
+        if (!server.enabled) continue;
         // Empty cache (e.g. server was offline when added): refresh live once.
-        if (server.cachedToolsJson.trim() == '[]') {
+        var cachedCount = 0;
+        try {
+          final c = jsonDecode(server.cachedToolsJson);
+          if (c is List) cachedCount = c.length;
+        } catch (_) {}
+        if (cachedCount == 0) {
           try {
             final discovered = await _mcpClient
                 .discoverTools(server)
@@ -145,8 +162,12 @@ class LocalToolsRegistry {
                 lastSyncedAt: DateTime.now(),
               );
               await agentRepository.updateExternalMcpServer(server);
+            } else {
+              mcpIssues.add('${server.label}: server returned 0 tools');
             }
-          } catch (_) {}
+          } catch (e) {
+            mcpIssues.add('${server.label}: $e');
+          }
         }
         final safePrefix =
             server.label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');

@@ -663,12 +663,15 @@ class ExternalMcpServer {
     this.cachedToolsJson = '[]',
     this.lastSyncedAt,
     required this.createdAt,
+    this.enabled = true,
   });
 
   final String id;
   final String label;
   final String url;
   final String? authHeader;
+  /// Global switch: enabled servers are exposed to every assistant.
+  final bool enabled;
   final ToolPolicy defaultPolicy;
   final String cachedToolsJson;
   final DateTime? lastSyncedAt;
@@ -681,8 +684,10 @@ class ExternalMcpServer {
     ToolPolicy? defaultPolicy,
     String? cachedToolsJson,
     DateTime? lastSyncedAt,
+    bool? enabled,
   }) {
     return ExternalMcpServer(
+      enabled: enabled ?? this.enabled,
       id: id,
       label: label ?? this.label,
       url: url ?? this.url,

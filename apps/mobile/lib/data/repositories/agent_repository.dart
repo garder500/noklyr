@@ -392,6 +392,7 @@ class AgentRepository {
         cachedToolsJson: row.cachedToolsJson,
         lastSyncedAt: row.lastSyncedAt,
         createdAt: row.createdAt,
+        enabled: row.enabled,
       );
 
   ExternalMcpServersTableCompanion _toMcpServerCompanion(
@@ -406,5 +407,6 @@ class AgentRepository {
         cachedToolsJson: Value(s.cachedToolsJson),
         lastSyncedAt: Value(s.lastSyncedAt),
         createdAt: Value(s.createdAt),
+        enabled: Value(s.enabled),
       );
 }

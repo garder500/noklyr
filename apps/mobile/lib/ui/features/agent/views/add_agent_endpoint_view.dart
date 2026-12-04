@@ -241,7 +241,6 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final mcpServers = widget.viewModel.mcpServers;
 
     return Scaffold(
       appBar: AppBar(
@@ -828,35 +827,6 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                         value: _enableMemory,
                         onChanged: (v) => setState(() => _enableMemory = v),
                       ),
-                      if (mcpServers.isNotEmpty) ...[
-                        const Divider(),
-                        const SizedBox(height: 6),
-                        Text(
-                          'External MCP Servers',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        for (final s in mcpServers)
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: Text(s.label),
-                            subtitle: Text(
-                              s.url,
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 10),
-                            ),
-                            value: _selectedMcpIds.contains(s.id),
-                            onChanged: (checked) {
-                              setState(() {
-                                if (checked == true) {
-                                  _selectedMcpIds.add(s.id);
-                                } else {
-                                  _selectedMcpIds.remove(s.id);
-                                }
-                              });
-                            },
-                          ),
-                      ],
                     ],
                   ),
                 ),

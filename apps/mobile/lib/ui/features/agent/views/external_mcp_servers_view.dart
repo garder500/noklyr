@@ -218,6 +218,16 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                 ),
                               ),
                               const Spacer(),
+                              Text(
+                                s.enabled ? 'Enabled' : 'Disabled',
+                                style: NoklyrTheme.monoStyle(context, fontSize: 10)
+                                    .copyWith(color: cs.onSurfaceVariant),
+                              ),
+                              Switch(
+                                value: s.enabled,
+                                onChanged: (v) =>
+                                    widget.viewModel.setMcpEnabled(s, v),
+                              ),
                               IconButton(
                                 tooltip: 'Edit server & headers',
                                 icon: const Icon(Icons.edit_outlined, size: 18),

@@ -152,6 +152,9 @@ class ExternalMcpServersTable extends Table {
   DateTimeColumn get lastSyncedAt => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
+  /// Global on/off switch: an enabled server is exposed to every assistant.
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -337,7 +340,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -406,6 +409,12 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           }
           if (from < 10) {
             await m.createTable(miniGamesTable);
+          }
+          if (from < 11) {
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.enabled,
+            );
           }
         },
       );

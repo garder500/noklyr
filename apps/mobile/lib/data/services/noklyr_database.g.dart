@@ -4942,6 +4942,21 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4952,6 +4967,7 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
     cachedToolsJson,
     lastSyncedAt,
     createdAt,
+    enabled,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5027,6 +5043,12 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
     return context;
   }
 
@@ -5071,6 +5093,10 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
       )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
     );
   }
 
@@ -5090,6 +5116,9 @@ class ExternalMcpServersTableData extends DataClass
   final String cachedToolsJson;
   final DateTime? lastSyncedAt;
   final DateTime createdAt;
+
+  /// Global on/off switch: an enabled server is exposed to every assistant.
+  final bool enabled;
   const ExternalMcpServersTableData({
     required this.id,
     required this.label,
@@ -5099,6 +5128,7 @@ class ExternalMcpServersTableData extends DataClass
     required this.cachedToolsJson,
     this.lastSyncedAt,
     required this.createdAt,
+    required this.enabled,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5115,6 +5145,7 @@ class ExternalMcpServersTableData extends DataClass
       map['last_synced_at'] = Variable<DateTime>(lastSyncedAt);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
+    map['enabled'] = Variable<bool>(enabled);
     return map;
   }
 
@@ -5132,6 +5163,7 @@ class ExternalMcpServersTableData extends DataClass
           ? const Value.absent()
           : Value(lastSyncedAt),
       createdAt: Value(createdAt),
+      enabled: Value(enabled),
     );
   }
 
@@ -5149,6 +5181,7 @@ class ExternalMcpServersTableData extends DataClass
       cachedToolsJson: serializer.fromJson<String>(json['cachedToolsJson']),
       lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
     );
   }
   @override
@@ -5163,6 +5196,7 @@ class ExternalMcpServersTableData extends DataClass
       'cachedToolsJson': serializer.toJson<String>(cachedToolsJson),
       'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'enabled': serializer.toJson<bool>(enabled),
     };
   }
 
@@ -5175,6 +5209,7 @@ class ExternalMcpServersTableData extends DataClass
     String? cachedToolsJson,
     Value<DateTime?> lastSyncedAt = const Value.absent(),
     DateTime? createdAt,
+    bool? enabled,
   }) => ExternalMcpServersTableData(
     id: id ?? this.id,
     label: label ?? this.label,
@@ -5184,6 +5219,7 @@ class ExternalMcpServersTableData extends DataClass
     cachedToolsJson: cachedToolsJson ?? this.cachedToolsJson,
     lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
     createdAt: createdAt ?? this.createdAt,
+    enabled: enabled ?? this.enabled,
   );
   ExternalMcpServersTableData copyWithCompanion(
     ExternalMcpServersTableCompanion data,
@@ -5205,6 +5241,7 @@ class ExternalMcpServersTableData extends DataClass
           ? data.lastSyncedAt.value
           : this.lastSyncedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
     );
   }
 
@@ -5218,7 +5255,8 @@ class ExternalMcpServersTableData extends DataClass
           ..write('defaultPolicy: $defaultPolicy, ')
           ..write('cachedToolsJson: $cachedToolsJson, ')
           ..write('lastSyncedAt: $lastSyncedAt, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('enabled: $enabled')
           ..write(')'))
         .toString();
   }
@@ -5233,6 +5271,7 @@ class ExternalMcpServersTableData extends DataClass
     cachedToolsJson,
     lastSyncedAt,
     createdAt,
+    enabled,
   );
   @override
   bool operator ==(Object other) =>
@@ -5245,7 +5284,8 @@ class ExternalMcpServersTableData extends DataClass
           other.defaultPolicy == this.defaultPolicy &&
           other.cachedToolsJson == this.cachedToolsJson &&
           other.lastSyncedAt == this.lastSyncedAt &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.enabled == this.enabled);
 }
 
 class ExternalMcpServersTableCompanion
@@ -5258,6 +5298,7 @@ class ExternalMcpServersTableCompanion
   final Value<String> cachedToolsJson;
   final Value<DateTime?> lastSyncedAt;
   final Value<DateTime> createdAt;
+  final Value<bool> enabled;
   final Value<int> rowid;
   const ExternalMcpServersTableCompanion({
     this.id = const Value.absent(),
@@ -5268,6 +5309,7 @@ class ExternalMcpServersTableCompanion
     this.cachedToolsJson = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.enabled = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExternalMcpServersTableCompanion.insert({
@@ -5279,6 +5321,7 @@ class ExternalMcpServersTableCompanion
     this.cachedToolsJson = const Value.absent(),
     this.lastSyncedAt = const Value.absent(),
     required DateTime createdAt,
+    this.enabled = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        label = Value(label),
@@ -5293,6 +5336,7 @@ class ExternalMcpServersTableCompanion
     Expression<String>? cachedToolsJson,
     Expression<DateTime>? lastSyncedAt,
     Expression<DateTime>? createdAt,
+    Expression<bool>? enabled,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5304,6 +5348,7 @@ class ExternalMcpServersTableCompanion
       if (cachedToolsJson != null) 'cached_tools_json': cachedToolsJson,
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
       if (createdAt != null) 'created_at': createdAt,
+      if (enabled != null) 'enabled': enabled,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5317,6 +5362,7 @@ class ExternalMcpServersTableCompanion
     Value<String>? cachedToolsJson,
     Value<DateTime?>? lastSyncedAt,
     Value<DateTime>? createdAt,
+    Value<bool>? enabled,
     Value<int>? rowid,
   }) {
     return ExternalMcpServersTableCompanion(
@@ -5328,6 +5374,7 @@ class ExternalMcpServersTableCompanion
       cachedToolsJson: cachedToolsJson ?? this.cachedToolsJson,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       createdAt: createdAt ?? this.createdAt,
+      enabled: enabled ?? this.enabled,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5359,6 +5406,9 @@ class ExternalMcpServersTableCompanion
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5376,6 +5426,7 @@ class ExternalMcpServersTableCompanion
           ..write('cachedToolsJson: $cachedToolsJson, ')
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('createdAt: $createdAt, ')
+          ..write('enabled: $enabled, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -12429,6 +12480,7 @@ typedef $$ExternalMcpServersTableTableCreateCompanionBuilder =
       Value<String> cachedToolsJson,
       Value<DateTime?> lastSyncedAt,
       required DateTime createdAt,
+      Value<bool> enabled,
       Value<int> rowid,
     });
 typedef $$ExternalMcpServersTableTableUpdateCompanionBuilder =
@@ -12441,6 +12493,7 @@ typedef $$ExternalMcpServersTableTableUpdateCompanionBuilder =
       Value<String> cachedToolsJson,
       Value<DateTime?> lastSyncedAt,
       Value<DateTime> createdAt,
+      Value<bool> enabled,
       Value<int> rowid,
     });
 
@@ -12490,6 +12543,11 @@ class $$ExternalMcpServersTableTableFilterComposer
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -12542,6 +12600,11 @@ class $$ExternalMcpServersTableTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ExternalMcpServersTableTableAnnotationComposer
@@ -12584,6 +12647,9 @@ class $$ExternalMcpServersTableTableAnnotationComposer
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
 }
 
 class $$ExternalMcpServersTableTableTableManager
@@ -12640,6 +12706,7 @@ class $$ExternalMcpServersTableTableTableManager
                 Value<String> cachedToolsJson = const Value.absent(),
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExternalMcpServersTableCompanion(
                 id: id,
@@ -12650,6 +12717,7 @@ class $$ExternalMcpServersTableTableTableManager
                 cachedToolsJson: cachedToolsJson,
                 lastSyncedAt: lastSyncedAt,
                 createdAt: createdAt,
+                enabled: enabled,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -12662,6 +12730,7 @@ class $$ExternalMcpServersTableTableTableManager
                 Value<String> cachedToolsJson = const Value.absent(),
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
                 required DateTime createdAt,
+                Value<bool> enabled = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExternalMcpServersTableCompanion.insert(
                 id: id,
@@ -12672,6 +12741,7 @@ class $$ExternalMcpServersTableTableTableManager
                 cachedToolsJson: cachedToolsJson,
                 lastSyncedAt: lastSyncedAt,
                 createdAt: createdAt,
+                enabled: enabled,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
