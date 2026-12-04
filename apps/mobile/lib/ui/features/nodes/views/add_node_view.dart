@@ -123,11 +123,13 @@ class _AddNodeViewState extends State<AddNodeView> {
           ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+      body: SafeArea(
+        top: false,
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
             // Quick Import Card
             Card(
               child: Padding(
@@ -262,25 +264,29 @@ class _AddNodeViewState extends State<AddNodeView> {
                           ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 10),
-                    SegmentedButton<SshAuthKind>(
-                      segments: const [
-                        ButtonSegment(
-                          value: SshAuthKind.ed25519Key,
-                          label: Text('Ed25519'),
-                        ),
-                        ButtonSegment(
-                          value: SshAuthKind.rsaKey,
-                          label: Text('RSA'),
-                        ),
-                        ButtonSegment(
-                          value: SshAuthKind.password,
-                          label: Text('Password'),
-                        ),
-                      ],
-                      selected: {_authKind},
-                      onSelectionChanged: (set) {
-                        setState(() => _authKind = set.first);
-                      },
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<SshAuthKind>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: SshAuthKind.ed25519Key,
+                            label: Text('Ed25519', maxLines: 1, softWrap: false),
+                          ),
+                          ButtonSegment(
+                            value: SshAuthKind.rsaKey,
+                            label: Text('RSA', maxLines: 1, softWrap: false),
+                          ),
+                          ButtonSegment(
+                            value: SshAuthKind.password,
+                            label: Text('Password', maxLines: 1, softWrap: false),
+                          ),
+                        ],
+                        selected: {_authKind},
+                        onSelectionChanged: (set) {
+                          setState(() => _authKind = set.first);
+                        },
+                      ),
                     ),
                     const SizedBox(height: 12),
                     if (_authKind == SshAuthKind.password)
@@ -319,6 +325,7 @@ class _AddNodeViewState extends State<AddNodeView> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

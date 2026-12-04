@@ -33,18 +33,19 @@ class AutomationsView extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SegmentedButton<AutomationKind>(
+                  showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(
                       value: AutomationKind.reminder,
-                      label: Text('Reminder'),
+                      label: Text('Reminder', maxLines: 1, softWrap: false),
                     ),
                     ButtonSegment(
                       value: AutomationKind.sshCheck,
-                      label: Text('SSH'),
+                      label: Text('SSH', maxLines: 1, softWrap: false),
                     ),
                     ButtonSegment(
                       value: AutomationKind.agentPrompt,
-                      label: Text('Agent'),
+                      label: Text('Agent', maxLines: 1, softWrap: false),
                     ),
                   ],
                   selected: {kind},
@@ -176,8 +177,10 @@ class AutomationsView extends StatelessWidget {
           ),
         ],
       ),
-      body: ListenableBuilder(
-        listenable: viewModel,
+      body: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: viewModel,
         builder: (context, _) {
           final tasks = viewModel.tasks;
           if (tasks.isEmpty) {
@@ -284,6 +287,7 @@ class AutomationsView extends StatelessWidget {
             },
           );
         },
+        ),
       ),
     );
   }

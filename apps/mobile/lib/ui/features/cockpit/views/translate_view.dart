@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 
 /// Built-in Quick Translate utility powered by Android AICore (Gemini Nano on S24)
 /// with transparent fallback to the active Anthropic/OpenAI assistant.
@@ -71,15 +72,15 @@ class _TranslateViewState extends State<TranslateView> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Quick Translate'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
           Row(
             children: [
               Expanded(
@@ -148,10 +149,9 @@ class _TranslateViewState extends State<TranslateView> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(
-              _error!,
-              style:
-                  NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(color: cs.error),
+            NoklyrErrorBanner(
+              message: _error!,
+              onDismiss: () => setState(() => _error = null),
             ),
           ],
           if (_result != null) ...[
@@ -195,6 +195,7 @@ class _TranslateViewState extends State<TranslateView> {
             ),
           ],
         ],
+        ),
       ),
     );
   }

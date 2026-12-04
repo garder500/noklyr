@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 
 /// Screen to add an AI Assistant / Agent endpoint (Anthropic Claude, OpenAI-compatible, or Gateway WS)
@@ -152,11 +153,13 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
           ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+      body: SafeArea(
+        top: false,
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
             Text(
               'QUICK PRESETS',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
@@ -215,24 +218,40 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SegmentedButton<AgentBackendKind>(
-                      segments: const [
-                        ButtonSegment(
-                          value: AgentBackendKind.openAiCompatible,
-                          label: Text('OpenAI-API'),
-                        ),
-                        ButtonSegment(
-                          value: AgentBackendKind.anthropic,
-                          label: Text('Anthropic'),
-                        ),
-                        ButtonSegment(
-                          value: AgentBackendKind.remoteGateway,
-                          label: Text('WS'),
-                        ),
-                      ],
-                      selected: {_kind},
-                      onSelectionChanged: (set) =>
-                          setState(() => _kind = set.first),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<AgentBackendKind>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: AgentBackendKind.openAiCompatible,
+                            label: Text(
+                              'OpenAI',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: AgentBackendKind.anthropic,
+                            label: Text(
+                              'Anthropic',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: AgentBackendKind.remoteGateway,
+                            label: Text(
+                              'WS',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                        ],
+                        selected: {_kind},
+                        onSelectionChanged: (set) =>
+                            setState(() => _kind = set.first),
+                      ),
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
@@ -255,8 +274,18 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
                     const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _apiKeyCtrl,
+                      obscureText: true,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                          .copyWith(color: cs.onSurface),
+                      decoration: const InputDecoration(
+                        labelText: 'API Key / Bearer Token (encrypted)',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
                           child: TextFormField(
@@ -279,19 +308,17 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                       ],
                     ),
                     if (_fetchModelsError != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        _fetchModelsError!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                            .copyWith(color: cs.error),
+                      const SizedBox(height: 10),
+                      NoklyrErrorBanner(
+                        message: _fetchModelsError!,
+                        onDismiss: () =>
+                            setState(() => _fetchModelsError = null),
                       ),
                     ],
                     if (_fetchedModels.isNotEmpty) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       SizedBox(
-                        height: 34,
+                        height: 36,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: _fetchedModels.length,
@@ -302,7 +329,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                             return ChoiceChip(
                               label: Text(
                                 m,
-                                style: NoklyrTheme.monoStyle(ctx, fontSize: 10)
+                                style: NoklyrTheme.monoStyle(ctx, fontSize: 11)
                                     .copyWith(
                                   color: selected
                                       ? cs.onPrimary
@@ -318,16 +345,6 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _apiKeyCtrl,
-                      obscureText: true,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'API Key / Bearer Token (encrypted)',
-                      ),
-                    ),
                     if (_kind != AgentBackendKind.remoteGateway) ...[
                       const SizedBox(height: 12),
                       TextFormField(
@@ -358,24 +375,28 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SegmentedButton<AgentExecutionMode>(
-                        segments: const [
-                          ButtonSegment(
-                            value: AgentExecutionMode.policy,
-                            label: Text('Policy'),
-                          ),
-                          ButtonSegment(
-                            value: AgentExecutionMode.ask,
-                            label: Text('Ask'),
-                          ),
-                          ButtonSegment(
-                            value: AgentExecutionMode.auto,
-                            label: Text('Auto'),
-                          ),
-                        ],
-                        selected: {_executionMode},
-                        onSelectionChanged: (set) =>
-                            setState(() => _executionMode = set.first),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<AgentExecutionMode>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: AgentExecutionMode.policy,
+                              label: Text('Policy'),
+                            ),
+                            ButtonSegment(
+                              value: AgentExecutionMode.ask,
+                              label: Text('Ask'),
+                            ),
+                            ButtonSegment(
+                              value: AgentExecutionMode.auto,
+                              label: Text('Auto'),
+                            ),
+                          ],
+                          selected: {_executionMode},
+                          onSelectionChanged: (set) =>
+                              setState(() => _executionMode = set.first),
+                        ),
                       ),
                       const SizedBox(height: 8),
                       SwitchListTile(
@@ -443,6 +464,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
               ),
             ],
           ],
+        ),
         ),
       ),
     );

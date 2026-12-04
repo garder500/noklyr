@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
@@ -570,19 +571,10 @@ class _AgentViewState extends State<AgentView> {
                         ),
 
                         if (widget.viewModel.error != null)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            color: cs.error.withValues(alpha: 0.12),
-                            child: Text(
-                              widget.viewModel.error!,
-                              style: NoklyrTheme.monoStyle(
-                                context,
-                                fontSize: 11,
-                              ).copyWith(color: cs.error),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                            child: NoklyrErrorBanner(
+                              message: widget.viewModel.error!,
                             ),
                           ),
 

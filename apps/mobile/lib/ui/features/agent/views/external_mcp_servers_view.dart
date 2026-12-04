@@ -135,8 +135,10 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
           ),
         ],
       ),
-      body: ListenableBuilder(
-        listenable: widget.viewModel,
+      body: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: widget.viewModel,
         builder: (context, _) {
           final servers = widget.viewModel.mcpServers;
           if (servers.isEmpty) {
@@ -235,6 +237,7 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
             },
           );
         },
+        ),
       ),
     );
   }

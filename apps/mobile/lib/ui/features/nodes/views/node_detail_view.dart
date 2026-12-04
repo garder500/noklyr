@@ -258,9 +258,11 @@ class _NodeDetailViewState extends State<NodeDetailView> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              children: [
               // Primary CTAs
               Row(
                 children: [
@@ -704,6 +706,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                 ),
               ),
             ],
+            ),
           ),
         );
       },

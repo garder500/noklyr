@@ -141,7 +141,9 @@ class _ApiConnectorsViewState extends State<ApiConnectorsView> {
           ),
         ],
       ),
-      body: _loading
+      body: SafeArea(
+        top: false,
+        child: _loading
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
           : _connectors.isEmpty
               ? Center(
@@ -207,6 +209,7 @@ class _ApiConnectorsViewState extends State<ApiConnectorsView> {
                     );
                   },
                 ),
+      ),
     );
   }
 }

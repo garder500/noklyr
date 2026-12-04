@@ -177,7 +177,9 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
             ),
         ],
       ),
-      body: _loading
+      body: SafeArea(
+        top: false,
+        child: _loading
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
           : _error != null
               ? Center(
@@ -219,6 +221,7 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
                         },
                       ),
                     ),
+      ),
     );
   }
 }

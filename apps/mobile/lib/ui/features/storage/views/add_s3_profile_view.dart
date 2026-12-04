@@ -89,11 +89,13 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
           ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+      body: SafeArea(
+        top: false,
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
             Text(
               'PROVIDER PRESET',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
@@ -227,6 +229,7 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
