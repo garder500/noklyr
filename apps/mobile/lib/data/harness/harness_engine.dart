@@ -125,29 +125,39 @@ class HarnessEngine {
     await repository.updateMessage(decided);
     emit(RunMessage(decided));
 
-    final stillPending = rows.any(
-      (m) =>
-          m.id != card.id &&
-          m.role == AgentMessageRole.approval &&
-          m.approvalStatus == ApprovalStatus.pending &&
-          m.stepId == card.stepId,
-    );
+    // Card from before the harness (no stepId): handle it alone; legacy
+    // call ids repeat (local_call_0) so they cannot identify a step.
+    final legacy = card.stepId == null;
+    final stillPending =
+        !legacy &&
+        rows.any(
+          (m) =>
+              m.id != card.id &&
+              m.role == AgentMessageRole.approval &&
+              m.approvalStatus == ApprovalStatus.pending &&
+              m.stepId == card.stepId,
+        );
     if (stillPending) return RunOutcome.awaitingApproval;
 
     // Every card of the step is decided: answer them all, then continue.
     final catalog = await tools.catalog(endpoint);
-    final cards = [
-      for (final m in await repository.listMessages(conversationId))
-        if (m.role == AgentMessageRole.approval &&
-            m.stepId == card.stepId &&
-            (m.id == card.id || m.approvalStatus != ApprovalStatus.pending))
-          m.id == card.id ? decided : m,
-    ];
-    final answered = {
-      for (final m in await repository.listMessages(conversationId))
-        if (m.role == AgentMessageRole.tool && m.stepId == card.stepId)
-          m.toolCallId,
-    };
+    final cards = legacy
+        ? [decided]
+        : [
+            for (final m in await repository.listMessages(conversationId))
+              if (m.role == AgentMessageRole.approval &&
+                  m.stepId == card.stepId &&
+                  (m.id == card.id ||
+                      m.approvalStatus != ApprovalStatus.pending))
+                m.id == card.id ? decided : m,
+          ];
+    final answered = legacy
+        ? <String?>{}
+        : {
+            for (final m in await repository.listMessages(conversationId))
+              if (m.role == AgentMessageRole.tool && m.stepId == card.stepId)
+                m.toolCallId,
+          };
     for (final c in cards) {
       if (answered.contains(c.toolCallId)) continue;
       if (_cancelled) break;

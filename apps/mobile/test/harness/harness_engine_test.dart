@@ -253,4 +253,24 @@ void main() {
     expect(events.whereType<RunError>().single.message, 'HTTP 500');
     expect((events.last as RunFinished).outcome, RunOutcome.error);
   });
+
+  test('legacy approval card (pre-harness, no stepId) is resumed alone', () async {
+    await repo.saveMessage(endpointId: ep.id, conversationId: convId,
+        role: AgentMessageRole.user, content: 'old');
+    // An already-answered legacy call with the same repeated local id.
+    await repo.saveMessage(endpointId: ep.id, conversationId: convId,
+        role: AgentMessageRole.tool, content: 'w', toolCallId: 'local_call_0',
+        toolName: 'w', toolInput: '{}', toolOutput: 'old result');
+    final card = await repo.saveMessage(endpointId: ep.id, conversationId: convId,
+        role: AgentMessageRole.approval, content: 'w', toolCallId: 'local_call_0',
+        toolName: 'w', toolInput: '{}', approvalId: 'local_call_0',
+        approvalStatus: ApprovalStatus.pending);
+    final tools = FakeTools({'w': EffectiveToolDecision.confirm});
+    final models = FakeModels([() => text('done')]);
+    final engine = HarnessEngine(repository: repo, tools: tools, models: models);
+    expect(await runAll(engine.resume(endpoint: ep, conversationId: convId,
+        approvalMessageId: card.id, approved: true)), RunOutcome.completed);
+    expect(tools.executed, ['w']);
+  });
 }
+
