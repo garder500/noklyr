@@ -11,6 +11,7 @@ import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/business_api_service.dart';
+import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
@@ -51,12 +52,14 @@ class LocalToolsRegistry {
     BusinessApiService? businessApiService,
     ExternalMcpClient? mcpClient,
     WebToolsService? webToolsService,
+    DeviceHarnessService? deviceHarnessService,
   })  : _notificationService = notificationService ?? NotificationService(enabled: false),
         _sshService = sshService ?? const SshService(),
         _s3Service = s3Service ?? S3Service(),
         _businessApi = businessApiService ?? BusinessApiService(),
         _mcpClient = mcpClient ?? ExternalMcpClient(),
-        _webTools = webToolsService ?? WebToolsService();
+        _webTools = webToolsService ?? WebToolsService(),
+        _deviceHarness = deviceHarnessService ?? DeviceHarnessService();
 
   final NodesRepository nodesRepository;
   final StorageRepository storageRepository;
@@ -75,6 +78,7 @@ class LocalToolsRegistry {
   final BusinessApiService _businessApi;
   final ExternalMcpClient _mcpClient;
   final WebToolsService _webTools;
+  final DeviceHarnessService _deviceHarness;
 
   /// Enabled MCP servers that exposed no tools on the last catalog build
   /// ("Label: reason"). Lets the router/UI explain WHY nothing is reachable.
@@ -106,6 +110,7 @@ class LocalToolsRegistry {
       tools.addAll(_businessApiToolDefinitions);
     }
     tools.addAll(_appManagementToolDefinitions);
+    tools.addAll(_deviceToolDefinitions);
     tools.addAll(_webAndScriptToolDefinitions);
     if (miniGamesRepository != null) {
       tools.addAll(_miniGameToolDefinitions);
@@ -239,6 +244,12 @@ class LocalToolsRegistry {
       case HarnessToolSource.localCockpit:
       case HarnessToolSource.localWeb:
         return ToolPolicy.auto;
+      case HarnessToolSource.localDevice:
+        if (tool.name == 'device_files_write_text' ||
+            tool.name == 'device_calendar_create_event') {
+          return ToolPolicy.confirm;
+        }
+        return ToolPolicy.auto;
       case HarnessToolSource.dynamicScript:
         if (tool.name == 'invoke_script' ||
             tool.name == 'noklyr_create_tool' ||
@@ -358,6 +369,15 @@ class LocalToolsRegistry {
         'web_search' => _execWebSearch(args),
         'web_scrape' => _execWebScrape(args),
         'local_translate' => _execLocalTranslate(args),
+        'device_audit_overview' => _execDeviceAudit(),
+        'device_list_apps' => _execDeviceListApps(args),
+        'device_files_list' => _execDeviceFilesList(args),
+        'device_files_search' => _execDeviceFilesSearch(args),
+        'device_files_read_text' => _execDeviceFilesReadText(args),
+        'device_files_write_text' => _execDeviceFilesWriteText(args),
+        'device_calendar_list' => _execDeviceCalendarList(),
+        'device_calendar_events' => _execDeviceCalendarEvents(args),
+        'device_calendar_create_event' => _execDeviceCalendarCreateEvent(args),
         'invoke_script' => _execInvokeScript(args),
         'noklyr_create_tool' => _execCreateDynamicTool(args),
         'noklyr_delete_tool' => _execDeleteDynamicTool(args),
@@ -1882,6 +1902,239 @@ class LocalToolsRegistry {
         'required': ['name_or_id'],
       },
       source: HarnessToolSource.dynamicScript,
+    ),
+  ];
+
+  // ---------------------------------------------------------------------------
+  // Local Phone Harness (Audit, Installed Apps, User Storage Files, Calendar)
+  // ---------------------------------------------------------------------------
+
+  Future<String> _execDeviceAudit() async {
+    final audit = await _deviceHarness.getDeviceAudit();
+    return jsonEncode(audit);
+  }
+
+  Future<String> _execDeviceListApps(Map<String, dynamic> args) async {
+    final apps = await _deviceHarness.listInstalledApps(
+      includeSystem: args['include_system'] == true,
+      query: args['query']?.toString() ?? '',
+      limit: ((args['limit'] as num?)?.toInt() ?? 60).clamp(1, 300),
+    );
+    return jsonEncode(apps);
+  }
+
+  Future<String> _execDeviceFilesList(Map<String, dynamic> args) async {
+    final res = await _deviceHarness.listFiles(
+      path: args['path']?.toString() ?? '',
+      maxEntries: ((args['max_entries'] as num?)?.toInt() ?? 80).clamp(1, 300),
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceFilesSearch(Map<String, dynamic> args) async {
+    final matches = await _deviceHarness.searchFiles(
+      rootPath: args['root_path']?.toString() ?? '',
+      query: args['query']?.toString() ?? '',
+      extension: args['extension']?.toString() ?? '',
+      minSizeBytes: (args['min_size_bytes'] as num?)?.toInt() ?? 0,
+      limit: ((args['limit'] as num?)?.toInt() ?? 40).clamp(1, 150),
+    );
+    return jsonEncode(matches);
+  }
+
+  Future<String> _execDeviceFilesReadText(Map<String, dynamic> args) async {
+    final path = args['path']?.toString().trim() ?? '';
+    if (path.isEmpty) return 'Error: path is required.';
+    final res = await _deviceHarness.readTextFile(
+      path: path,
+      maxChars: ((args['max_chars'] as num?)?.toInt() ?? 16000).clamp(256, 64000),
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceFilesWriteText(Map<String, dynamic> args) async {
+    final path = args['path']?.toString().trim() ?? '';
+    final content = args['content']?.toString() ?? '';
+    if (path.isEmpty) return 'Error: path is required.';
+    final res = await _deviceHarness.writeTextFile(
+      path: path,
+      content: content,
+      append: args['append'] == true,
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execDeviceCalendarList() async {
+    final cals = await _deviceHarness.listCalendars();
+    return jsonEncode(cals);
+  }
+
+  Future<String> _execDeviceCalendarEvents(Map<String, dynamic> args) async {
+    final now = DateTime.now();
+    final startMs = DeviceHarnessService.parseIsoToEpochMs(
+          args['start_iso'] ?? args['start_ms'],
+        ) ??
+        now.millisecondsSinceEpoch;
+    final endMs = DeviceHarnessService.parseIsoToEpochMs(
+          args['end_iso'] ?? args['end_ms'],
+        ) ??
+        now.add(const Duration(days: 7)).millisecondsSinceEpoch;
+    final events = await _deviceHarness.listCalendarEvents(
+      startMs: startMs,
+      endMs: endMs,
+      limit: ((args['limit'] as num?)?.toInt() ?? 50).clamp(1, 200),
+    );
+    return jsonEncode(events);
+  }
+
+  Future<String> _execDeviceCalendarCreateEvent(
+    Map<String, dynamic> args,
+  ) async {
+    final title = args['title']?.toString().trim() ?? '';
+    if (title.isEmpty) return 'Error: title is required.';
+    final startMs = DeviceHarnessService.parseIsoToEpochMs(
+      args['start_iso'] ?? args['start_ms'],
+    );
+    if (startMs == null) {
+      return 'Error: valid start_iso (ISO-8601) or start_ms is required.';
+    }
+    final durationMin = (args['duration_minutes'] as num?)?.toInt() ?? 60;
+    final endMs = DeviceHarnessService.parseIsoToEpochMs(
+          args['end_iso'] ?? args['end_ms'],
+        ) ??
+        (startMs + durationMin * 60 * 1000);
+    final created = await _deviceHarness.createCalendarEvent(
+      calendarId: (args['calendar_id'] as num?)?.toInt(),
+      title: title,
+      startMs: startMs,
+      endMs: endMs,
+      description: args['description']?.toString() ?? '',
+      location: args['location']?.toString() ?? '',
+      allDay: args['all_day'] == true,
+      reminderMinutes: (args['reminder_minutes'] as num?)?.toInt(),
+    );
+    return jsonEncode(created);
+  }
+
+  static const _deviceToolDefinitions = <HarnessToolDefinition>[
+    HarnessToolDefinition(
+      name: 'device_audit_overview',
+      description:
+          'Audit this Android phone locally: OS & security patch level, battery, RAM, user storage quota, active Wi-Fi/Cellular/VPN network transports, and summary of installed apps with sensitive permissions.',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_list_apps',
+      description:
+          'List applications installed on this Android phone with package names, versions, timestamps, and granted sensitive permissions for phone security audits.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'include_system': {'type': 'boolean'},
+          'query': {'type': 'string'},
+          'limit': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_files_list',
+      description:
+          'List files and subdirectories in the phone user storage (/storage/emulated/0 by default, or relative path such as "Download" or "Documents").',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'path': {'type': 'string'},
+          'max_entries': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_files_search',
+      description:
+          'Search files across phone user storage by filename substring, file extension (e.g. "pdf", "apk", "log"), or minimum size in bytes.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'root_path': {'type': 'string'},
+          'query': {'type': 'string'},
+          'extension': {'type': 'string'},
+          'min_size_bytes': {'type': 'integer'},
+          'limit': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_files_read_text',
+      description: 'Read a text/config/log file inside phone user storage.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'path': {'type': 'string'},
+          'max_chars': {'type': 'integer'},
+        },
+        'required': ['path'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_files_write_text',
+      description:
+          'Create, overwrite, or append text into a file inside phone user storage (requires approval).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'path': {'type': 'string'},
+          'content': {'type': 'string'},
+          'append': {'type': 'boolean'},
+        },
+        'required': ['path', 'content'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_list',
+      description: 'List local & synced Android calendars on this phone.',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_events',
+      description:
+          'List Android calendar events between start_iso and end_iso (defaults to next 7 days).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'start_iso': {'type': 'string'},
+          'end_iso': {'type': 'string'},
+          'limit': {'type': 'integer'},
+        },
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
+      name: 'device_calendar_create_event',
+      description:
+          'Create an event directly in the user Android Calendar via CalendarContract (requires approval). Accepts ISO-8601 start_iso (e.g. "2026-12-05T14:00:00") and optional duration_minutes or end_iso.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'title': {'type': 'string'},
+          'start_iso': {'type': 'string'},
+          'end_iso': {'type': 'string'},
+          'duration_minutes': {'type': 'integer'},
+          'description': {'type': 'string'},
+          'location': {'type': 'string'},
+          'all_day': {'type': 'boolean'},
+          'calendar_id': {'type': 'integer'},
+          'reminder_minutes': {'type': 'integer'},
+        },
+        'required': ['title', 'start_iso'],
+      },
+      source: HarnessToolSource.localDevice,
     ),
   ];
 

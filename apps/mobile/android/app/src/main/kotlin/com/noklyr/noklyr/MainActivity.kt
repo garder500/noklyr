@@ -67,6 +67,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_CAMERA_PERMISSION = 4103
         private const val REQ_LOCATION_PERMISSION = 4104
         private const val REQ_CAMERA_LIVE_PERMISSION = 4105
+        private const val REQ_CALENDAR_PERMISSION = 4106
     }
 
     private val aiCoreChannelName = "com.noklyr.app/aicore"
@@ -76,11 +77,13 @@ class MainActivity : FlutterActivity() {
     private val localLlmChannelName = "com.noklyr.app/local_llm"
     private val mediaChannelName = "com.noklyr.app/media"
     private val agentBgChannelName = "com.noklyr.app/agent_bg"
+    private val deviceHarnessChannelName = "com.noklyr.app/device_harness"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
     private lateinit var mlKitBridge: MlKitNativeBridge
     private lateinit var localLlmBridge: LocalLlmBridge
+    private lateinit var deviceHarnessBridge: DeviceHarnessBridge
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -101,6 +104,7 @@ class MainActivity : FlutterActivity() {
     private var pendingLiveCameraPermission: MethodChannel.Result? = null
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
+    private var pendingCalendarResult: MethodChannel.Result? = null
 
     private fun compressImageBytes(
         bytes: ByteArray,
@@ -235,6 +239,36 @@ class MainActivity : FlutterActivity() {
         webViewBridge = WebViewBridge(applicationContext, webViewChannel)
         mlKitBridge = MlKitNativeBridge(applicationContext)
         localLlmBridge = LocalLlmBridge(applicationContext)
+        deviceHarnessBridge = DeviceHarnessBridge(applicationContext, scope)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceHarnessChannelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "requestCalendarPermissions") {
+                    val readOk = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.READ_CALENDAR,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val writeOk = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.WRITE_CALENDAR,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (readOk && writeOk) {
+                        result.success(mapOf("read" to true, "write" to true))
+                    } else {
+                        pendingCalendarResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(
+                                Manifest.permission.READ_CALENDAR,
+                                Manifest.permission.WRITE_CALENDAR,
+                            ),
+                            REQ_CALENDAR_PERMISSION,
+                        )
+                    }
+                } else {
+                    deviceHarnessBridge.handle(call, result)
+                }
+            }
 
         val agentBgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, agentBgChannelName)
         AgentForegroundService.onStopRequested = {
@@ -1129,6 +1163,19 @@ class MainActivity : FlutterActivity() {
                     pendingLocationResult?.error("PERMISSION_DENIED", "Location permission denied", null)
                     pendingLocationResult = null
                 }
+            }
+
+            REQ_CALENDAR_PERMISSION -> {
+                val readOk = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.READ_CALENDAR,
+                ) == PackageManager.PERMISSION_GRANTED
+                val writeOk = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.WRITE_CALENDAR,
+                ) == PackageManager.PERMISSION_GRANTED
+                pendingCalendarResult?.success(mapOf("read" to readOk, "write" to writeOk))
+                pendingCalendarResult = null
             }
         }
     }

@@ -896,6 +896,7 @@ enum HarnessToolSource {
   localCockpit,
   localBusinessApi,
   localWeb,
+  localDevice,
   dynamicScript,
   externalMcp,
 }

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
@@ -261,6 +263,9 @@ class VaultView extends StatelessWidget {
                 ),
               ),
 
+              const SizedBox(height: 14),
+              const _PhoneHarnessCard(),
+
               if (vaultViewModel.statusMessage != null) ...[
                 const SizedBox(height: 10),
                 Card(
@@ -482,6 +487,192 @@ class VaultView extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _PhoneHarnessCard extends StatefulWidget {
+  const _PhoneHarnessCard();
+
+  @override
+  State<_PhoneHarnessCard> createState() => _PhoneHarnessCardState();
+}
+
+class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
+    with WidgetsBindingObserver {
+  final DeviceHarnessService _service = DeviceHarnessService();
+  DevicePermissionsStatus? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+    }
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final status = await _service.getPermissionsStatus();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+      });
+    } catch (_) {
+      // Ignore in widget tests / non-Android runtimes.
+    }
+  }
+
+  Future<void> _requestStorage() async {
+    try {
+      await _service.requestStorageAllFiles();
+    } catch (_) {}
+  }
+
+  Future<void> _requestCalendar() async {
+    try {
+      await _service.requestCalendarPermissions();
+    } catch (_) {}
+    await _refresh();
+  }
+
+  Future<void> _openAssistantSettings() async {
+    try {
+      await _service.openDefaultAssistantSettings();
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    final calendarGranted =
+        status != null && status.calendarRead && status.calendarWrite;
+    final storageGranted = status?.storageAllFiles ?? false;
+    final assistantActive = status?.isDefaultAssistant ?? false;
+
+    return NoklyrSurfaceCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.phonelink_setup_rounded, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Phone Harness & Permissions',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                tooltip: 'Actualiser les permissions',
+                visualDensity: VisualDensity.compact,
+                onPressed: _refresh,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Audit local Android : applications installées, fichiers (/storage/emulated/0), calendrier et Assistant par défaut.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          _PermissionActionRow(
+            icon: Icons.folder_open_rounded,
+            title: 'Stockage complet',
+            subtitle: 'Accès fichiers (/storage/emulated/0)',
+            granted: storageGranted,
+            actionLabel: storageGranted ? 'Autorisé' : 'Autoriser',
+            onAction: _requestStorage,
+          ),
+          const Divider(height: 16),
+          _PermissionActionRow(
+            icon: Icons.calendar_month_rounded,
+            title: 'Calendrier Android',
+            subtitle: 'Lecture & création d’événements',
+            granted: calendarGranted,
+            actionLabel: calendarGranted ? 'Autorisé' : 'Autoriser',
+            onAction: _requestCalendar,
+          ),
+          const Divider(height: 16),
+          _PermissionActionRow(
+            icon: Icons.assistant_rounded,
+            title: 'Assistant Android',
+            subtitle: 'Définir Noklyr comme assistant numérique',
+            granted: assistantActive,
+            actionLabel: assistantActive ? 'Actif' : 'Configurer',
+            onAction: _openAssistantSettings,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionActionRow extends StatelessWidget {
+  const _PermissionActionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.granted,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool granted;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 18),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: NoklyrTheme.monoStyle(context, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        NoklyrStatusPill(
+          label: actionLabel,
+          tone: granted ? NoklyrTone.success : NoklyrTone.warning,
+          showDot: true,
+          onTap: onAction,
+        ),
+      ],
     );
   }
 }
