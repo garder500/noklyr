@@ -202,11 +202,14 @@ class _DynamicToolsViewState extends State<DynamicToolsView> {
                                         ).copyWith(
                                           color: switch (t.policy) {
                                             ToolPolicy.auto =>
-                                              const Color(0xFF4ADE80),
+                                              NoklyrTheme.semantic(context)
+                                                  .success,
                                             ToolPolicy.confirm =>
-                                              const Color(0xFFFBBF24),
+                                              NoklyrTheme.semantic(context)
+                                                  .warning,
                                             ToolPolicy.deny =>
-                                              const Color(0xFFF87171),
+                                              NoklyrTheme.semantic(context)
+                                                  .danger,
                                           },
                                           fontWeight: FontWeight.w600,
                                         ),

@@ -12,6 +12,7 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
@@ -178,246 +179,235 @@ class _AgentViewState extends State<AgentView> {
             ('2M', 2000000),
           ];
     try {
-      await showModalBottomSheet<void>(
+      await showNoklyrSheet<void>(
         context: context,
-        isScrollControlled: true,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setModalState) {
             final mono = NoklyrTheme.monoStyle(ctx, fontSize: 11.5);
             final cs = Theme.of(ctx).colorScheme;
+            final sem = NoklyrTheme.semantic(ctx);
             final parsedInput = int.tryParse(ctrl.text.trim());
             final effectiveWindow = (parsedInput != null && parsedInput >= 512)
                 ? parsedInput
                 : defaultWindow;
             final triggerTokens = (effectiveWindow * thresholdPct / 100)
                 .round();
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                16,
-                16,
-                16 + MediaQuery.of(ctx).viewInsets.bottom,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Context', style: Theme.of(ctx).textTheme.titleMedium),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Last prompt: ${ContextMeter.short(used)} / '
-                      '${ContextMeter.short(window)} tokens '
-                      '(${ContextMeter.percent(conv, ep)}%)',
-                      style: mono,
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Context', style: Theme.of(ctx).textTheme.titleMedium),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Last prompt: ${ContextMeter.short(used)} / '
+                    '${ContextMeter.short(window)} tokens '
+                    '(${ContextMeter.percent(conv, ep)}%)',
+                    style: mono,
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      minHeight: 5,
+                      value: window > 0 ? (used / window).clamp(0.0, 1.0) : 0,
                     ),
+                  ),
+                  if (savings.totalSavedTokens > 0) ...[
                     const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        minHeight: 5,
-                        value: window > 0 ? (used / window).clamp(0.0, 1.0) : 0,
-                      ),
-                    ),
-                    if (savings.totalSavedTokens > 0) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Token savings: ~${ContextMeter.short(savings.totalSavedTokens)} tok '
-                        '(cache:${ContextMeter.short(savings.cacheReadTokens)} · '
-                        'compact:${ContextMeter.short(savings.compressionSavedTokens)} · '
-                        'pruned:${ContextMeter.short(savings.prunedSavedTokens)})',
-                        style: mono.copyWith(color: cs.onSurface),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
                     Text(
-                      'Window: ${(ep.contextWindow ?? 0) > 0
-                          ? 'set on this assistant'
-                          : isLocal
-                          ? 'on-device engine'
-                          : 'automatic for ${ep.model ?? 'this model'}'}',
-                      style: mono,
-                    ),
-                    Text(
-                      isLocal
-                          ? 'On-device prompts are fitted automatically (no auto-compaction).'
-                          : autoCompact
-                          ? 'Auto-compaction at $thresholdPct% (${ContextMeter.short(triggerTokens)} tok): older turns are summarized by the model, they stay visible here.'
-                          : 'Auto-compaction is off (older turns are only summarized when you tap Compact now).',
-                      style: mono,
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: ctrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setModalState(() {}),
-                      decoration: InputDecoration(
-                        labelText: 'Context window (tokens)',
-                        hintText: 'auto (${ContextMeter.short(defaultWindow)})',
-                        helperText: 'Leave empty for automatic',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final (label, tokens) in presets)
-                          ChoiceChip(
-                            label: Text(
-                              label,
-                              style: NoklyrTheme.monoStyle(
-                                ctx,
-                                fontSize: 11,
-                              ).copyWith(
-                                color: (tokens == null
-                                        ? (parsedInput == null ||
-                                            parsedInput < 512)
-                                        : parsedInput == tokens)
-                                    ? cs.onPrimary
-                                    : cs.onSurfaceVariant,
-                              ),
-                            ),
-                            selected: tokens == null
-                                ? (parsedInput == null || parsedInput < 512)
-                                : parsedInput == tokens,
-                            selectedColor: cs.primary,
-                            onSelected: (_) => setModalState(
-                              () => ctrl.text =
-                                  tokens == null ? '' : '$tokens',
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (!isLocal) ...[
-                      const SizedBox(height: 12),
-                      Text('Response style', style: mono),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<ResponseStyle>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(
-                              value: ResponseStyle.concise,
-                              label: Text('Concise'),
-                            ),
-                            ButtonSegment(
-                              value: ResponseStyle.normal,
-                              label: Text('Normal'),
-                            ),
-                            ButtonSegment(
-                              value: ResponseStyle.detailed,
-                              label: Text('Detailed'),
-                            ),
-                          ],
-                          selected: {responseStyle},
-                          onSelectionChanged: (s) =>
-                              setModalState(() => responseStyle = s.first),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Auto-compaction'),
-                        subtitle: Text(
-                          autoCompact
-                              ? 'At $thresholdPct% (${ContextMeter.short(triggerTokens)} tokens) + on overflow'
-                              : 'Disabled · manual compact only',
-                          style: mono,
-                        ),
-                        value: autoCompact,
-                        onChanged: (v) => setModalState(() => autoCompact = v),
-                      ),
-                      if (autoCompact) ...[
-                        Slider(
-                          min: 10,
-                          max: 95,
-                          divisions: 17,
-                          value: thresholdPct.toDouble(),
-                          label: '$thresholdPct%',
-                          onChanged: (v) => setModalState(
-                            () => thresholdPct = (v / 5).round() * 5,
-                          ),
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final p in const [20, 50, 75, 80, 90])
-                              ChoiceChip(
-                                label: Text(
-                                  '$p%',
-                                  style: NoklyrTheme.monoStyle(
-                                    ctx,
-                                    fontSize: 11,
-                                  ).copyWith(
-                                    color: thresholdPct == p
-                                        ? cs.onPrimary
-                                        : cs.onSurfaceVariant,
-                                  ),
-                                ),
-                                selected: thresholdPct == p,
-                                selectedColor: cs.primary,
-                                onSelected: (_) =>
-                                    setModalState(() => thresholdPct = p),
-                              ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: compactionModelCtrl,
-                        style: mono.copyWith(color: cs.onSurface),
-                        decoration: const InputDecoration(
-                          labelText: 'Compaction model (optional)',
-                          hintText: 'same as assistant (e.g. deepseek-chat)',
-                          helperText:
-                              'Use a cheaper/faster model to summarize older turns',
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _triggerManualCompaction();
-                            },
-                            icon: const Icon(Icons.compress, size: 18),
-                            label: const Text('Compact now'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () {
-                              final v = int.tryParse(ctrl.text.trim());
-                              widget.viewModel.setContextSettings(
-                                contextWindow: v != null && v >= 512 ? v : null,
-                                updateContextWindow: true,
-                                autoCompactEnabled:
-                                    isLocal ? null : autoCompact,
-                                autoCompactThresholdPercent:
-                                    isLocal ? null : thresholdPct,
-                                responseStyle: isLocal ? null : responseStyle,
-                                compactionModel: isLocal
-                                    ? null
-                                    : compactionModelCtrl.text,
-                                updateCompactionModel: !isLocal,
-                              );
-                              Navigator.pop(ctx);
-                            },
-                            child: const Text('Save'),
-                          ),
-                        ),
-                      ],
+                      'Token savings: ~${ContextMeter.short(savings.totalSavedTokens)} tok '
+                      '(cache:${ContextMeter.short(savings.cacheReadTokens)} · '
+                      'compact:${ContextMeter.short(savings.compressionSavedTokens)} · '
+                      'pruned:${ContextMeter.short(savings.prunedSavedTokens)})',
+                      style: mono.copyWith(color: sem.success),
                     ),
                   ],
-                ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Window: ${(ep.contextWindow ?? 0) > 0
+                        ? 'set on this assistant'
+                        : isLocal
+                        ? 'on-device engine'
+                        : 'automatic for ${ep.model ?? 'this model'}'}',
+                    style: mono,
+                  ),
+                  Text(
+                    isLocal
+                        ? 'On-device prompts are fitted automatically (no auto-compaction).'
+                        : autoCompact
+                        ? 'Auto-compaction at $thresholdPct% (${ContextMeter.short(triggerTokens)} tok): older turns are summarized by the model, they stay visible here.'
+                        : 'Auto-compaction is off (older turns are only summarized when you tap Compact now).',
+                    style: mono,
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Context window (tokens)',
+                      hintText: 'auto (${ContextMeter.short(defaultWindow)})',
+                      helperText: 'Leave empty for automatic',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final (label, tokens) in presets)
+                        ChoiceChip(
+                          label: Text(
+                            label,
+                            style: NoklyrTheme.monoStyle(
+                              ctx,
+                              fontSize: 11,
+                            ).copyWith(
+                              color: (tokens == null
+                                      ? (parsedInput == null ||
+                                          parsedInput < 512)
+                                      : parsedInput == tokens)
+                                  ? cs.onPrimary
+                                  : cs.onSurfaceVariant,
+                            ),
+                          ),
+                          selected: tokens == null
+                              ? (parsedInput == null || parsedInput < 512)
+                              : parsedInput == tokens,
+                          selectedColor: cs.primary,
+                          onSelected: (_) => setModalState(
+                            () => ctrl.text = tokens == null ? '' : '$tokens',
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (!isLocal) ...[
+                    const SizedBox(height: 12),
+                    Text('Response style', style: mono),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<ResponseStyle>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(
+                            value: ResponseStyle.concise,
+                            label: Text('Concise'),
+                          ),
+                          ButtonSegment(
+                            value: ResponseStyle.normal,
+                            label: Text('Normal'),
+                          ),
+                          ButtonSegment(
+                            value: ResponseStyle.detailed,
+                            label: Text('Detailed'),
+                          ),
+                        ],
+                        selected: {responseStyle},
+                        onSelectionChanged: (s) =>
+                            setModalState(() => responseStyle = s.first),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('Auto-compaction'),
+                      subtitle: Text(
+                        autoCompact
+                            ? 'At $thresholdPct% (${ContextMeter.short(triggerTokens)} tokens) + on overflow'
+                            : 'Disabled · manual compact only',
+                        style: mono,
+                      ),
+                      value: autoCompact,
+                      onChanged: (v) => setModalState(() => autoCompact = v),
+                    ),
+                    if (autoCompact) ...[
+                      Slider(
+                        min: 10,
+                        max: 95,
+                        divisions: 17,
+                        value: thresholdPct.toDouble(),
+                        label: '$thresholdPct%',
+                        onChanged: (v) => setModalState(
+                          () => thresholdPct = (v / 5).round() * 5,
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final p in const [20, 50, 75, 80, 90])
+                            ChoiceChip(
+                              label: Text(
+                                '$p%',
+                                style: NoklyrTheme.monoStyle(
+                                  ctx,
+                                  fontSize: 11,
+                                ).copyWith(
+                                  color: thresholdPct == p
+                                      ? cs.onPrimary
+                                      : cs.onSurfaceVariant,
+                                ),
+                              ),
+                              selected: thresholdPct == p,
+                              selectedColor: cs.primary,
+                              onSelected: (_) =>
+                                  setModalState(() => thresholdPct = p),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: compactionModelCtrl,
+                      style: mono.copyWith(color: cs.onSurface),
+                      decoration: const InputDecoration(
+                        labelText: 'Compaction model (optional)',
+                        hintText: 'same as assistant (e.g. deepseek-chat)',
+                        helperText:
+                            'Use a cheaper/faster model to summarize older turns',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _triggerManualCompaction();
+                          },
+                          icon: const Icon(Icons.compress, size: 18),
+                          label: const Text('Compact now'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () {
+                            final v = int.tryParse(ctrl.text.trim());
+                            widget.viewModel.setContextSettings(
+                              contextWindow: v != null && v >= 512 ? v : null,
+                              updateContextWindow: true,
+                              autoCompactEnabled: isLocal ? null : autoCompact,
+                              autoCompactThresholdPercent:
+                                  isLocal ? null : thresholdPct,
+                              responseStyle: isLocal ? null : responseStyle,
+                              compactionModel:
+                                  isLocal ? null : compactionModelCtrl.text,
+                              updateCompactionModel: !isLocal,
+                            );
+                            Navigator.pop(ctx);
+                          },
+                          child: const Text('Save'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             );
           },
@@ -438,9 +428,8 @@ class _AgentViewState extends State<AgentView> {
     bool loading = true;
     String filter = '';
 
-    await showModalBottomSheet<void>(
+    await showNoklyrSheet<void>(
       context: context,
-      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           if (loading && models.isEmpty && error == null) {
@@ -476,110 +465,84 @@ class _AgentViewState extends State<AgentView> {
                     )
                     .toList();
 
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                height: 420,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Select Model (${ep.label})',
-                      style: Theme.of(ctx).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      onChanged: (v) => setModalState(() => filter = v),
-                      style: NoklyrTheme.monoStyle(ctx, fontSize: 12),
-                      decoration: const InputDecoration(
-                        hintText: 'Filter models...',
-                        prefixIcon: Icon(Icons.search, size: 18),
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    if (loading)
-                      const Expanded(
-                        child: Center(
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    else if (error != null)
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            error!,
-                            style: NoklyrTheme.monoStyle(
-                              ctx,
-                              fontSize: 11,
-                            ).copyWith(color: Theme.of(ctx).colorScheme.error),
-                          ),
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: ListView.separated(
-                          itemCount: visible.length,
-                          separatorBuilder: (_, _) => const Divider(),
-                          itemBuilder: (ctx, i) {
-                            final m = visible[i];
-                            final selected = ep.model == m.id;
-                            final cs = Theme.of(ctx).colorScheme;
-                            return ListTile(
-                              dense: true,
-                              selected: selected,
-                              title: Text(
-                                m.id,
-                                style: NoklyrTheme.monoStyle(ctx, fontSize: 12)
-                                    .copyWith(color: cs.onSurface),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (m.contextWindow != null)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: cs.surfaceContainerHighest,
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(color: cs.outline),
-                                      ),
-                                      child: Text(
-                                        ContextMeter.short(m.contextWindow!),
-                                        style: NoklyrTheme.monoStyle(
-                                          ctx,
-                                          fontSize: 10,
-                                        ),
-                                      ),
-                                    ),
-                                  if (selected) ...[
-                                    if (m.contextWindow != null)
-                                      const SizedBox(width: 6),
-                                    const Icon(Icons.check, size: 18),
-                                  ],
-                                ],
-                              ),
-                              onTap: () async {
-                                await widget.viewModel.updateSelectedModel(
-                                  m.id,
-                                  detectedContextWindow: m.contextWindow,
-                                );
-                                if (ctx.mounted) Navigator.of(ctx).pop();
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                  ],
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Select Model (${ep.label})',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                onChanged: (v) => setModalState(() => filter = v),
+                style: NoklyrTheme.monoStyle(ctx, fontSize: 12),
+                decoration: const InputDecoration(
+                  hintText: 'Filter models...',
+                  prefixIcon: Icon(Icons.search, size: 18),
                 ),
               ),
-            ),
+              const SizedBox(height: 10),
+              if (loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else if (error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: NoklyrErrorBanner(message: error!),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) => const Divider(),
+                    itemBuilder: (ctx, i) {
+                      final m = visible[i];
+                      final selected = ep.model == m.id;
+                      final cs = Theme.of(ctx).colorScheme;
+                      return ListTile(
+                        dense: true,
+                        selected: selected,
+                        title: Text(
+                          m.id,
+                          style: NoklyrTheme.monoStyle(ctx, fontSize: 12)
+                              .copyWith(color: cs.onSurface),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (m.contextWindow != null)
+                              NoklyrStatusPill(
+                                label: ContextMeter.short(m.contextWindow!),
+                              ),
+                            if (selected) ...[
+                              if (m.contextWindow != null)
+                                const SizedBox(width: 6),
+                              Icon(
+                                Icons.check,
+                                size: 18,
+                                color: NoklyrTheme.semantic(ctx).accent,
+                              ),
+                            ],
+                          ],
+                        ),
+                        onTap: () async {
+                          await widget.viewModel.updateSelectedModel(
+                            m.id,
+                            detectedContextWindow: m.contextWindow,
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
           );
         },
       ),
@@ -587,7 +550,7 @@ class _AgentViewState extends State<AgentView> {
   }
 
   Future<void> _showConversationsSheet() async {
-    await showModalBottomSheet<void>(
+    await showNoklyrSheet<void>(
       context: context,
       builder: (ctx) => ListenableBuilder(
         listenable: widget.viewModel,
@@ -595,73 +558,67 @@ class _AgentViewState extends State<AgentView> {
           final convs = widget.viewModel.conversations;
           final activeId = widget.viewModel.selectedConversation?.id;
 
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Conversations',
-                        style: Theme.of(ctx).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      const Spacer(),
-                      FilledButton(
-                        onPressed: () async {
-                          await widget.viewModel.newConversation();
-                          if (ctx.mounted) Navigator.of(ctx).pop();
-                        },
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                        ),
-                        child: const Text('+ New Thread'),
-                      ),
-                    ],
+                  Text(
+                    'Conversations',
+                    style: Theme.of(ctx).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: convs.length,
-                      separatorBuilder: (_, _) => const Divider(),
-                      itemBuilder: (ctx, idx) {
-                        final c = convs[idx];
-                        final selected = c.id == activeId;
-                        return ListTile(
-                          dense: true,
-                          selected: selected,
-                          title: Text(
-                            c.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            'ctx:${ContextMeter.short(c.contextPromptTokens)} · cache:${c.cacheHitPercent}% · Σin:${ContextMeter.short(c.inputTokens + c.cacheReadTokens + c.cacheCreationTokens)} · out:${ContextMeter.short(c.outputTokens)}',
-                            style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () =>
-                                widget.viewModel.deleteConversation(c.id),
-                          ),
-                          onTap: () async {
-                            await widget.viewModel.selectConversation(c.id);
-                            if (ctx.mounted) Navigator.of(ctx).pop();
-                          },
-                        );
-                      },
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: () async {
+                      await widget.viewModel.newConversation();
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      minimumSize: Size.zero,
                     ),
+                    child: const Text('+ New Thread'),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: convs.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (ctx, idx) {
+                    final c = convs[idx];
+                    final selected = c.id == activeId;
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      title: Text(
+                        c.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        'ctx:${ContextMeter.short(c.contextPromptTokens)} · cache:${c.cacheHitPercent}% · Σin:${ContextMeter.short(c.inputTokens + c.cacheReadTokens + c.cacheCreationTokens)} · out:${ContextMeter.short(c.outputTokens)}',
+                        style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () =>
+                            widget.viewModel.deleteConversation(c.id),
+                      ),
+                      onTap: () async {
+                        await widget.viewModel.selectConversation(c.id);
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -779,19 +736,21 @@ class _AgentViewState extends State<AgentView> {
               ),
             ],
           ),
-          body: widget.viewModel.isLoading
-              ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-              : endpoint == null
-              ? NoklyrEmptyState(
-                  icon: Icons.hub_outlined,
-                  badge: 'OpenAI · Anthropic · Local · WS',
-                  title: 'No assistant configured',
-                  subtitle: 'Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.',
-                  actionLabel: '+ Add Assistant',
-                  onAction: _openAddEndpoint,
-                )
-              : Column(
-                  children: [
+          body: SafeArea(
+            top: false,
+            child: widget.viewModel.isLoading
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                : endpoint == null
+                ? NoklyrEmptyState(
+                    icon: Icons.hub_outlined,
+                    badge: 'OpenAI · Anthropic · Local · WS',
+                    title: 'No assistant configured',
+                    subtitle: 'Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.',
+                    actionLabel: '+ Add Assistant',
+                    onAction: _openAddEndpoint,
+                  )
+                : Column(
+                    children: [
                     // Assistant switcher + Token/Cache telemetry bar
                     Container(
                       width: double.infinity,
@@ -844,10 +803,10 @@ class _AgentViewState extends State<AgentView> {
                               Expanded(
                                 child: InkWell(
                                   onTap: _showContextSheet,
-                                  borderRadius: BorderRadius.circular(4),
+                                  borderRadius: BorderRadius.circular(6),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      vertical: 2,
+                                      vertical: 3,
                                     ),
                                     child: Text(
                                       '${endpoint.usesCodeMode ? 'Code · ' : ''}${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
@@ -862,19 +821,13 @@ class _AgentViewState extends State<AgentView> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              InkWell(
+                              NoklyrStatusPill(
+                                label:
+                                    'MCP (${widget.viewModel.mcpServers.length})',
+                                tone: widget.viewModel.mcpServers.isNotEmpty
+                                    ? NoklyrTone.accent
+                                    : NoklyrTone.neutral,
                                 onTap: _openExternalMcp,
-                                child: Text(
-                                  'MCP (${widget.viewModel.mcpServers.length})',
-                                  style:
-                                      NoklyrTheme.monoStyle(
-                                        context,
-                                        fontSize: 10,
-                                      ).copyWith(
-                                        color: cs.onSurface,
-                                        decoration: TextDecoration.underline,
-                                      ),
-                                ),
                               ),
                             ],
                           ),
@@ -1079,6 +1032,7 @@ class _AgentViewState extends State<AgentView> {
                     ),
                   ],
                 ),
+          ),
         );
       },
     );

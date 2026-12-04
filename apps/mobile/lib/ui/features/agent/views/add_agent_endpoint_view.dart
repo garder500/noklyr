@@ -243,8 +243,10 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: const Text('New Assistant'),
         actions: [
@@ -319,7 +321,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                       style: NoklyrTheme.monoStyle(
                         context,
                         fontSize: 11,
-                      ).copyWith(color: const Color(0xFF4ADE80)),
+                      ).copyWith(color: sem.success),
                     ),
                     onPressed: () => _applyPreset('local_gemma'),
                   ),
@@ -440,7 +442,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                         color:
                                             _urlCtrl.text ==
                                                 installed[item.fileName]
-                                            ? const Color(0xFF4ADE80)
+                                            ? sem.success
                                             : cs.outline,
                                       ),
                                     ),
@@ -636,10 +638,10 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                                             tooltip: 'Delete file & cache',
                                             visualDensity:
                                                 VisualDensity.compact,
-                                            icon: const Icon(
+                                            icon: Icon(
                                               Icons.delete_outline,
                                               size: 17,
-                                              color: Color(0xFFF87171),
+                                              color: sem.danger,
                                             ),
                                             onPressed: () async {
                                               await _dlManager.deleteModel(

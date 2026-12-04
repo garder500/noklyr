@@ -852,9 +852,7 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
               ..onTap = () => _handleLinkTap(context, href);
             _recognizers.add(nextRecognizer);
           }
-          final linkColor = cs.brightness == Brightness.dark
-              ? const Color(0xFF60A5FA)
-              : const Color(0xFF2563EB);
+          final linkColor = NoklyrTheme.semantic(context).info;
           spans.addAll(
             _buildInlineSpans(
               context,

@@ -306,6 +306,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit MCP Server' : 'Add MCP Server'),
         actions: [
@@ -672,15 +673,16 @@ class _ProbeResultCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
 
     if (result.requiresAuth) {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFFFBBF24).withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(8),
+          color: sem.warningBg,
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: const Color(0xFFFBBF24).withValues(alpha: 0.45),
+            color: sem.warning.withValues(alpha: 0.45),
           ),
         ),
         child: Column(
@@ -688,10 +690,10 @@ class _ProbeResultCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.lock_outline,
                   size: 16,
-                  color: Color(0xFFFBBF24),
+                  color: sem.warning,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -744,10 +746,10 @@ class _ProbeResultCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF4ADE80).withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
+        color: sem.successBg,
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: const Color(0xFF4ADE80).withValues(alpha: 0.45),
+          color: sem.success.withValues(alpha: 0.45),
         ),
       ),
       child: Column(
@@ -755,10 +757,10 @@ class _ProbeResultCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.check_circle_outline,
                 size: 16,
-                color: Color(0xFF4ADE80),
+                color: sem.success,
               ),
               const SizedBox(width: 8),
               Expanded(

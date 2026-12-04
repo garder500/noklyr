@@ -169,7 +169,7 @@ void main() {
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(themeController.isDark, isFalse);
-      expect(find.text('#FAFAFA'), findsOneWidget);
+      expect(find.text('Light Slate (#F7F8FA)'), findsOneWidget);
     },
   );
 }

@@ -162,10 +162,11 @@ class _ApiConnectorsViewState extends State<ApiConnectorsView> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final c = _connectors[index];
+                    final sem = NoklyrTheme.semantic(context);
                     final policyColor = switch (c.defaultPolicy) {
-                      ToolPolicy.auto => const Color(0xFF4ADE80),
-                      ToolPolicy.confirm => const Color(0xFFFBBF24),
-                      ToolPolicy.deny => const Color(0xFFF87171),
+                      ToolPolicy.auto => sem.success,
+                      ToolPolicy.confirm => sem.warning,
+                      ToolPolicy.deny => sem.danger,
                     };
                     return Card(
                       child: ListTile(

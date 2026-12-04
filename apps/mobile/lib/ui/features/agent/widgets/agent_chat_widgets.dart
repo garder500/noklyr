@@ -261,6 +261,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
     final msg = widget.message;
     final title = humanizeToolName(msg.toolName);
     final argSummary = summarizeToolArgs(msg.toolInput, msg.toolTarget);
@@ -271,7 +272,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
       children: [
         // Compact outer step toggle row (e.g. `Run SSH command ⌄`)
         InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           onTap: () => setState(() => _expanded = !_expanded),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -279,12 +280,12 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (isRunning) ...[
-                  const SizedBox(
+                  SizedBox(
                     width: 10,
                     height: 10,
                     child: CircularProgressIndicator(
                       strokeWidth: 1.6,
-                      color: Color(0xFFFBBF24),
+                      color: sem.warning,
                     ),
                   ),
                   const SizedBox(width: 7),
@@ -329,7 +330,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
             width: double.infinity,
             decoration: BoxDecoration(
               color: cs.surface,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: cs.outline),
             ),
             child: Column(
@@ -347,7 +348,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                     decoration: BoxDecoration(
                       color: cs.surfaceContainerHighest,
                       borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(7),
+                        top: Radius.circular(9),
                       ),
                       border: Border(bottom: BorderSide(color: cs.outline)),
                     ),
@@ -382,9 +383,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                           height: 6,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: isRunning
-                                ? const Color(0xFFFBBF24)
-                                : const Color(0xFF4ADE80),
+                            color: isRunning ? sem.warning : sem.success,
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -428,7 +427,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                           style: NoklyrTheme.monoStyle(
                             context,
                             fontSize: 11,
-                          ).copyWith(color: const Color(0xFFFBBF24)),
+                          ).copyWith(color: sem.warning),
                         ),
                     ],
                   ),
@@ -532,11 +531,12 @@ class EditorialApprovalInspector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
     final status = message.approvalStatus ?? ApprovalStatus.pending;
     final statusColor = switch (status) {
-      ApprovalStatus.pending => const Color(0xFFFBBF24),
-      ApprovalStatus.approved => const Color(0xFF4ADE80),
-      ApprovalStatus.denied => const Color(0xFFF87171),
+      ApprovalStatus.pending => sem.warning,
+      ApprovalStatus.approved => sem.success,
+      ApprovalStatus.denied => sem.danger,
     };
     final isCodeExec = message.toolName == CodeModeCatalog.executeToolName;
     final codeInput = isCodeExec ? _extractCodeInput(message.toolInput) : null;
@@ -549,10 +549,10 @@ class EditorialApprovalInspector extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: cs.surface,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: status == ApprovalStatus.pending
-              ? const Color(0xFFFBBF24).withValues(alpha: 0.5)
+              ? sem.warning.withValues(alpha: 0.5)
               : cs.outline,
         ),
       ),
@@ -685,13 +685,14 @@ class _CodeExecutionCardState extends State<CodeExecutionCard> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
     final msg = widget.message;
     final trace = CodeRunTrace.tryParse(msg.content);
     final isRunning = msg.toolOutput == null;
     final isOk = trace == null || trace.status == 'done';
     final dotColor = isRunning
-        ? const Color(0xFFFBBF24)
-        : (isOk ? const Color(0xFF4ADE80) : const Color(0xFFF87171));
+        ? sem.warning
+        : (isOk ? sem.success : sem.danger);
 
     final calls = trace?.calls ?? const <CodeSubCallTrace>[];
     final dur = _formatMs(trace?.durationMs);
@@ -707,7 +708,7 @@ class _CodeExecutionCardState extends State<CodeExecutionCard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(8),
           onTap: () => setState(() => _expanded = !_expanded),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -715,12 +716,12 @@ class _CodeExecutionCardState extends State<CodeExecutionCard> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (isRunning) ...[
-                  const SizedBox(
+                  SizedBox(
                     width: 10,
                     height: 10,
                     child: CircularProgressIndicator(
                       strokeWidth: 1.6,
-                      color: Color(0xFFFBBF24),
+                      color: sem.warning,
                     ),
                   ),
                   const SizedBox(width: 7),
@@ -780,14 +781,11 @@ class _CodeExecutionCardState extends State<CodeExecutionCard> {
                           style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                               .copyWith(
                                 color: switch (c.status) {
-                                  CodeSubCallStatus.ok =>
-                                    const Color(0xFF4ADE80),
+                                  CodeSubCallStatus.ok => sem.success,
                                   CodeSubCallStatus.running ||
-                                  CodeSubCallStatus.confirm =>
-                                    const Color(0xFFFBBF24),
+                                  CodeSubCallStatus.confirm => sem.warning,
                                   CodeSubCallStatus.denied ||
-                                  CodeSubCallStatus.error =>
-                                    const Color(0xFFF87171),
+                                  CodeSubCallStatus.error => sem.danger,
                                 },
                                 fontWeight: FontWeight.w700,
                               ),
@@ -978,16 +976,17 @@ class DockedAgentComposer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
     final clampedPct = contextPercent.clamp(0, 100);
 
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
         child: Container(
           decoration: BoxDecoration(
             color: cs.surface,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: cs.outline),
           ),
           child: Column(
@@ -1124,16 +1123,23 @@ class DockedAgentComposer extends StatelessWidget {
                     if (toolModeLabel != null && onToggleToolMode != null) ...[
                       const SizedBox(width: 5),
                       InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(7),
                         onTap: onToggleToolMode,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
+                            horizontal: 8,
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: cs.outline),
+                            color: toolModeLabel == 'Code'
+                                ? sem.accentMuted
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(
+                              color: toolModeLabel == 'Code'
+                                  ? sem.accent.withValues(alpha: 0.45)
+                                  : cs.outline,
+                            ),
                           ),
                           child: Text(
                             toolModeLabel!,
@@ -1142,7 +1148,7 @@ class DockedAgentComposer extends StatelessWidget {
                               fontSize: 10,
                             ).copyWith(
                               color: toolModeLabel == 'Code'
-                                  ? cs.onSurface
+                                  ? sem.accent
                                   : cs.onSurfaceVariant,
                               fontWeight: toolModeLabel == 'Code'
                                   ? FontWeight.w600
@@ -1159,14 +1165,14 @@ class DockedAgentComposer extends StatelessWidget {
                       message:
                           'Context usage ($clampedPct%) · Auto-compact ${autoCompactThresholdPercent != null ? 'at $autoCompactThresholdPercent%' : 'off'}',
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(7),
                         onTap: onTapContext,
                         child: Container(
-                          width: 34,
+                          width: 36,
                           height: 30,
                           decoration: BoxDecoration(
                             color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(7),
                             border: Border.all(color: cs.outline),
                           ),
                           child: Column(
@@ -1201,8 +1207,8 @@ class DockedAgentComposer extends StatelessWidget {
                                     color:
                                         clampedPct >=
                                             (autoCompactThresholdPercent ?? 80)
-                                        ? const Color(0xFFFBBF24)
-                                        : cs.onSurface,
+                                        ? sem.warning
+                                        : sem.accent,
                                   ),
                                 ),
                               ),

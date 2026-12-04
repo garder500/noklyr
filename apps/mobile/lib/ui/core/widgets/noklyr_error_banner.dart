@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
-/// Readable, full-text monochrome error banner (never truncated to 2 tiny lines).
+/// Readable, full-text semantic error banner (never truncated to 2 tiny lines).
 class NoklyrErrorBanner extends StatelessWidget {
   const NoklyrErrorBanner({
     super.key,
@@ -14,25 +14,25 @@ class NoklyrErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: cs.error.withValues(alpha: 0.12),
+        color: sem.dangerBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: cs.error.withValues(alpha: 0.5)),
+        border: Border.all(color: sem.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 18, color: cs.error),
+          Icon(Icons.error_outline, size: 18, color: sem.danger),
           const SizedBox(width: 10),
           Expanded(
             child: SelectableText(
               message,
-              style: NoklyrTheme.monoStyle(context, fontSize: 12.5).copyWith(
-                color: cs.error,
+              style: NoklyrTheme.monoStyle(context, fontSize: 12).copyWith(
+                color: sem.danger,
                 height: 1.4,
               ),
             ),
@@ -40,8 +40,12 @@ class NoklyrErrorBanner extends StatelessWidget {
           if (onDismiss != null) ...[
             const SizedBox(width: 4),
             InkWell(
+              borderRadius: BorderRadius.circular(6),
               onTap: onDismiss,
-              child: Icon(Icons.close, size: 16, color: cs.error),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 16, color: sem.danger),
+              ),
             ),
           ],
         ],

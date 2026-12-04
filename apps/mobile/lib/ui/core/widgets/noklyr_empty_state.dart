@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
-/// Minimalist monochrome empty-state card used across feature tabs.
+/// Editorial empty-state card used across feature tabs.
 class NoklyrEmptyState extends StatelessWidget {
   const NoklyrEmptyState({
     super.key,
@@ -22,80 +23,68 @@ class NoklyrEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: colorScheme.outline),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: NoklyrSurfaceCard(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: sem.accentMuted,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: sem.accent.withValues(alpha: 0.3),
                       ),
-                      child: Icon(icon, size: 22, color: colorScheme.onSurface),
                     ),
-                    if (badge != null) ...[
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: colorScheme.outline),
-                            ),
-                            child: Text(
-                              badge!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 10.5),
-                            ),
-                          ),
+                    child: Icon(icon, size: 22, color: sem.accent),
+                  ),
+                  if (badge != null) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: NoklyrStatusPill(
+                          label: badge!,
+                          tone: NoklyrTone.neutral,
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  subtitle,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        height: 1.45,
-                      ),
-                ),
-                if (actionLabel != null && onAction != null) ...[
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: onAction,
-                    child: Text(actionLabel!),
-                  ),
                 ],
+              ),
+              const SizedBox(height: 18),
+              Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  height: 1.48,
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: onAction,
+                  child: Text(actionLabel!),
+                ),
               ],
-            ),
+            ],
           ),
         ),
       ),

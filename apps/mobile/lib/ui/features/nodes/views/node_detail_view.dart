@@ -456,7 +456,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                               const SizedBox(width: 6),
                               _TagPill(
                                 label: 'CONFIRM',
-                                color: const Color(0xFFFBBF24),
+                                color: NoklyrTheme.semantic(context).warning,
                               ),
                             ],
                           ],
@@ -499,7 +499,9 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                         Text(
                           'Confirm sensitive execution?',
                           style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                              .copyWith(color: const Color(0xFFFBBF24)),
+                              .copyWith(
+                                color: NoklyrTheme.semantic(context).warning,
+                              ),
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -572,7 +574,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                                 fontSize: 10,
                               ).copyWith(
                                 color: _lastResult!.exitCode == 0
-                                    ? const Color(0xFF4ADE80)
+                                    ? NoklyrTheme.semantic(context).success
                                     : cs.error,
                               ),
                             ),
@@ -780,10 +782,11 @@ class _PolicyBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sem = NoklyrTheme.semantic(context);
     final color = switch (policy) {
-      ToolPolicy.auto => const Color(0xFF4ADE80),
-      ToolPolicy.confirm => const Color(0xFFFBBF24),
-      ToolPolicy.deny => const Color(0xFFF87171),
+      ToolPolicy.auto => sem.success,
+      ToolPolicy.confirm => sem.warning,
+      ToolPolicy.deny => sem.danger,
     };
     return Text(
       '${policy.label} ↻',

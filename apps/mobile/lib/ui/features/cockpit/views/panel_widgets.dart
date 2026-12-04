@@ -128,8 +128,8 @@ class _KpiBody extends StatelessWidget {
                 delta,
                 style: NoklyrTheme.monoStyle(context, fontSize: 12).copyWith(
                   color: isNeg
-                      ? const Color(0xFFF87171)
-                      : const Color(0xFF4ADE80),
+                      ? NoklyrTheme.semantic(context).danger
+                      : NoklyrTheme.semantic(context).success,
                   fontWeight: FontWeight.w600,
                 ),
               ),

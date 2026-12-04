@@ -74,8 +74,10 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: const Text('External MCP Servers'),
         actions: [
@@ -113,16 +115,16 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
             }
 
             return ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               itemCount: servers.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
                 final s = servers[index];
                 final toolNames = _cachedToolNames(s);
                 final policyColor = switch (s.defaultPolicy) {
-                  ToolPolicy.auto => const Color(0xFF4ADE80),
-                  ToolPolicy.confirm => const Color(0xFFFBBF24),
-                  ToolPolicy.deny => const Color(0xFFF87171),
+                  ToolPolicy.auto => sem.success,
+                  ToolPolicy.confirm => sem.warning,
+                  ToolPolicy.deny => sem.danger,
                 };
 
                 return Card(

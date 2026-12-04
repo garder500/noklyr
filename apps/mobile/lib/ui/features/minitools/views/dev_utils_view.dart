@@ -219,7 +219,9 @@ class _DevUtilsViewState extends State<DevUtilsView> {
                         child: Text(
                           e.type.toUpperCase(),
                           style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                              .copyWith(color: const Color(0xFF4ADE80)),
+                              .copyWith(
+                                color: NoklyrTheme.semantic(context).success,
+                              ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -362,7 +364,7 @@ class _DevUtilsViewState extends State<DevUtilsView> {
               style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
                 color: matches.isEmpty
                     ? cs.onSurfaceVariant
-                    : const Color(0xFF4ADE80),
+                    : NoklyrTheme.semantic(context).success,
                 fontWeight: FontWeight.w600,
               ),
             ),

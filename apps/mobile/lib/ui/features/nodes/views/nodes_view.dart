@@ -185,10 +185,11 @@ class NodesView extends StatelessWidget {
                                 itemBuilder: (context, index) {
                                   final session = activeSessions[index];
                                   return InputChip(
-                                    avatar: const Icon(
+                                    avatar: Icon(
                                       Icons.circle,
                                       size: 8,
-                                      color: Color(0xFF4ADE80),
+                                      color: NoklyrTheme.semantic(context)
+                                          .success,
                                     ),
                                     label: Text(
                                       session.node.label,
@@ -283,7 +284,7 @@ class _NodeCard extends StatelessWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: online
-                                  ? const Color(0xFF4ADE80)
+                                  ? NoklyrTheme.semantic(context).success
                                   : cs.onSurfaceVariant.withValues(alpha: 0.4),
                             ),
                           ),

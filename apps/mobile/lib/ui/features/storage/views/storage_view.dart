@@ -102,6 +102,8 @@ class StorageView extends StatelessWidget {
   ) async {
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
       builder: (ctx) => ListenableBuilder(
         listenable: viewModel,
         builder: (ctx, _) {
@@ -560,10 +562,11 @@ class _PolicyRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sem = NoklyrTheme.semantic(context);
     final color = switch (policy) {
-      ToolPolicy.auto => const Color(0xFF4ADE80),
-      ToolPolicy.confirm => const Color(0xFFFBBF24),
-      ToolPolicy.deny => const Color(0xFFF87171),
+      ToolPolicy.auto => sem.success,
+      ToolPolicy.confirm => sem.warning,
+      ToolPolicy.deny => sem.danger,
     };
     return ListTile(
       dense: true,

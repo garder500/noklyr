@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
@@ -165,29 +166,35 @@ class NoklyrApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: themeController,
       builder: (context, _) {
-        return MaterialApp(
-          title: 'Noklyr',
-          debugShowCheckedModeBanner: false,
-          theme: NoklyrTheme.light(),
-          darkTheme: NoklyrTheme.dark(),
-          themeMode: themeController.mode,
-          home: NoklyrSplashGate(
-            skipSplash: skipSplash,
-            child: NoklyrShell(
-              themeController: themeController,
-              cockpitViewModel: cockpitViewModel,
-              nodesRepository: nodesRepository,
-              nodesViewModel: nodesViewModel,
-              storageViewModel: storageViewModel,
-              agentViewModel: agentViewModel,
-              vaultViewModel: vaultViewModel,
-              automationsViewModel: automationsViewModel,
-              apiConnectorsRepository: apiConnectorsRepository,
-              sessionManager: sessionManager,
-              dynamicToolsRepository: dynamicToolsRepository,
-              miniGamesRepository: miniGamesRepository,
-              scriptRunnerService: scriptRunnerService,
-              mlKitToolsService: mlKitToolsService,
+        final overlay = NoklyrTheme.overlayStyleFor(
+          themeController.isDark ? Brightness.dark : Brightness.light,
+        );
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlay,
+          child: MaterialApp(
+            title: 'Noklyr',
+            debugShowCheckedModeBanner: false,
+            theme: NoklyrTheme.light(),
+            darkTheme: NoklyrTheme.dark(),
+            themeMode: themeController.mode,
+            home: NoklyrSplashGate(
+              skipSplash: skipSplash,
+              child: NoklyrShell(
+                themeController: themeController,
+                cockpitViewModel: cockpitViewModel,
+                nodesRepository: nodesRepository,
+                nodesViewModel: nodesViewModel,
+                storageViewModel: storageViewModel,
+                agentViewModel: agentViewModel,
+                vaultViewModel: vaultViewModel,
+                automationsViewModel: automationsViewModel,
+                apiConnectorsRepository: apiConnectorsRepository,
+                sessionManager: sessionManager,
+                dynamicToolsRepository: dynamicToolsRepository,
+                miniGamesRepository: miniGamesRepository,
+                scriptRunnerService: scriptRunnerService,
+                mlKitToolsService: mlKitToolsService,
+              ),
             ),
           ),
         );

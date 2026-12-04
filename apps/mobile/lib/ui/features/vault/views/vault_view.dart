@@ -269,7 +269,7 @@ class VaultView extends StatelessWidget {
                     child: Text(
                       vaultViewModel.statusMessage!,
                       style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                          .copyWith(color: const Color(0xFF4ADE80)),
+                          .copyWith(color: NoklyrTheme.semantic(context).success),
                     ),
                   ),
                 ),
@@ -467,7 +467,9 @@ class VaultView extends StatelessWidget {
                       ),
                       title: const Text('Dark Mode'),
                       subtitle: Text(
-                        themeController.isDark ? '#0B0D10' : '#FAFAFA',
+                        themeController.isDark
+                            ? 'Dark Slate (#0A0B0E)'
+                            : 'Light Slate (#F7F8FA)',
                         style: NoklyrTheme.monoStyle(context, fontSize: 11),
                       ),
                       value: themeController.isDark,

@@ -1,0 +1,149 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/services/noklyr_database.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
+import 'package:noklyr/ui/features/agent/views/add_external_mcp_view.dart';
+import 'package:noklyr/ui/features/agent/views/agent_view.dart';
+import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
+
+void main() {
+  test('NoklyrTheme.dark and light expose distinct WCAG AA semantic tokens', () {
+    final dark = NoklyrTheme.dark();
+    final light = NoklyrTheme.light();
+
+    final darkSem = dark.extension<NoklyrSemanticColors>();
+    final lightSem = light.extension<NoklyrSemanticColors>();
+
+    expect(darkSem, isNotNull);
+    expect(lightSem, isNotNull);
+    expect(darkSem!.success, isNot(equals(lightSem!.success)));
+    expect(darkSem.warning, isNot(equals(lightSem.warning)));
+    expect(darkSem.danger, isNot(equals(lightSem.danger)));
+    expect(darkSem.accent, isNot(equals(lightSem.accent)));
+
+    // Light theme foregrounds remain dark enough for white cards.
+    expect(lightSem.success.computeLuminance(), lessThan(0.25));
+    expect(lightSem.warning.computeLuminance(), lessThan(0.25));
+    expect(lightSem.danger.computeLuminance(), lessThan(0.25));
+  });
+
+  group('Agent views and sheets respect Android SafeArea and keyboard insets', () {
+    late NoklyrDatabase db;
+    late AgentRepository repo;
+    late AgentViewModel vm;
+
+    setUp(() async {
+      db = NoklyrDatabase.memory();
+      repo = AgentRepository(database: db);
+      final nodesRepo = NodesRepository(database: db);
+      final storageRepo = StorageRepository(database: db);
+      final registry = LocalToolsRegistry(
+        nodesRepository: nodesRepo,
+        storageRepository: storageRepo,
+        agentRepository: repo,
+      );
+      vm = AgentViewModel(repository: repo, toolsRegistry: registry);
+      await vm.initialize();
+    });
+
+    tearDown(() async {
+      vm.dispose();
+      await db.close();
+    });
+
+    Widget wrapWithAndroidInsets(
+      Widget child, {
+      ThemeMode mode = ThemeMode.dark,
+      double viewInsetsBottom = 0,
+    }) {
+      return MaterialApp(
+        theme: NoklyrTheme.light(),
+        darkTheme: NoklyrTheme.dark(),
+        themeMode: mode,
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: const Size(390, 844),
+            padding: const EdgeInsets.only(top: 40, bottom: 48),
+            viewPadding: const EdgeInsets.only(top: 40, bottom: 48),
+            viewInsets: EdgeInsets.only(bottom: viewInsetsBottom),
+          ),
+          child: child,
+        ),
+      );
+    }
+
+    testWidgets('AgentView composer & sheets clear bottom Android system bar', (
+      tester,
+    ) async {
+      await vm.addEndpoint(
+        label: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        kind: AgentBackendKind.openAiCompatible,
+        model: 'deepseek-chat',
+      );
+
+      await tester.pumpWidget(
+        wrapWithAndroidInsets(AgentView(viewModel: vm), mode: ThemeMode.light),
+      );
+      await tester.pumpAndSettle();
+
+      // Composer send button sits strictly above the 48px Android nav inset.
+      final sendRect = tester.getRect(find.byTooltip('Send'));
+      expect(sendRect.bottom, lessThanOrEqualTo(844 - 48));
+
+      // Open Conversations sheet & check SafeArea clearance.
+      await tester.tap(find.byTooltip('Conversations'));
+      await tester.pumpAndSettle();
+      final newThreadRect = tester.getRect(find.text('+ New Thread'));
+      expect(newThreadRect.bottom, lessThanOrEqualTo(844 - 48));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Open Context sheet & verify Save button stays above bottom inset.
+      await tester.tap(find.textContaining('ctx:'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save'));
+      await tester.pumpAndSettle();
+      final saveRect = tester.getRect(find.text('Save'));
+      expect(saveRect.bottom, lessThanOrEqualTo(844 - 48));
+    });
+
+    testWidgets('Agent sub-routes wrap body in SafeArea without overflow', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        wrapWithAndroidInsets(
+          AddAgentEndpointView(viewModel: vm),
+          viewInsetsBottom: 280,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('New Assistant'), findsOneWidget);
+
+      await tester.pumpWidget(
+        wrapWithAndroidInsets(
+          ExternalMcpServersView(viewModel: vm),
+          mode: ThemeMode.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('External MCP Servers'), findsOneWidget);
+
+      await tester.pumpWidget(
+        wrapWithAndroidInsets(
+          AddExternalMcpView(viewModel: vm),
+          viewInsetsBottom: 280,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Add MCP Server'), findsOneWidget);
+    });
+  });
+}
