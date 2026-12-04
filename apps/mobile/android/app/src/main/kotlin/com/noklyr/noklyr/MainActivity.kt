@@ -100,6 +100,16 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // Piper voices were removed (sherpa-onnx 2.x has no espeak frontend and
+        // the 1.13 streaming callback crashed): free their files (~70 MB/voice).
+        scope.launch {
+            val piperDir = File(filesDir, "piper")
+            if (piperDir.exists()) {
+                piperDir.deleteRecursively()
+                Log.i("NoklyrPiper", "removed leftover Piper voices")
+            }
+        }
+
         // Live OCR camera (Translate Pro "Live" mode): CameraX preview platform view.
         flutterEngine.platformViewsController.registry
             .registerViewFactory("noklyr/live_ocr_view", LiveOcrViewFactory(this))
@@ -1301,6 +1311,10 @@ class MainActivity : FlutterActivity() {
             "russian", "russe", "ru" -> TranslateLanguage.RUSSIAN
             "polish", "polonais", "pl" -> TranslateLanguage.POLISH
             "turkish", "turc", "tr" -> TranslateLanguage.TURKISH
+            "vietnamese", "vietnamien", "vi" -> TranslateLanguage.VIETNAMESE
+            "hindi", "hi" -> TranslateLanguage.HINDI
+            "thai", "thaï", "th" -> TranslateLanguage.THAI
+            "indonesian", "indonésien", "id" -> TranslateLanguage.INDONESIAN
             else -> TranslateLanguage.fromLanguageTag(name.trim().lowercase())
         }
     }

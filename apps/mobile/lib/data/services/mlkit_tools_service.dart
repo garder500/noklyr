@@ -62,11 +62,9 @@ class ScannedBarcode {
 
 /// Unified Dart bridge for Android Native ML Kit Vision/NLP, Camera, Voice (STT/TTS), & GPS.
 class MlKitToolsService {
-  MlKitToolsService({
-    MethodChannel? mlKitChannel,
-    MethodChannel? voiceChannel,
-  })  : _mlKit = mlKitChannel ?? const MethodChannel('com.noklyr.app/mlkit'),
-        _voice = voiceChannel ?? const MethodChannel('com.noklyr.app/voice');
+  MlKitToolsService({MethodChannel? mlKitChannel, MethodChannel? voiceChannel})
+    : _mlKit = mlKitChannel ?? const MethodChannel('com.noklyr.app/mlkit'),
+      _voice = voiceChannel ?? const MethodChannel('com.noklyr.app/voice');
 
   final MethodChannel _mlKit;
   final MethodChannel _voice;
@@ -85,16 +83,16 @@ class MlKitToolsService {
     if (!Platform.isAndroid) {
       throw UnsupportedError('ML Kit OCR is only available on Android');
     }
-    final res = await _mlKit.invokeMapMethod<String, dynamic>(
-      'ocrFromFile',
-      {'path': filePath, 'script': script},
-    );
+    final res = await _mlKit.invokeMapMethod<String, dynamic>('ocrFromFile', {
+      'path': filePath,
+      'script': script,
+    });
     final text = res?['text']?.toString() ?? '';
-    final blocks = (res?['blocks'] as List?)
-            ?.map((e) => e.toString())
-            .toList() ??
+    final blocks =
+        (res?['blocks'] as List?)?.map((e) => e.toString()).toList() ??
         const <String>[];
-    final rects = (res?['blockRects'] as List?)
+    final rects =
+        (res?['blockRects'] as List?)
             ?.whereType<Map>()
             .map(
               (m) => OcrBlockRect(
@@ -119,12 +117,13 @@ class MlKitToolsService {
   /// Runs on-device ML Kit Barcode / QR scanning on [filePath].
   Future<List<ScannedBarcode>> scanBarcodeFromFile(String filePath) async {
     if (!Platform.isAndroid) {
-      throw UnsupportedError('ML Kit Barcode Scanning is only available on Android');
+      throw UnsupportedError(
+        'ML Kit Barcode Scanning is only available on Android',
+      );
     }
-    final res = await _mlKit.invokeListMethod<dynamic>(
-      'scanBarcodeFromFile',
-      {'path': filePath},
-    );
+    final res = await _mlKit.invokeListMethod<dynamic>('scanBarcodeFromFile', {
+      'path': filePath,
+    });
     if (res == null) return const [];
     return res.whereType<Map>().map((m) {
       return ScannedBarcode(
@@ -139,10 +138,9 @@ class MlKitToolsService {
   /// Runs on-device ML Kit Entity Extraction (dates, URLs, emails, phone numbers, IBANs, etc.).
   Future<List<ExtractedEntity>> extractEntities(String text) async {
     if (!Platform.isAndroid) return const [];
-    final res = await _mlKit.invokeListMethod<dynamic>(
-      'extractEntities',
-      {'text': text},
-    );
+    final res = await _mlKit.invokeListMethod<dynamic>('extractEntities', {
+      'text': text,
+    });
     if (res == null) return const [];
     return res.whereType<Map>().map((m) {
       return ExtractedEntity(
@@ -156,10 +154,10 @@ class MlKitToolsService {
   /// Generates a monochrome PNG QR code on-device via ZXing.
   Future<Uint8List?> generateQrPng(String content, {int size = 512}) async {
     if (!Platform.isAndroid) return null;
-    return _mlKit.invokeMethod<Uint8List>(
-      'generateQrPng',
-      {'content': content, 'size': size},
-    );
+    return _mlKit.invokeMethod<Uint8List>('generateQrPng', {
+      'content': content,
+      'size': size,
+    });
   }
 
   /// Captures one spoken utterance via Android native SpeechRecognizer.
@@ -171,13 +169,10 @@ class MlKitToolsService {
     if (!Platform.isAndroid) {
       throw UnsupportedError('Speech recognition is only available on Android');
     }
-    final res = await _voice.invokeMethod<String>(
-      'listenOnce',
-      {
-        'locale': locale,
-        'allowedLocales': ?allowedLocales,
-      },
-    );
+    final res = await _voice.invokeMethod<String>('listenOnce', {
+      'locale': locale,
+      'allowedLocales': ?allowedLocales,
+    });
     return res?.trim() ?? '';
   }
 
@@ -190,14 +185,11 @@ class MlKitToolsService {
     if (!Platform.isAndroid) {
       throw UnsupportedError('Speech recognition is only available on Android');
     }
-    final res = await _voice.invokeMapMethod<String, dynamic>(
-      'listenOnce',
-      {
-        'locale': locale,
-        'allowedLocales': ?allowedLocales,
-        'detailed': true,
-      },
-    );
+    final res = await _voice.invokeMapMethod<String, dynamic>('listenOnce', {
+      'locale': locale,
+      'allowedLocales': ?allowedLocales,
+      'detailed': true,
+    });
     return SpeechResult(
       text: (res?['text'] as String? ?? '').trim(),
       detectedLocale: res?['detectedLocale'] as String?,
@@ -215,10 +207,10 @@ class MlKitToolsService {
     if (!Platform.isAndroid) {
       return const DualSpeechResult(supported: false);
     }
-    final res = await _voice.invokeMapMethod<String, dynamic>(
-      'listenDual',
-      {'localeA': localeA, 'localeB': localeB},
-    );
+    final res = await _voice.invokeMapMethod<String, dynamic>('listenDual', {
+      'localeA': localeA,
+      'localeB': localeB,
+    });
     SpeechResult? side(Object? m) {
       if (m is! Map) return null;
       return SpeechResult(
@@ -282,28 +274,25 @@ class MlKitToolsService {
   }
 
   /// Records one utterance and transcribes it with auto language detection.
-  Future<WhisperResult> listenWhisper() async =>
-      WhisperResult.fromMap(
-        await _voice.invokeMapMethod<String, dynamic>('listenWhisper'),
-      );
+  Future<WhisperResult> listenWhisper() async => WhisperResult.fromMap(
+    await _voice.invokeMapMethod<String, dynamic>('listenWhisper'),
+  );
 
   /// Re-transcribes the last utterance forcing [language] ("fr", "en").
   Future<WhisperResult> whisperForceLast(String language) async =>
       WhisperResult.fromMap(
-        await _voice.invokeMapMethod<String, dynamic>(
-          'whisperForceLast',
-          {'language': language},
-        ),
+        await _voice.invokeMapMethod<String, dynamic>('whisperForceLast', {
+          'language': language,
+        }),
       );
 
   /// Diagnostics of the bound speech service (also logged natively as NoklyrSTT).
   Future<Map<String, dynamic>> speechProbe({List<String>? locales}) async {
     if (!Platform.isAndroid) return const {};
     try {
-      return await _voice.invokeMapMethod<String, dynamic>(
-            'speechProbe',
-            {'locales': ?locales},
-          ) ??
+      return await _voice.invokeMapMethod<String, dynamic>('speechProbe', {
+            'locales': ?locales,
+          }) ??
           const {};
     } catch (e) {
       return {'error': e.toString()};
@@ -313,10 +302,9 @@ class MlKitToolsService {
   /// Identifies the BCP-47 language code of [text] locally via ML Kit Language ID.
   Future<String> identifyLanguage(String text) async {
     if (!Platform.isAndroid || text.trim().isEmpty) return 'und';
-    final res = await _voice.invokeMethod<String>(
-      'identifyLanguage',
-      {'text': text},
-    );
+    final res = await _voice.invokeMethod<String>('identifyLanguage', {
+      'text': text,
+    });
     return res?.trim().toLowerCase() ?? 'und';
   }
 
@@ -333,14 +321,11 @@ class MlKitToolsService {
     bool waitForCompletion = false,
   }) async {
     if (!Platform.isAndroid) return;
-    await _voice.invokeMethod<void>(
-      'speak',
-      {
-        'text': text,
-        'locale': locale,
-        'waitForCompletion': waitForCompletion,
-      },
-    );
+    await _voice.invokeMethod<void>('speak', {
+      'text': text,
+      'locale': locale,
+      'waitForCompletion': waitForCompletion,
+    });
   }
 
   Future<void> stopSpeaking() async {
@@ -379,6 +364,10 @@ class MlKitToolsService {
       'russian' || 'russe' || 'ru' => 'ru-RU',
       'polish' || 'polonais' || 'pl' => 'pl-PL',
       'turkish' || 'turc' || 'tr' => 'tr-TR',
+      'vietnamese' || 'vietnamien' || 'vi' => 'vi-VN',
+      'hindi' || 'hi' => 'hi-IN',
+      'thai' || 'thaï' || 'th' => 'th-TH',
+      'indonesian' || 'indonésien' || 'id' => 'id-ID',
       _ => 'en-US',
     };
   }
@@ -414,8 +403,7 @@ class DualSpeechResult {
   final SpeechResult? a;
   final SpeechResult? b;
 
-  bool get isEmpty =>
-      (a?.text.isEmpty ?? true) && (b?.text.isEmpty ?? true);
+  bool get isEmpty => (a?.text.isEmpty ?? true) && (b?.text.isEmpty ?? true);
 }
 
 class WhisperStatus {
@@ -428,12 +416,12 @@ class WhisperStatus {
   });
 
   factory WhisperStatus.fromMap(Map<String, dynamic>? m) => WhisperStatus(
-        installed: m?['installed'] == true,
-        downloading: m?['downloading'] == true,
-        progress: (m?['progress'] as num?)?.toDouble() ?? 0,
-        sizeMb: (m?['sizeMb'] as num?)?.toInt() ?? 160,
-        error: m?['error'] as String?,
-      );
+    installed: m?['installed'] == true,
+    downloading: m?['downloading'] == true,
+    progress: (m?['progress'] as num?)?.toDouble() ?? 0,
+    sizeMb: (m?['sizeMb'] as num?)?.toInt() ?? 160,
+    error: m?['error'] as String?,
+  );
 
   final bool installed;
   final bool downloading;
@@ -446,9 +434,9 @@ class WhisperResult {
   const WhisperResult({required this.text, required this.lang});
 
   factory WhisperResult.fromMap(Map<String, dynamic>? m) => WhisperResult(
-        text: (m?['text'] as String? ?? '').trim(),
-        lang: (m?['lang'] as String? ?? '').toLowerCase(),
-      );
+    text: (m?['text'] as String? ?? '').trim(),
+    lang: (m?['lang'] as String? ?? '').toLowerCase(),
+  );
 
   final String text;
 

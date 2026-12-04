@@ -92,6 +92,10 @@ class _TranslateViewState extends State<TranslateView> {
     _LangOption('Russian', 'RU'),
     _LangOption('Polish', 'PL'),
     _LangOption('Turkish', 'TR'),
+    _LangOption('Vietnamese', 'VI'),
+    _LangOption('Hindi', 'HI'),
+    _LangOption('Thai', 'TH'),
+    _LangOption('Indonesian', 'ID'),
   ];
 
   static const _quickTargets = <_LangOption>[
