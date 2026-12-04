@@ -7,8 +7,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -20,37 +18,83 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.provider.CalendarContract
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Native Local Phone Harness exposing device security/health audit,
- * installed apps inventory, scoped user storage file inspection, and Android
- * CalendarContract read/write operations to the Noklyr AI agent.
+ * Play-Store-compliant Native Local Phone Harness exposing:
+ * - System/security/network audit (without QUERY_ALL_PACKAGES)
+ * - Scoped SAF multi-folder storage access (ACTION_OPEN_DOCUMENT_TREE)
+ * - Android Calendar read/write operations via CalendarContract
+ * - Per-domain modular user preferences stored in SharedPreferences
  */
 class DeviceHarnessBridge(
     private val context: Context,
     private val scope: CoroutineScope,
+    @Suppress("unused") private val mlKitBridge: MlKitNativeBridge? = null,
 ) {
+    companion object {
+        private const val PREFS_NAME = "noklyr_device_harness"
+        private const val PREFIX_DOMAIN = "domain_"
+        val DOMAIN_KEYS = listOf(
+            "audit",
+            "files",
+            "calendar",
+            "contacts",
+            "location",
+            "system",
+            "vision",
+        )
+    }
+
+    private data class SafRoot(
+        val treeUri: Uri,
+        val label: String,
+        val rootDocId: String,
+        val writable: Boolean,
+    )
+
+    private data class SafNode(
+        val docId: String,
+        val name: String,
+        val mimeType: String,
+        val isDir: Boolean,
+        val sizeBytes: Long,
+        val modifiedMs: Long,
+        val uri: Uri,
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun prefs() =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "getPermissionsStatus" -> {
-                result.success(getPermissionsStatus())
+            "getPermissionsStatus" -> result.success(getPermissionsStatus())
+
+            "setDomainEnabled" -> {
+                val domain = call.argument<String>("domain")?.trim()?.lowercase() ?: ""
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                result.success(setDomainEnabled(domain, enabled))
             }
 
-            "requestStorageAllFiles" -> {
-                openAllFilesSettings()
-                result.success(true)
+            "listSafFolders" -> result.success(listSafFolders())
+
+            "removeSafFolder" -> {
+                val uriStr = call.argument<String>("uri")?.trim() ?: ""
+                result.success(removeSafFolder(uriStr))
             }
 
             "openDefaultAssistantSettings" -> {
@@ -59,13 +103,6 @@ class DeviceHarnessBridge(
             }
 
             "getDeviceAudit" -> runIo(result) { getDeviceAudit() }
-
-            "listInstalledApps" -> {
-                val includeSystem = call.argument<Boolean>("includeSystem") ?: false
-                val query = call.argument<String>("query") ?: ""
-                val limit = (call.argument<Int>("limit") ?: 60).coerceIn(1, 300)
-                runIo(result) { listInstalledApps(includeSystem, query, limit) }
-            }
 
             "listFiles" -> {
                 val path = call.argument<String>("path") ?: ""
@@ -150,25 +187,34 @@ class DeviceHarnessBridge(
         }
     }
 
+    fun getDomainPreferences(): Map<String, Boolean> {
+        val sp = prefs()
+        val out = LinkedHashMap<String, Boolean>(DOMAIN_KEYS.size)
+        for (k in DOMAIN_KEYS) {
+            out[k] = sp.getBoolean("$PREFIX_DOMAIN$k", true)
+        }
+        return out
+    }
+
+    fun setDomainEnabled(domain: String, enabled: Boolean): Map<String, Any?> {
+        if (DOMAIN_KEYS.contains(domain)) {
+            prefs().edit().putBoolean("$PREFIX_DOMAIN$domain", enabled).apply()
+        }
+        return getPermissionsStatus()
+    }
+
     fun getPermissionsStatus(): Map<String, Any?> {
-        val storageAllFiles = hasAllFilesAccess()
-        val calRead = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CALENDAR,
-        ) == PackageManager.PERMISSION_GRANTED
-        val calWrite = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.WRITE_CALENDAR,
-        ) == PackageManager.PERMISSION_GRANTED
-        val mic = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
+        val safFolders = listSafFolders()
+        val calRead = hasPermission(Manifest.permission.READ_CALENDAR)
+        val calWrite = hasPermission(Manifest.permission.WRITE_CALENDAR)
+        val contactsRead = hasPermission(Manifest.permission.READ_CONTACTS)
+        val contactsWrite = hasPermission(Manifest.permission.WRITE_CONTACTS)
+        val location = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        val mic = hasPermission(Manifest.permission.RECORD_AUDIO)
+        val camera = hasPermission(Manifest.permission.CAMERA)
         val notifications = if (Build.VERSION.SDK_INT >= 33) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
+            hasPermission(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
@@ -184,38 +230,22 @@ class DeviceHarnessBridge(
             voiceServiceSetting.contains(context.packageName)
 
         return mapOf(
-            "storageAllFiles" to storageAllFiles,
+            "safFolders" to safFolders,
             "calendarRead" to calRead,
             "calendarWrite" to calWrite,
+            "contactsRead" to contactsRead,
+            "contactsWrite" to contactsWrite,
+            "location" to location,
             "microphone" to mic,
+            "camera" to camera,
             "notifications" to notifications,
             "isDefaultAssistant" to isDefaultAssistant,
+            "domainOverrides" to getDomainPreferences(),
         )
     }
 
-    private fun hasAllFilesAccess(): Boolean =
-        if (Build.VERSION.SDK_INT >= 30) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-
-    private fun openAllFilesSettings() {
-        val pkgIntent = Intent(
-            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-            Uri.parse("package:${context.packageName}"),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(pkgIntent)
-        } catch (_: Exception) {
-            val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(fallback)
-        }
-    }
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun openDefaultAssistantSettings() {
         val voiceIntent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
@@ -229,6 +259,632 @@ class DeviceHarnessBridge(
         }
     }
 
+    // -------------------------------------------------------------------------
+    // SAF Multi-Folder Storage (Play-Store compliant, zero MANAGE_EXTERNAL_STORAGE)
+    // -------------------------------------------------------------------------
+
+    private fun currentSafRoots(): List<SafRoot> {
+        val perms = context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+        val seenLabels = HashMap<String, Int>()
+        val roots = mutableListOf<SafRoot>()
+        for (p in perms) {
+            val uri = p.uri
+            val docId = try {
+                DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: Exception) {
+                uri.lastPathSegment ?: uri.toString()
+            }
+            val clean = docId.substringAfter(':', docId).trim('/')
+            var label = if (clean.isEmpty()) "Dossier" else clean
+            val count = (seenLabels[label.lowercase()] ?: 0) + 1
+            seenLabels[label.lowercase()] = count
+            if (count > 1) {
+                label = "$label ($count)"
+            }
+            roots.add(
+                SafRoot(
+                    treeUri = uri,
+                    label = label,
+                    rootDocId = docId,
+                    writable = p.isWritePermission,
+                ),
+            )
+        }
+        return roots.sortedBy { it.label.lowercase() }
+    }
+
+    fun listSafFolders(): List<Map<String, Any?>> =
+        currentSafRoots().map { r ->
+            mapOf(
+                "uri" to r.treeUri.toString(),
+                "label" to r.label,
+                "docId" to r.rootDocId,
+                "writable" to r.writable,
+            )
+        }
+
+    fun registerSafTreeUri(treeUri: Uri): Map<String, Any?> {
+        val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            context.contentResolver.takePersistableUriPermission(treeUri, rwFlags)
+        } catch (_: SecurityException) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: SecurityException) {}
+        }
+        return getPermissionsStatus()
+    }
+
+    fun removeSafFolder(uriString: String): Map<String, Any?> {
+        if (uriString.isEmpty()) return getPermissionsStatus()
+        val uri = Uri.parse(uriString)
+        val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            context.contentResolver.releasePersistableUriPermission(uri, rwFlags)
+        } catch (_: Exception) {
+            try {
+                context.contentResolver.releasePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: Exception) {}
+        }
+        return getPermissionsStatus()
+    }
+
+    private fun ensureSafRoots(): List<SafRoot> {
+        val roots = currentSafRoots()
+        if (roots.isEmpty()) {
+            throw SecurityException(
+                "Aucun dossier SAF autorisé. Ouvrez Vault -> Phone Harness -> + Ajouter un dossier.",
+            )
+        }
+        return roots
+    }
+
+    private fun resolveSafRootAndSegments(rawPath: String): Pair<SafRoot, List<String>> {
+        val roots = ensureSafRoots()
+        val trimmed = rawPath.trim().trimStart('/')
+        if (trimmed.isEmpty()) {
+            return Pair(roots.first(), emptyList())
+        }
+        // Longest label prefix match handles nested root labels like "Download/Noklyr".
+        val sortedByLen = roots.sortedByDescending { it.label.length }
+        for (root in sortedByLen) {
+            if (trimmed.equals(root.label, ignoreCase = true)) {
+                return Pair(root, emptyList())
+            }
+            if (trimmed.lowercase().startsWith("${root.label.lowercase()}/")) {
+                val remainder = trimmed.substring(root.label.length + 1)
+                val segs = remainder.split('/').filter { it.isNotEmpty() && it != "." }
+                validateSegments(segs)
+                return Pair(root, segs)
+            }
+        }
+        if (roots.size == 1) {
+            val segs = trimmed.split('/').filter { it.isNotEmpty() && it != "." }
+            validateSegments(segs)
+            return Pair(roots.first(), segs)
+        }
+        val names = roots.joinToString(", ") { it.label }
+        throw IllegalArgumentException(
+            "Dossier racine inconnu pour « $rawPath ». Racines SAF autorisées : $names",
+        )
+    }
+
+    private fun validateSegments(segs: List<String>) {
+        if (segs.any { it == ".." }) {
+            throw SecurityException("Chemin relatif '..' refusé.")
+        }
+    }
+
+    private fun resolveDirectContentUri(rawUri: String): Pair<SafRoot, SafNode>? {
+        if (!rawUri.startsWith("content://")) return null
+        val roots = ensureSafRoots()
+        val parsed = Uri.parse(rawUri)
+        val matchingRoot = roots.firstOrNull { root ->
+            rawUri == root.treeUri.toString() || rawUri.startsWith("${root.treeUri}/")
+        } ?: throw SecurityException("URI SAF non autorisé : $rawUri")
+
+        val docId = try {
+            DocumentsContract.getDocumentId(parsed)
+        } catch (_: Exception) {
+            matchingRoot.rootDocId
+        }
+        val docUri = DocumentsContract.buildDocumentUriUsingTree(matchingRoot.treeUri, docId)
+        val node = querySafDocument(docUri, docId) ?: SafNode(
+            docId = docId,
+            name = matchingRoot.label,
+            mimeType = DocumentsContract.Document.MIME_TYPE_DIR,
+            isDir = true,
+            sizeBytes = 0L,
+            modifiedMs = 0L,
+            uri = docUri,
+        )
+        return Pair(matchingRoot, node)
+    }
+
+    private fun querySafDocument(docUri: Uri, docId: String): SafNode? {
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        context.contentResolver.query(docUri, projection, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val name = c.getString(0) ?: docId
+                val mime = c.getString(1) ?: ""
+                val size = if (!c.isNull(2)) c.getLong(2) else 0L
+                val mod = if (!c.isNull(3)) c.getLong(3) else 0L
+                return SafNode(
+                    docId = docId,
+                    name = name,
+                    mimeType = mime,
+                    isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR,
+                    sizeBytes = size,
+                    modifiedMs = mod,
+                    uri = docUri,
+                )
+            }
+        }
+        return null
+    }
+
+    private fun listSafChildren(treeUri: Uri, parentDocId: String): List<SafNode> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        val out = mutableListOf<SafNode>()
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val childDocId = c.getString(0) ?: continue
+                val name = c.getString(1) ?: continue
+                val mime = c.getString(2) ?: ""
+                val size = if (!c.isNull(3)) c.getLong(3) else 0L
+                val mod = if (!c.isNull(4)) c.getLong(4) else 0L
+                out.add(
+                    SafNode(
+                        docId = childDocId,
+                        name = name,
+                        mimeType = mime,
+                        isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR,
+                        sizeBytes = size,
+                        modifiedMs = mod,
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    private fun findChildByName(children: List<SafNode>, name: String): SafNode? =
+        children.firstOrNull { it.name == name }
+            ?: children.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+    private fun resolveExistingSafNode(rawPath: String): Triple<SafRoot, String, SafNode> {
+        val trimmed = rawPath.trim()
+        resolveDirectContentUri(trimmed)?.let { (root, node) ->
+            return Triple(root, root.label, node)
+        }
+        val (root, segs) = resolveSafRootAndSegments(trimmed)
+        if (segs.isEmpty()) {
+            val rootUri = DocumentsContract.buildDocumentUriUsingTree(root.treeUri, root.rootDocId)
+            val rootNode = SafNode(
+                docId = root.rootDocId,
+                name = root.label,
+                mimeType = DocumentsContract.Document.MIME_TYPE_DIR,
+                isDir = true,
+                sizeBytes = 0L,
+                modifiedMs = 0L,
+                uri = rootUri,
+            )
+            return Triple(root, root.label, rootNode)
+        }
+        var currentDocId = root.rootDocId
+        var currentNode: SafNode? = null
+        val pathParts = mutableListOf(root.label)
+        for ((idx, seg) in segs.withIndex()) {
+            val child = findChildByName(listSafChildren(root.treeUri, currentDocId), seg)
+                ?: throw IllegalArgumentException("Introuvable dans SAF : $rawPath")
+            pathParts.add(child.name)
+            if (idx < segs.lastIndex && !child.isDir) {
+                throw IllegalArgumentException("${child.name} n'est pas un dossier.")
+            }
+            currentDocId = child.docId
+            currentNode = child
+        }
+        return Triple(root, pathParts.joinToString("/"), currentNode!!)
+    }
+
+    private fun listFiles(rawPath: String, maxEntries: Int): Map<String, Any?> {
+        val trimmed = rawPath.trim()
+        val roots = ensureSafRoots()
+        if (trimmed.isEmpty() || trimmed == "/") {
+            val entries = roots.take(maxEntries).map { r ->
+                mapOf(
+                    "name" to r.label,
+                    "path" to r.label,
+                    "uri" to r.treeUri.toString(),
+                    "isDir" to true,
+                    "writable" to r.writable,
+                    "sizeBytes" to 0L,
+                    "modifiedMs" to 0L,
+                )
+            }
+            return mapOf(
+                "path" to "/",
+                "totalChildren" to roots.size,
+                "truncated" to (roots.size > maxEntries),
+                "entries" to entries,
+            )
+        }
+
+        val (root, resolvedPath, target) = resolveExistingSafNode(trimmed)
+        if (!target.isDir) {
+            throw IllegalArgumentException("Dossier introuvable : $resolvedPath")
+        }
+        val children = listSafChildren(root.treeUri, target.docId)
+            .sortedWith(compareBy<SafNode>({ !it.isDir }, { it.name.lowercase() }))
+        val entries = children.take(maxEntries).map { node ->
+            mapOf(
+                "name" to node.name,
+                "path" to "$resolvedPath/${node.name}",
+                "uri" to node.uri.toString(),
+                "isDir" to node.isDir,
+                "mimeType" to node.mimeType,
+                "sizeBytes" to if (node.isDir) 0L else node.sizeBytes,
+                "modifiedMs" to node.modifiedMs,
+            )
+        }
+        return mapOf(
+            "path" to resolvedPath,
+            "totalChildren" to children.size,
+            "truncated" to (children.size > maxEntries),
+            "entries" to entries,
+        )
+    }
+
+    private fun searchFiles(
+        rootPath: String,
+        query: String,
+        extension: String,
+        minSizeBytes: Long,
+        limit: Int,
+    ): List<Map<String, Any?>> {
+        val roots = ensureSafRoots()
+        val startTargets: List<Triple<SafRoot, String, SafNode>> =
+            if (rootPath.trim().isEmpty() || rootPath.trim() == "/") {
+                roots.map { r ->
+                    val rootUri = DocumentsContract.buildDocumentUriUsingTree(r.treeUri, r.rootDocId)
+                    Triple(
+                        r,
+                        r.label,
+                        SafNode(
+                            docId = r.rootDocId,
+                            name = r.label,
+                            mimeType = DocumentsContract.Document.MIME_TYPE_DIR,
+                            isDir = true,
+                            sizeBytes = 0L,
+                            modifiedMs = 0L,
+                            uri = rootUri,
+                        ),
+                    )
+                }
+            } else {
+                listOf(resolveExistingSafNode(rootPath))
+            }
+
+        val q = query.trim().lowercase()
+        val ext = extension.trim().lowercase().removePrefix(".")
+        val matches = mutableListOf<Map<String, Any?>>()
+        var visitedDirs = 0
+
+        fun walk(treeUri: Uri, dirDocId: String, logicalPath: String, depth: Int) {
+            if (depth > 5 || matches.size >= limit || visitedDirs >= 250) return
+            visitedDirs++
+            val children = listSafChildren(treeUri, dirDocId)
+            for (node in children) {
+                if (matches.size >= limit) return
+                val childPath = "$logicalPath/${node.name}"
+                if (node.isDir) {
+                    walk(treeUri, node.docId, childPath, depth + 1)
+                } else {
+                    if (node.sizeBytes < minSizeBytes) continue
+                    if (q.isNotEmpty() && !node.name.lowercase().contains(q)) continue
+                    val nodeExt = node.name.substringAfterLast('.', "").lowercase()
+                    if (ext.isNotEmpty() && nodeExt != ext) continue
+                    matches.add(
+                        mapOf(
+                            "name" to node.name,
+                            "path" to childPath,
+                            "uri" to node.uri.toString(),
+                            "mimeType" to node.mimeType,
+                            "sizeBytes" to node.sizeBytes,
+                            "modifiedMs" to node.modifiedMs,
+                        ),
+                    )
+                }
+            }
+        }
+
+        for ((root, logicalPath, node) in startTargets) {
+            if (matches.size >= limit) break
+            if (node.isDir) {
+                walk(root.treeUri, node.docId, logicalPath, 0)
+            }
+        }
+        return matches
+    }
+
+    private fun readTextFile(rawPath: String, maxChars: Int): Map<String, Any?> {
+        if (rawPath.trim().isEmpty()) {
+            throw IllegalArgumentException("path est obligatoire.")
+        }
+        val (_, resolvedPath, node) = resolveExistingSafNode(rawPath)
+        if (node.isDir) {
+            throw IllegalArgumentException("$resolvedPath est un dossier.")
+        }
+        val maxReadBytes = (maxChars * 4L).coerceAtMost(262_144L).toInt()
+        val bytes = context.contentResolver.openInputStream(node.uri)?.use { input ->
+            val buf = ByteArray(maxReadBytes)
+            var total = 0
+            while (total < maxReadBytes) {
+                val n = input.read(buf, total, maxReadBytes - total)
+                if (n <= 0) break
+                total += n
+            }
+            buf.copyOf(total)
+        } ?: throw IllegalStateException("Impossible d'ouvrir le fichier : $resolvedPath")
+
+        val full = String(bytes, Charsets.UTF_8)
+        val truncated = node.sizeBytes > maxReadBytes || full.length > maxChars
+        val content = if (full.length > maxChars) full.substring(0, maxChars) else full
+        return mapOf(
+            "path" to resolvedPath,
+            "uri" to node.uri.toString(),
+            "sizeBytes" to node.sizeBytes,
+            "truncated" to truncated,
+            "content" to content,
+        )
+    }
+
+    private fun inferMimeType(fileName: String, fallback: String = "text/plain"): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "md", "markdown" -> "text/markdown"
+            "txt", "log", "env", "conf", "yaml", "yml", "toml" -> "text/plain"
+            "json" -> "application/json"
+            "csv" -> "text/csv"
+            "html", "htm" -> "text/html"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: fallback
+        }
+    }
+
+    private fun writeTextFile(rawPath: String, content: String, append: Boolean): Map<String, Any?> {
+        val trimmed = rawPath.trim()
+        if (trimmed.isEmpty()) {
+            throw IllegalArgumentException("path est obligatoire.")
+        }
+        val direct = resolveDirectContentUri(trimmed)
+        if (direct != null) {
+            val (root, node) = direct
+            if (!root.writable) {
+                throw SecurityException("Dossier SAF en lecture seule (${root.label}).")
+            }
+            if (node.isDir) {
+                throw IllegalArgumentException("Impossible d'écrire sur un dossier.")
+            }
+            writeBytesToDocumentUri(node.uri, content.toByteArray(Charsets.UTF_8), append)
+            val refreshed = querySafDocument(node.uri, node.docId)
+            return mapOf(
+                "status" to "written",
+                "path" to node.name,
+                "uri" to node.uri.toString(),
+                "sizeBytes" to (refreshed?.sizeBytes ?: content.length.toLong()),
+            )
+        }
+
+        val (root, segs) = resolveSafRootAndSegments(trimmed)
+        if (!root.writable) {
+            throw SecurityException("Dossier SAF en lecture seule (${root.label}).")
+        }
+        if (segs.isEmpty()) {
+            throw IllegalArgumentException("Nom de fichier requis dans ${root.label}.")
+        }
+        val resolver = context.contentResolver
+        var currentDocId = root.rootDocId
+        val pathParts = mutableListOf(root.label)
+
+        for (i in 0 until segs.lastIndex) {
+            val dirSeg = segs[i]
+            val existing = findChildByName(listSafChildren(root.treeUri, currentDocId), dirSeg)
+            if (existing != null) {
+                if (!existing.isDir) {
+                    throw IllegalArgumentException("${existing.name} existe déjà en tant que fichier.")
+                }
+                currentDocId = existing.docId
+                pathParts.add(existing.name)
+            } else {
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(root.treeUri, currentDocId)
+                val createdDirUri = DocumentsContract.createDocument(
+                    resolver,
+                    parentUri,
+                    DocumentsContract.Document.MIME_TYPE_DIR,
+                    dirSeg,
+                ) ?: throw IllegalStateException("Impossible de créer le dossier SAF : $dirSeg")
+                currentDocId = DocumentsContract.getDocumentId(createdDirUri)
+                pathParts.add(dirSeg)
+            }
+        }
+
+        val fileName = segs.last()
+        val existingFile = findChildByName(listSafChildren(root.treeUri, currentDocId), fileName)
+        val fileUri: Uri
+        val fileDocId: String
+        if (existingFile != null) {
+            if (existingFile.isDir) {
+                throw IllegalArgumentException("${existingFile.name} est un dossier.")
+            }
+            fileUri = existingFile.uri
+            fileDocId = existingFile.docId
+        } else {
+            val parentUri = DocumentsContract.buildDocumentUriUsingTree(root.treeUri, currentDocId)
+            val createdUri = DocumentsContract.createDocument(
+                resolver,
+                parentUri,
+                inferMimeType(fileName),
+                fileName,
+            ) ?: throw IllegalStateException("Impossible de créer le fichier SAF : $fileName")
+            fileUri = createdUri
+            fileDocId = DocumentsContract.getDocumentId(createdUri)
+        }
+        pathParts.add(fileName)
+
+        writeBytesToDocumentUri(fileUri, content.toByteArray(Charsets.UTF_8), append)
+        val refreshed = querySafDocument(fileUri, fileDocId)
+        return mapOf(
+            "status" to "written",
+            "path" to pathParts.joinToString("/"),
+            "uri" to fileUri.toString(),
+            "sizeBytes" to (refreshed?.sizeBytes ?: content.length.toLong()),
+        )
+    }
+
+    private fun writeBytesToDocumentUri(docUri: Uri, data: ByteArray, append: Boolean) {
+        val resolver = context.contentResolver
+        if (append) {
+            try {
+                resolver.openOutputStream(docUri, "wa")?.use { out ->
+                    out.write(data)
+                    out.flush()
+                    return
+                }
+            } catch (_: Exception) {}
+            val existingBytes = resolver.openInputStream(docUri)?.use { it.readBytes() } ?: ByteArray(0)
+            val combined = existingBytes + data
+            writeTruncatedBytes(docUri, combined)
+        } else {
+            writeTruncatedBytes(docUri, data)
+        }
+    }
+
+    private fun writeTruncatedBytes(docUri: Uri, data: ByteArray) {
+        val resolver = context.contentResolver
+        try {
+            resolver.openOutputStream(docUri, "wt")?.use { out ->
+                out.write(data)
+                out.flush()
+                return
+            }
+        } catch (_: Exception) {}
+        resolver.openOutputStream(docUri, "w")?.use { out ->
+            out.write(data)
+            out.flush()
+        } ?: throw IllegalStateException("Impossible d'ouvrir le fichier SAF en écriture.")
+    }
+
+    internal fun resolveFileToLocalTemp(rawPath: String): Pair<File, Boolean> {
+        val trimmed = rawPath.trim()
+        if (trimmed.isEmpty()) throw IllegalArgumentException("path est obligatoire.")
+        if (trimmed.startsWith("${context.cacheDir.canonicalPath}${File.separator}")) {
+            val cached = File(trimmed).canonicalFile
+            if (!cached.exists() || !cached.isFile) {
+                throw IllegalArgumentException("Fichier introuvable : $trimmed")
+            }
+            return Pair(cached, false)
+        }
+        val (_, _, node) = resolveExistingSafNode(trimmed)
+        if (node.isDir) {
+            throw IllegalArgumentException("$trimmed est un dossier.")
+        }
+        val ext = node.name.substringAfterLast('.', "tmp")
+        val tmp = File(context.cacheDir, "vision_${System.currentTimeMillis()}.$ext")
+        context.contentResolver.openInputStream(node.uri)?.use { input ->
+            tmp.outputStream().use { output -> input.copyTo(output, bufferSize = 16384) }
+        } ?: throw IllegalStateException("Impossible de lire $trimmed")
+        return Pair(tmp, true)
+    }
+
+    internal fun writeBytesToSafOrCache(
+        outputPath: String?,
+        defaultFileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+    ): Map<String, Any?> {
+        val target = outputPath?.trim().orEmpty()
+        if (target.isNotEmpty()) {
+            val (root, segs) = resolveSafRootAndSegments(target)
+            if (!root.writable) {
+                throw SecurityException("Dossier SAF en lecture seule (${root.label}).")
+            }
+            if (segs.isEmpty()) {
+                throw IllegalArgumentException("Nom de fichier requis dans ${root.label}.")
+            }
+            val resolver = context.contentResolver
+            var currentDocId = root.rootDocId
+            val pathParts = mutableListOf(root.label)
+            for (i in 0 until segs.lastIndex) {
+                val seg = segs[i]
+                val existing = findChildByName(listSafChildren(root.treeUri, currentDocId), seg)
+                if (existing != null) {
+                    currentDocId = existing.docId
+                } else {
+                    val parentUri = DocumentsContract.buildDocumentUriUsingTree(root.treeUri, currentDocId)
+                    val created = DocumentsContract.createDocument(
+                        resolver,
+                        parentUri,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        seg,
+                    ) ?: throw IllegalStateException("Impossible de créer $seg")
+                    currentDocId = DocumentsContract.getDocumentId(created)
+                }
+                pathParts.add(seg)
+            }
+            val name = segs.last()
+            val existingFile = findChildByName(listSafChildren(root.treeUri, currentDocId), name)
+            val docUri = existingFile?.uri ?: DocumentsContract.createDocument(
+                resolver,
+                DocumentsContract.buildDocumentUriUsingTree(root.treeUri, currentDocId),
+                inferMimeType(name, fallback = mimeType),
+                name,
+            ) ?: throw IllegalStateException("Impossible de créer $name")
+            writeTruncatedBytes(docUri, bytes)
+            pathParts.add(name)
+            return mapOf(
+                "status" to "written",
+                "path" to pathParts.joinToString("/"),
+                "uri" to docUri.toString(),
+                "sizeBytes" to bytes.size,
+            )
+        }
+        val outDir = File(context.cacheDir, "generated").apply { mkdirs() }
+        val file = File(outDir, defaultFileName)
+        file.writeBytes(bytes)
+        return mapOf(
+            "status" to "written",
+            "path" to file.absolutePath,
+            "sizeBytes" to bytes.size,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Play-Store-safe Device Security & Telemetry Audit
+    // -------------------------------------------------------------------------
+
     private fun getDeviceAudit(): Map<String, Any?> {
         val batteryIntent = context.registerReceiver(
             null,
@@ -238,6 +894,7 @@ class DeviceHarnessBridge(
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val pct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt() else -1
         val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
 
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
@@ -258,34 +915,7 @@ class DeviceHarnessBridge(
         if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) transports.add("cellular")
         if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) transports.add("ethernet")
         val vpnActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-
-        val packages = installedPackagesWithPermissions()
-        var userCount = 0
-        var systemCount = 0
-        val sensitiveUserApps = mutableListOf<Map<String, Any?>>()
-        val pm = context.packageManager
-
-        for (pkg in packages) {
-            val appInfo = pkg.applicationInfo
-            val isSystem = appInfo != null &&
-                (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            if (isSystem) {
-                systemCount++
-                continue
-            }
-            userCount++
-            val grantedSensitive = extractGrantedSensitivePermissions(pkg)
-            if (grantedSensitive.isNotEmpty() && sensitiveUserApps.size < 25) {
-                val label = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: pkg.packageName
-                sensitiveUserApps.add(
-                    mapOf(
-                        "packageName" to pkg.packageName,
-                        "label" to label,
-                        "permissions" to grantedSensitive,
-                    ),
-                )
-            }
-        }
+        val metered = cm?.isActiveNetworkMetered ?: false
 
         return mapOf(
             "device" to mapOf(
@@ -299,6 +929,7 @@ class DeviceHarnessBridge(
             "battery" to mapOf(
                 "levelPercent" to pct,
                 "isCharging" to (plugged != 0),
+                if (tempTenths > 0) "temperatureC" to (tempTenths / 10.0) else "temperatureC" to null,
             ),
             "memory" to mapOf(
                 "totalMb" to (memInfo.totalMem / (1024L * 1024L)),
@@ -307,245 +938,30 @@ class DeviceHarnessBridge(
             ),
             "storage" to mapOf(
                 "rootPath" to storageRoot.absolutePath,
-                "totalGb" to String.format("%.1f", totalBytes / 1_073_741_824.0),
-                "freeGb" to String.format("%.1f", availBytes / 1_073_741_824.0),
+                "totalGb" to String.format(Locale.US, "%.1f", totalBytes / 1_073_741_824.0),
+                "freeGb" to String.format(Locale.US, "%.1f", availBytes / 1_073_741_824.0),
                 "usedPercent" to usedPct,
-                "allFilesGranted" to hasAllFilesAccess(),
+                "authorizedSafFolders" to listSafFolders(),
             ),
             "network" to mapOf(
                 "transports" to transports,
                 "vpnActive" to vpnActive,
+                "metered" to metered,
             ),
-            "appsSummary" to mapOf(
-                "totalCount" to packages.size,
-                "userAppCount" to userCount,
-                "systemAppCount" to systemCount,
-                "sensitiveUserApps" to sensitiveUserApps,
-            ),
+            "permissions" to getPermissionsStatus(),
         )
     }
 
-    private fun listInstalledApps(
-        includeSystem: Boolean,
-        query: String,
-        limit: Int,
-    ): List<Map<String, Any?>> {
-        val pm = context.packageManager
-        val q = query.trim().lowercase()
-        val packages = installedPackagesWithPermissions()
-        val out = mutableListOf<Map<String, Any?>>()
-
-        for (pkg in packages) {
-            val appInfo = pkg.applicationInfo
-            val isSystem = appInfo != null &&
-                (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            if (!includeSystem && isSystem) continue
-            val label = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: pkg.packageName
-            if (q.isNotEmpty() &&
-                !label.lowercase().contains(q) &&
-                !pkg.packageName.lowercase().contains(q)
-            ) {
-                continue
-            }
-            out.add(
-                mapOf(
-                    "packageName" to pkg.packageName,
-                    "label" to label,
-                    "versionName" to (pkg.versionName ?: ""),
-                    "isSystem" to isSystem,
-                    "firstInstallTime" to pkg.firstInstallTime,
-                    "lastUpdateTime" to pkg.lastUpdateTime,
-                    "grantedSensitivePermissions" to extractGrantedSensitivePermissions(pkg),
-                ),
-            )
-            if (out.size >= limit) break
-        }
-        return out.sortedBy { (it["label"] as? String)?.lowercase() ?: "" }
-    }
-
-    private fun installedPackagesWithPermissions(): List<PackageInfo> {
-        val pm = context.packageManager
-        return if (Build.VERSION.SDK_INT >= 33) {
-            pm.getInstalledPackages(
-                PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
-        }
-    }
-
-    private fun extractGrantedSensitivePermissions(pkg: PackageInfo): List<String> {
-        val perms = pkg.requestedPermissions ?: return emptyList()
-        val flags = pkg.requestedPermissionsFlags ?: return emptyList()
-        val out = mutableListOf<String>()
-        val watch = setOf(
-            Manifest.permission.CAMERA,
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.READ_CALENDAR,
-            Manifest.permission.WRITE_CALENDAR,
-            Manifest.permission.READ_CONTACTS,
-            Manifest.permission.READ_SMS,
-            Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.MANAGE_EXTERNAL_STORAGE,
-            Manifest.permission.POST_NOTIFICATIONS,
-        )
-        for (i in perms.indices) {
-            val name = perms[i]
-            val granted = i < flags.size &&
-                (flags[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
-            if (granted && watch.contains(name)) {
-                out.add(name.removePrefix("android.permission."))
-            }
-        }
-        return out
-    }
-
-    private fun resolveStorageFile(rawPath: String): File {
-        if (!hasAllFilesAccess()) {
-            throw SecurityException(
-                "Accès complet au stockage non accordé. Ouvrez Vault -> Phone Harness -> Stockage complet.",
-            )
-        }
-        val root = Environment.getExternalStorageDirectory().canonicalFile
-        val trimmed = rawPath.trim()
-        val candidate = if (trimmed.isEmpty() || trimmed == "/") {
-            root
-        } else if (trimmed.startsWith("/")) {
-            File(trimmed).canonicalFile
-        } else {
-            File(root, trimmed).canonicalFile
-        }
-        if (candidate.path != root.path && !candidate.path.startsWith("${root.path}${File.separator}")) {
-            throw SecurityException("Chemin hors du stockage utilisateur (${root.path}) refusé.")
-        }
-        return candidate
-    }
-
-    private fun listFiles(rawPath: String, maxEntries: Int): Map<String, Any?> {
-        val dir = resolveStorageFile(rawPath)
-        if (!dir.exists() || !dir.isDirectory) {
-            throw IllegalArgumentException("Dossier introuvable : ${dir.path}")
-        }
-        val children = (dir.listFiles() ?: emptyArray())
-            .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
-        val entries = children.take(maxEntries).map { f ->
-            mapOf(
-                "name" to f.name,
-                "path" to f.absolutePath,
-                "isDir" to f.isDirectory,
-                "sizeBytes" to if (f.isFile) f.length() else 0L,
-                "modifiedMs" to f.lastModified(),
-            )
-        }
-        return mapOf(
-            "path" to dir.absolutePath,
-            "totalChildren" to children.size,
-            "truncated" to (children.size > maxEntries),
-            "entries" to entries,
-        )
-    }
-
-    private fun searchFiles(
-        rootPath: String,
-        query: String,
-        extension: String,
-        minSizeBytes: Long,
-        limit: Int,
-    ): List<Map<String, Any?>> {
-        val root = resolveStorageFile(rootPath)
-        if (!root.exists() || !root.isDirectory) {
-            throw IllegalArgumentException("Dossier introuvable : ${root.path}")
-        }
-        val q = query.trim().lowercase()
-        val ext = extension.trim().lowercase().removePrefix(".")
-        val matches = mutableListOf<Map<String, Any?>>()
-        var visitedDirs = 0
-
-        fun walk(dir: File, depth: Int) {
-            if (depth > 5 || matches.size >= limit || visitedDirs >= 400) return
-            visitedDirs++
-            val list = dir.listFiles() ?: return
-            for (f in list) {
-                if (matches.size >= limit) return
-                if (f.isDirectory) {
-                    if (f.name == "Android" && depth == 0) continue
-                    walk(f, depth + 1)
-                } else if (f.isFile) {
-                    if (f.length() < minSizeBytes) continue
-                    if (q.isNotEmpty() && !f.name.lowercase().contains(q)) continue
-                    if (ext.isNotEmpty() && f.extension.lowercase() != ext) continue
-                    matches.add(
-                        mapOf(
-                            "name" to f.name,
-                            "path" to f.absolutePath,
-                            "sizeBytes" to f.length(),
-                            "modifiedMs" to f.lastModified(),
-                        ),
-                    )
-                }
-            }
-        }
-
-        walk(root, 0)
-        return matches
-    }
-
-    private fun readTextFile(rawPath: String, maxChars: Int): Map<String, Any?> {
-        val file = resolveStorageFile(rawPath)
-        if (!file.exists() || !file.isFile) {
-            throw IllegalArgumentException("Fichier introuvable : ${file.path}")
-        }
-        val maxReadBytes = (maxChars * 4L).coerceAtMost(262_144L).toInt()
-        val bytes = file.inputStream().use { input ->
-            val buf = ByteArray(maxReadBytes)
-            val n = input.read(buf)
-            if (n <= 0) ByteArray(0) else buf.copyOf(n)
-        }
-        val full = String(bytes, Charsets.UTF_8)
-        val truncated = file.length() > maxReadBytes || full.length > maxChars
-        val content = if (full.length > maxChars) full.substring(0, maxChars) else full
-        return mapOf(
-            "path" to file.absolutePath,
-            "sizeBytes" to file.length(),
-            "truncated" to truncated,
-            "content" to content,
-        )
-    }
-
-    private fun writeTextFile(rawPath: String, content: String, append: Boolean): Map<String, Any?> {
-        val file = resolveStorageFile(rawPath)
-        file.parentFile?.mkdirs()
-        if (append && file.exists()) {
-            file.appendText(content, Charsets.UTF_8)
-        } else {
-            file.writeText(content, Charsets.UTF_8)
-        }
-        return mapOf(
-            "status" to "written",
-            "path" to file.absolutePath,
-            "sizeBytes" to file.length(),
-        )
-    }
+    // -------------------------------------------------------------------------
+    // Android Calendar (CalendarContract)
+    // -------------------------------------------------------------------------
 
     private fun ensureCalendarPermission(write: Boolean) {
-        val readOk = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_CALENDAR,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!readOk) {
+        if (!hasPermission(Manifest.permission.READ_CALENDAR)) {
             throw SecurityException("Permission READ_CALENDAR refusée. Autorisez le calendrier dans Vault.")
         }
-        if (write) {
-            val writeOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.WRITE_CALENDAR,
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!writeOk) {
-                throw SecurityException("Permission WRITE_CALENDAR refusée. Autorisez le calendrier dans Vault.")
-            }
+        if (write && !hasPermission(Manifest.permission.WRITE_CALENDAR)) {
+            throw SecurityException("Permission WRITE_CALENDAR refusée. Autorisez le calendrier dans Vault.")
         }
     }
 

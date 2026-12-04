@@ -110,7 +110,13 @@ class LocalToolsRegistry {
       tools.addAll(_businessApiToolDefinitions);
     }
     tools.addAll(_appManagementToolDefinitions);
-    tools.addAll(_deviceToolDefinitions);
+    final deviceStatus = await _deviceHarness.getPermissionsStatus();
+    for (final dt in _deviceToolDefinitions) {
+      final domain = _deviceToolDomain[dt.name];
+      if (domain == null || deviceStatus.isDomainActive(domain)) {
+        tools.add(dt);
+      }
+    }
     tools.addAll(_webAndScriptToolDefinitions);
     if (miniGamesRepository != null) {
       tools.addAll(_miniGameToolDefinitions);
@@ -370,7 +376,7 @@ class LocalToolsRegistry {
         'web_scrape' => _execWebScrape(args),
         'local_translate' => _execLocalTranslate(args),
         'device_audit_overview' => _execDeviceAudit(),
-        'device_list_apps' => _execDeviceListApps(args),
+        'device_files_roots' => _execDeviceFilesRoots(),
         'device_files_list' => _execDeviceFilesList(args),
         'device_files_search' => _execDeviceFilesSearch(args),
         'device_files_read_text' => _execDeviceFilesReadText(args),
@@ -1906,7 +1912,7 @@ class LocalToolsRegistry {
   ];
 
   // ---------------------------------------------------------------------------
-  // Local Phone Harness (Audit, Installed Apps, User Storage Files, Calendar)
+  // Local Phone Harness (Audit, SAF Storage, Calendar & Modular Domains)
   // ---------------------------------------------------------------------------
 
   Future<String> _execDeviceAudit() async {
@@ -1914,13 +1920,9 @@ class LocalToolsRegistry {
     return jsonEncode(audit);
   }
 
-  Future<String> _execDeviceListApps(Map<String, dynamic> args) async {
-    final apps = await _deviceHarness.listInstalledApps(
-      includeSystem: args['include_system'] == true,
-      query: args['query']?.toString() ?? '',
-      limit: ((args['limit'] as num?)?.toInt() ?? 60).clamp(1, 300),
-    );
-    return jsonEncode(apps);
+  Future<String> _execDeviceFilesRoots() async {
+    final roots = await _deviceHarness.listSafFolders();
+    return jsonEncode(roots);
   }
 
   Future<String> _execDeviceFilesList(Map<String, dynamic> args) async {
@@ -2016,32 +2018,37 @@ class LocalToolsRegistry {
     return jsonEncode(created);
   }
 
+  static const _deviceToolDomain = <String, DeviceHarnessDomain>{
+    'device_audit_overview': DeviceHarnessDomain.audit,
+    'device_files_roots': DeviceHarnessDomain.files,
+    'device_files_list': DeviceHarnessDomain.files,
+    'device_files_search': DeviceHarnessDomain.files,
+    'device_files_read_text': DeviceHarnessDomain.files,
+    'device_files_write_text': DeviceHarnessDomain.files,
+    'device_calendar_list': DeviceHarnessDomain.calendar,
+    'device_calendar_events': DeviceHarnessDomain.calendar,
+    'device_calendar_create_event': DeviceHarnessDomain.calendar,
+  };
+
   static const _deviceToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'device_audit_overview',
       description:
-          'Audit this Android phone locally: OS & security patch level, battery, RAM, user storage quota, active Wi-Fi/Cellular/VPN network transports, and summary of installed apps with sensitive permissions.',
+          'Audit this Android phone locally: OS & security patch level, battery, RAM, storage quota + authorized SAF folders, active Wi-Fi/Cellular/VPN network transports, and granted Noklyr permissions.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localDevice,
     ),
     HarnessToolDefinition(
-      name: 'device_list_apps',
+      name: 'device_files_roots',
       description:
-          'List applications installed on this Android phone with package names, versions, timestamps, and granted sensitive permissions for phone security audits.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'include_system': {'type': 'boolean'},
-          'query': {'type': 'string'},
-          'limit': {'type': 'integer'},
-        },
-      },
+          'List user-authorized SAF storage directories (with label, uri, writable flag) available for reading and writing files.',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localDevice,
     ),
     HarnessToolDefinition(
       name: 'device_files_list',
       description:
-          'List files and subdirectories in the phone user storage (/storage/emulated/0 by default, or relative path such as "Download" or "Documents").',
+          'List authorized SAF roots (path="") or files and subdirectories inside an authorized SAF directory (e.g. "Documents" or "Download/notes").',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2054,7 +2061,7 @@ class LocalToolsRegistry {
     HarnessToolDefinition(
       name: 'device_files_search',
       description:
-          'Search files across phone user storage by filename substring, file extension (e.g. "pdf", "apk", "log"), or minimum size in bytes.',
+          'Search files across authorized SAF folders by filename substring, extension (e.g. "pdf", "md", "log"), or minimum size in bytes.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2069,7 +2076,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_files_read_text',
-      description: 'Read a text/config/log file inside phone user storage.',
+      description: 'Read a text/config/log file inside an authorized SAF folder.',
       inputSchema: {
         'type': 'object',
         'properties': {

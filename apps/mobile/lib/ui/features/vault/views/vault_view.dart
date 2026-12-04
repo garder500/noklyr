@@ -549,17 +549,55 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
     }
   }
 
-  Future<void> _requestStorage() async {
+  Future<void> _pickSafFolder() async {
     try {
-      await _service.requestStorageAllFiles();
+      final next = await _service.pickSafFolder();
+      if (!mounted) return;
+      setState(() => _status = next);
     } catch (_) {}
   }
 
-  Future<void> _requestCalendar() async {
+  Future<void> _removeSafFolder(String uri) async {
     try {
-      await _service.requestCalendarPermissions();
+      final next = await _service.removeSafFolder(uri);
+      if (!mounted) return;
+      setState(() => _status = next);
+    } catch (_) {}
+  }
+
+  Future<void> _requestDomainPermission(DeviceHarnessDomain domain) async {
+    try {
+      switch (domain) {
+        case DeviceHarnessDomain.files:
+          await _pickSafFolder();
+          return;
+        case DeviceHarnessDomain.calendar:
+          await _service.requestCalendarPermissions();
+        case DeviceHarnessDomain.contacts:
+          await _service.requestContactsPermissions();
+        case DeviceHarnessDomain.location:
+          await _service.requestLocationPermission();
+        case DeviceHarnessDomain.audit:
+        case DeviceHarnessDomain.system:
+        case DeviceHarnessDomain.vision:
+          break;
+      }
     } catch (_) {}
     await _refresh();
+  }
+
+  Future<void> _toggleDomain(DeviceHarnessDomain domain) async {
+    final status = _status ?? const DevicePermissionsStatus();
+    if (!status.hasPermissionFor(domain)) {
+      await _requestDomainPermission(domain);
+      return;
+    }
+    final nextEnabled = !status.isUserEnabled(domain);
+    try {
+      final next = await _service.setDomainEnabled(domain, nextEnabled);
+      if (!mounted) return;
+      setState(() => _status = next);
+    } catch (_) {}
   }
 
   Future<void> _openAssistantSettings() async {
@@ -613,13 +651,20 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
     }
   }
 
+  IconData _iconForDomain(DeviceHarnessDomain d) => switch (d) {
+        DeviceHarnessDomain.audit => Icons.monitor_heart_outlined,
+        DeviceHarnessDomain.files => Icons.folder_open_rounded,
+        DeviceHarnessDomain.calendar => Icons.calendar_month_rounded,
+        DeviceHarnessDomain.contacts => Icons.contacts_outlined,
+        DeviceHarnessDomain.location => Icons.my_location_rounded,
+        DeviceHarnessDomain.system => Icons.tune_rounded,
+        DeviceHarnessDomain.vision => Icons.qr_code_scanner_rounded,
+      };
+
   @override
   Widget build(BuildContext context) {
-    final status = _status;
-    final calendarGranted =
-        status != null && status.calendarRead && status.calendarWrite;
-    final storageGranted = status?.storageAllFiles ?? false;
-    final assistantActive = status?.isDefaultAssistant ?? false;
+    final status = _status ?? const DevicePermissionsStatus();
+    final assistantActive = status.isDefaultAssistant;
     final wakeActive = _wakeConfig.enabled || _wakeConfig.running;
 
     return NoklyrSurfaceCard(
@@ -649,27 +694,94 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
           ),
           const SizedBox(height: 4),
           Text(
-            'Audit local Android : applications installées, fichiers (/storage/emulated/0), calendrier et Assistant par défaut.',
+            'Cockpit modulaire 100% Play Store : seuls les domaines actifs et autorisés sont exposés au LLM.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          _PermissionActionRow(
-            icon: Icons.folder_open_rounded,
-            title: 'Stockage complet',
-            subtitle: 'Accès fichiers (/storage/emulated/0)',
-            granted: storageGranted,
-            actionLabel: storageGranted ? 'Autorisé' : 'Autoriser',
-            onAction: _requestStorage,
+
+          // SAF Multi-Folder Picker section
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Dossiers SAF autorisés (${status.safFolders.length})',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              NoklyrStatusPill(
+                label: '+ Ajouter un dossier',
+                tone: NoklyrTone.accent,
+                onTap: _pickSafFolder,
+              ),
+            ],
           ),
-          const Divider(height: 16),
-          _PermissionActionRow(
-            icon: Icons.calendar_month_rounded,
-            title: 'Calendrier Android',
-            subtitle: 'Lecture & création d’événements',
-            granted: calendarGranted,
-            actionLabel: calendarGranted ? 'Autorisé' : 'Autoriser',
-            onAction: _requestCalendar,
-          ),
+          const SizedBox(height: 6),
+          if (status.safFolders.isEmpty)
+            Text(
+              'Aucun dossier autorisé — ajoutez Documents ou Download pour activer les outils fichiers.',
+              style: NoklyrTheme.monoStyle(context, fontSize: 11),
+            )
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final folder in status.safFolders)
+                  InputChip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(
+                      folder.writable
+                          ? Icons.folder_open_rounded
+                          : Icons.lock_outline_rounded,
+                      size: 14,
+                    ),
+                    label: Text(
+                      folder.writable
+                          ? folder.label
+                          : '${folder.label} (RO)',
+                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                    ),
+                    onDeleted: () => _removeSafFolder(folder.uri),
+                  ),
+              ],
+            ),
+          const Divider(height: 20),
+
+          // Modular Domain Kill-Switches
+          for (var i = 0; i < DeviceHarnessDomain.values.length; i++) ...[
+            if (i > 0) const Divider(height: 14),
+            Builder(
+              builder: (context) {
+                final domain = DeviceHarnessDomain.values[i];
+                final hasPerm = status.hasPermissionFor(domain);
+                final active = status.isDomainActive(domain);
+                final label = !hasPerm
+                    ? (domain == DeviceHarnessDomain.files
+                        ? '+ Dossier'
+                        : 'Autoriser')
+                    : active
+                        ? 'Actif'
+                        : 'Coupé';
+                final tone = !hasPerm
+                    ? NoklyrTone.warning
+                    : active
+                        ? NoklyrTone.success
+                        : NoklyrTone.neutral;
+                return _PermissionActionRow(
+                  icon: _iconForDomain(domain),
+                  title: domain.label,
+                  subtitle: domain.description,
+                  granted: active,
+                  pillToneOverride: tone,
+                  actionLabel: label,
+                  onAction: () => _toggleDomain(domain),
+                );
+              },
+            ),
+          ],
+
           const Divider(height: 16),
           _PermissionActionRow(
             icon: Icons.assistant_rounded,
@@ -729,6 +841,7 @@ class _PermissionActionRow extends StatelessWidget {
     required this.granted,
     required this.actionLabel,
     required this.onAction,
+    this.pillToneOverride,
   });
 
   final IconData icon;
@@ -737,6 +850,7 @@ class _PermissionActionRow extends StatelessWidget {
   final bool granted;
   final String actionLabel;
   final VoidCallback onAction;
+  final NoklyrTone? pillToneOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -764,7 +878,9 @@ class _PermissionActionRow extends StatelessWidget {
         const SizedBox(width: 8),
         NoklyrStatusPill(
           label: actionLabel,
-          tone: granted ? NoklyrTone.success : NoklyrTone.warning,
+          tone:
+              pillToneOverride ??
+              (granted ? NoklyrTone.success : NoklyrTone.warning),
           showDot: true,
           onTap: onAction,
         ),

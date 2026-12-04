@@ -127,7 +127,7 @@ class CodeModeCatalog {
     'web_scrape': ('noklyr.web', 'scrape'),
     'local_translate': ('noklyr.web', 'translate'),
     'device_audit_overview': ('noklyr.device', 'auditOverview'),
-    'device_list_apps': ('noklyr.device', 'listApps'),
+    'device_files_roots': ('noklyr.device', 'filesRoots'),
     'device_files_list': ('noklyr.device', 'listFiles'),
     'device_files_search': ('noklyr.device', 'searchFiles'),
     'device_files_read_text': ('noklyr.device', 'readTextFile'),

@@ -69,6 +69,9 @@ class MainActivity : FlutterActivity() {
         private const val REQ_CAMERA_LIVE_PERMISSION = 4105
         private const val REQ_CALENDAR_PERMISSION = 4106
         private const val REQ_WAKE_WORD_MIC = 4107
+        private const val REQ_SAF_FOLDER = 4108
+        private const val REQ_CONTACTS_PERMISSION = 4109
+        private const val REQ_DEVICE_LOCATION_PERMISSION = 4110
 
         const val ACTION_NOKLYR_ASSIST = "com.noklyr.app.ACTION_ASSIST"
         const val ACTION_NOKLYR_WAKE = "com.noklyr.app.ACTION_WAKE"
@@ -112,6 +115,9 @@ class MainActivity : FlutterActivity() {
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
     private var pendingCalendarResult: MethodChannel.Result? = null
+    private var pendingSafResult: MethodChannel.Result? = null
+    private var pendingContactsResult: MethodChannel.Result? = null
+    private var pendingDeviceLocationResult: MethodChannel.Result? = null
     private var wakeWordChannel: MethodChannel? = null
     private var pendingWakeEnableResult: MethodChannel.Result? = null
     private var pendingAssistLaunch: Map<String, Any?>? = null
@@ -311,34 +317,107 @@ class MainActivity : FlutterActivity() {
         webViewBridge = WebViewBridge(applicationContext, webViewChannel)
         mlKitBridge = MlKitNativeBridge(applicationContext)
         localLlmBridge = LocalLlmBridge(applicationContext)
-        deviceHarnessBridge = DeviceHarnessBridge(applicationContext, scope)
+        deviceHarnessBridge = DeviceHarnessBridge(applicationContext, scope, mlKitBridge)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceHarnessChannelName)
             .setMethodCallHandler { call, result ->
-                if (call.method == "requestCalendarPermissions") {
-                    val readOk = ContextCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.READ_CALENDAR,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    val writeOk = ContextCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.WRITE_CALENDAR,
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (readOk && writeOk) {
-                        result.success(mapOf("read" to true, "write" to true))
-                    } else {
-                        pendingCalendarResult = result
-                        ActivityCompat.requestPermissions(
+                when (call.method) {
+                    "requestCalendarPermissions" -> {
+                        val readOk = ContextCompat.checkSelfPermission(
                             this,
-                            arrayOf(
-                                Manifest.permission.READ_CALENDAR,
-                                Manifest.permission.WRITE_CALENDAR,
-                            ),
-                            REQ_CALENDAR_PERMISSION,
-                        )
+                            Manifest.permission.READ_CALENDAR,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val writeOk = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.WRITE_CALENDAR,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (readOk && writeOk) {
+                            result.success(mapOf("read" to true, "write" to true))
+                        } else {
+                            pendingCalendarResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(
+                                    Manifest.permission.READ_CALENDAR,
+                                    Manifest.permission.WRITE_CALENDAR,
+                                ),
+                                REQ_CALENDAR_PERMISSION,
+                            )
+                        }
                     }
-                } else {
-                    deviceHarnessBridge.handle(call, result)
+
+                    "requestContactsPermissions" -> {
+                        val readOk = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.READ_CONTACTS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val writeOk = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.WRITE_CONTACTS,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (readOk && writeOk) {
+                            result.success(mapOf("read" to true, "write" to true))
+                        } else {
+                            pendingContactsResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(
+                                    Manifest.permission.READ_CONTACTS,
+                                    Manifest.permission.WRITE_CONTACTS,
+                                ),
+                                REQ_CONTACTS_PERMISSION,
+                            )
+                        }
+                    }
+
+                    "requestLocationPermission" -> {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                        ) == PackageManager.PERMISSION_GRANTED ||
+                            ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            result.success(mapOf("granted" to true))
+                        } else {
+                            pendingDeviceLocationResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                                REQ_DEVICE_LOCATION_PERMISSION,
+                            )
+                        }
+                    }
+
+                    "pickSafFolder" -> {
+                        if (pendingSafResult != null) {
+                            result.error("BUSY", "Un sélecteur de dossier SAF est déjà ouvert", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingSafResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+                            )
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQ_SAF_FOLDER)
+                        } catch (e: Exception) {
+                            pendingSafResult = null
+                            result.error("SAF_ERROR", e.message ?: "Impossible d'ouvrir SAF", null)
+                        }
+                    }
+
+                    else -> deviceHarnessBridge.handle(call, result)
                 }
             }
 
@@ -1248,6 +1327,16 @@ class MainActivity : FlutterActivity() {
             } else {
                 res?.success(null)
             }
+        } else if (requestCode == REQ_SAF_FOLDER) {
+            val res = pendingSafResult
+            pendingSafResult = null
+            val treeUri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            val status = if (treeUri != null) {
+                deviceHarnessBridge.registerSafTreeUri(treeUri)
+            } else {
+                deviceHarnessBridge.getPermissionsStatus()
+            }
+            res?.success(status)
         }
     }
 
@@ -1319,6 +1408,32 @@ class MainActivity : FlutterActivity() {
                 }
                 pendingWakeEnableResult?.success(WakeWordService.getConfig(applicationContext))
                 pendingWakeEnableResult = null
+            }
+
+            REQ_CONTACTS_PERMISSION -> {
+                val readOk = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.READ_CONTACTS,
+                ) == PackageManager.PERMISSION_GRANTED
+                val writeOk = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.WRITE_CONTACTS,
+                ) == PackageManager.PERMISSION_GRANTED
+                pendingContactsResult?.success(mapOf("read" to readOk, "write" to writeOk))
+                pendingContactsResult = null
+            }
+
+            REQ_DEVICE_LOCATION_PERMISSION -> {
+                val locOk = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                pendingDeviceLocationResult?.success(mapOf("granted" to locOk))
+                pendingDeviceLocationResult = null
             }
         }
     }

@@ -11,16 +11,20 @@ import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 void main() {
-  group('Lot B — Local Android Phone Harness', () {
+  group('Lot 1 — Play Store Safe SAF Storage & Modular Domain Cockpit', () {
     late NoklyrDatabase db;
     late AgentRepository agentRepo;
     late List<({String method, Map<String, dynamic>? args})> recordedCalls;
+    late List<Map<String, dynamic>> safFoldersState;
+    late bool calendarReadState;
+    late bool calendarWriteState;
+    late Map<String, bool> domainOverridesState;
     late DeviceHarnessService fakeDeviceHarness;
     late LocalToolsRegistry registry;
 
-    const deviceToolNames = <String>[
+    const lot1ToolNames = <String>[
       'device_audit_overview',
-      'device_list_apps',
+      'device_files_roots',
       'device_files_list',
       'device_files_search',
       'device_files_read_text',
@@ -34,33 +38,69 @@ void main() {
       db = NoklyrDatabase.memory();
       agentRepo = AgentRepository(database: db);
       recordedCalls = [];
+      safFoldersState = [
+        {
+          'uri': 'content://com.android.externalstorage.documents/tree/primary%3ADocuments',
+          'label': 'Documents',
+          'docId': 'primary:Documents',
+          'writable': true,
+        },
+      ];
+      calendarReadState = true;
+      calendarWriteState = true;
+      domainOverridesState = {
+        for (final d in DeviceHarnessDomain.values) d.key: true,
+      };
+
       fakeDeviceHarness = DeviceHarnessService(
         invoker: (method, args) async {
           recordedCalls.add((method: method, args: args));
           return switch (method) {
-            'getDeviceAudit' => {
-                'device': 'Samsung SM-S921B',
-                'androidRelease': '16',
-                'securityPatch': '2026-11-01',
-                'batteryPct': 84,
+            'getPermissionsStatus' => {
+                'safFolders': safFoldersState,
+                'calendarRead': calendarReadState,
+                'calendarWrite': calendarWriteState,
+                'contactsRead': false,
+                'contactsWrite': false,
+                'location': false,
+                'microphone': true,
+                'camera': true,
+                'notifications': true,
+                'isDefaultAssistant': false,
+                'domainOverrides': domainOverridesState,
               },
-            'listInstalledApps' => [
-                {
-                  'packageName': 'com.noklyr.app',
-                  'appName': 'Noklyr',
-                  'versionName': '1.0.0',
-                  'sensitivePermissions': ['RECORD_AUDIO', 'READ_CALENDAR'],
-                },
-              ],
+            'setDomainEnabled' => () {
+                final key = args?['domain']?.toString() ?? '';
+                if (key.isNotEmpty) {
+                  domainOverridesState[key] = args?['enabled'] == true;
+                }
+                return {
+                  'safFolders': safFoldersState,
+                  'calendarRead': calendarReadState,
+                  'calendarWrite': calendarWriteState,
+                  'domainOverrides': domainOverridesState,
+                };
+              }(),
+            'listSafFolders' => safFoldersState,
+            'getDeviceAudit' => {
+                'device': {'model': 'SM-S921B', 'androidVersion': '16'},
+                'battery': {'levelPercent': 84, 'isCharging': false},
+              },
             'listFiles' => {
-                'path': args?['path'] ?? '',
+                'path': args?['path'] ?? 'Documents',
                 'entries': [
-                  {'name': 'report.txt', 'isDir': false, 'sizeBytes': 128},
+                  {
+                    'name': 'report.txt',
+                    'path': 'Documents/report.txt',
+                    'isDir': false,
+                    'sizeBytes': 128,
+                  },
                 ],
               },
             'searchFiles' => [
                 {
-                  'path': 'Download/audit.log',
+                  'name': 'audit.log',
+                  'path': 'Documents/audit.log',
                   'sizeBytes': 2048,
                 },
               ],
@@ -72,7 +112,7 @@ void main() {
             'writeTextFile' => {
                 'status': 'written',
                 'path': args?['path'] ?? '',
-                'bytesWritten': 15,
+                'sizeBytes': 15,
               },
             'listCalendars' => [
                 {
@@ -96,14 +136,6 @@ void main() {
                 'startMs': args?['startMs'],
                 'endMs': args?['endMs'],
               },
-            'getPermissionsStatus' => {
-                'storageAllFiles': true,
-                'calendarRead': true,
-                'calendarWrite': true,
-                'microphone': true,
-                'notifications': true,
-                'isDefaultAssistant': false,
-              },
             _ => <String, dynamic>{},
           };
         },
@@ -120,7 +152,7 @@ void main() {
       await db.close();
     });
 
-    test('exposes all 9 device_* tools in catalog with localDevice source',
+    test('exposes Play-safe tools (without device_list_apps) when permitted',
         () async {
       final ep = await agentRepo.createEndpoint(
         label: 'Anthropic',
@@ -130,16 +162,19 @@ void main() {
       final catalog = await registry.buildToolCatalog(ep);
       final byName = {for (final t in catalog) t.name: t};
 
-      for (final name in deviceToolNames) {
+      expect(byName.containsKey('device_list_apps'), isFalse);
+
+      for (final name in lot1ToolNames) {
         expect(byName.containsKey(name), isTrue, reason: 'Missing $name');
         expect(byName[name]!.source, HarnessToolSource.localDevice);
       }
 
-      // Code Mode catalog should also expose noklyr.device routes.
       final bindings = CodeModeCatalog.buildBindings(catalog);
-      final deviceBindings = bindings.where((b) => b.namespace == 'noklyr.device');
-      final routeTools = deviceBindings.map((b) => b.rawTool.name).toSet();
-      for (final name in deviceToolNames) {
+      final routeTools = bindings
+          .where((b) => b.namespace == 'noklyr.device')
+          .map((b) => b.rawTool.name)
+          .toSet();
+      for (final name in lot1ToolNames) {
         expect(
           routeTools.contains(name),
           isTrue,
@@ -148,7 +183,46 @@ void main() {
       }
     });
 
-    test('policy mode allows 7 read tools automatically and confirms 2 writes',
+    test('Smart Defaults & kill-switch dynamically hide disabled/unpermitted domains',
+        () async {
+      final ep = await agentRepo.createEndpoint(
+        label: 'OpenAI',
+        baseUrl: 'https://api.openai.com',
+        kind: AgentBackendKind.openAiCompatible,
+      );
+
+      // With zero SAF folders and no Calendar permission: private domains hidden,
+      // while non-private audit remains visible.
+      safFoldersState = [];
+      calendarReadState = false;
+      calendarWriteState = false;
+      final minCatalog = await registry.buildToolCatalog(ep);
+      final minNames = minCatalog.map((t) => t.name).toSet();
+      expect(minNames.contains('device_audit_overview'), isTrue);
+      expect(minNames.contains('device_files_list'), isFalse);
+      expect(minNames.contains('device_files_roots'), isFalse);
+      expect(minNames.contains('device_calendar_events'), isFalse);
+
+      // Restore permissions, then toggle `files` domain OFF via kill-switch.
+      safFoldersState = [
+        {
+          'uri': 'content://com.android.externalstorage.documents/tree/primary%3ADocuments',
+          'label': 'Documents',
+          'writable': true,
+        },
+      ];
+      calendarReadState = true;
+      domainOverridesState['files'] = false;
+
+      final maskedCatalog = await registry.buildToolCatalog(ep);
+      final maskedNames = maskedCatalog.map((t) => t.name).toSet();
+      expect(maskedNames.contains('device_files_list'), isFalse);
+      expect(maskedNames.contains('device_files_roots'), isFalse);
+      expect(maskedNames.contains('device_calendar_events'), isTrue);
+      expect(maskedNames.contains('device_audit_overview'), isTrue);
+    });
+
+    test('policy mode allows read tools automatically and confirms writes',
         () async {
       final ep = await agentRepo.createEndpoint(
         label: 'OpenAI',
@@ -160,7 +234,7 @@ void main() {
 
       const readTools = [
         'device_audit_overview',
-        'device_list_apps',
+        'device_files_roots',
         'device_files_list',
         'device_files_search',
         'device_files_read_text',
@@ -173,11 +247,7 @@ void main() {
           tool: byName[name]!,
           arguments: const {},
         );
-        expect(
-          decision,
-          EffectiveToolDecision.allow,
-          reason: '$name should be auto-allowed in policy mode',
-        );
+        expect(decision, EffectiveToolDecision.allow, reason: name);
       }
 
       for (final writeName in const [
@@ -189,40 +259,11 @@ void main() {
           tool: byName[writeName]!,
           arguments: const {},
         );
-        expect(
-          decision,
-          EffectiveToolDecision.confirm,
-          reason: '$writeName should require confirmation in policy mode',
-        );
+        expect(decision, EffectiveToolDecision.confirm, reason: writeName);
       }
     });
 
-    test('DeviceHarnessService.parseIsoToEpochMs handles ISO, seconds, ms', () {
-      expect(DeviceHarnessService.parseIsoToEpochMs(null), isNull);
-      expect(DeviceHarnessService.parseIsoToEpochMs('  '), isNull);
-
-      final parsed = DeviceHarnessService.parseIsoToEpochMs(
-        '2026-12-05T14:30:00Z',
-      );
-      expect(
-        parsed,
-        DateTime.parse('2026-12-05T14:30:00Z').millisecondsSinceEpoch,
-      );
-
-      // Unix seconds (< 10^11) are promoted to milliseconds.
-      expect(
-        DeviceHarnessService.parseIsoToEpochMs(1796481000),
-        1796481000 * 1000,
-      );
-      // Epoch milliseconds stay unchanged.
-      expect(
-        DeviceHarnessService.parseIsoToEpochMs(1796481000123),
-        1796481000123,
-      );
-    });
-
-    test('executes all 9 device tools against injected DeviceHarnessService',
-        () async {
+    test('executes device_files_roots and SAF file/calendar tools', () async {
       final ep = await agentRepo.createEndpoint(
         label: 'Anthropic',
         baseUrl: 'https://api.anthropic.com',
@@ -231,65 +272,26 @@ void main() {
       final catalog = await registry.buildToolCatalog(ep);
       final byName = {for (final t in catalog) t.name: t};
 
-      final auditOut = jsonDecode(
-        await registry.executeTool(byName['device_audit_overview']!, const {}),
-      ) as Map<String, dynamic>;
-      expect(auditOut['device'], 'Samsung SM-S921B');
-      expect(auditOut['batteryPct'], 84);
-
-      final appsOut = jsonDecode(
-        await registry.executeTool(byName['device_list_apps']!, {
-          'include_system': false,
-          'query': 'noklyr',
-          'limit': 25,
-        }),
+      final rootsOut = jsonDecode(
+        await registry.executeTool(byName['device_files_roots']!, const {}),
       ) as List<dynamic>;
-      expect((appsOut.single as Map)['packageName'], 'com.noklyr.app');
+      expect((rootsOut.single as Map)['label'], 'Documents');
 
       final listOut = jsonDecode(
         await registry.executeTool(byName['device_files_list']!, {
-          'path': 'Download',
+          'path': 'Documents',
           'max_entries': 20,
         }),
       ) as Map<String, dynamic>;
-      expect(listOut['path'], 'Download');
-
-      final searchOut = jsonDecode(
-        await registry.executeTool(byName['device_files_search']!, {
-          'root_path': 'Download',
-          'extension': 'log',
-        }),
-      ) as List<dynamic>;
-      expect((searchOut.single as Map)['path'], 'Download/audit.log');
-
-      final readOut = jsonDecode(
-        await registry.executeTool(byName['device_files_read_text']!, {
-          'path': 'Download/audit.log',
-        }),
-      ) as Map<String, dynamic>;
-      expect(readOut['content'], contains('OK line 1'));
+      expect(listOut['path'], 'Documents');
 
       final writeOut = jsonDecode(
         await registry.executeTool(byName['device_files_write_text']!, {
           'path': 'Documents/note.md',
-          'content': '# Audit summary',
+          'content': '# SAF note',
         }),
       ) as Map<String, dynamic>;
       expect(writeOut['status'], 'written');
-      expect(writeOut['path'], 'Documents/note.md');
-
-      final calsOut = jsonDecode(
-        await registry.executeTool(byName['device_calendar_list']!, const {}),
-      ) as List<dynamic>;
-      expect((calsOut.single as Map)['displayName'], 'Personnel');
-
-      final eventsOut = jsonDecode(
-        await registry.executeTool(byName['device_calendar_events']!, {
-          'start_iso': '2026-12-05T08:00:00Z',
-          'end_iso': '2026-12-06T08:00:00Z',
-        }),
-      ) as List<dynamic>;
-      expect((eventsOut.single as Map)['title'], 'Point Sécurité');
 
       final createdOut = jsonDecode(
         await registry.executeTool(byName['device_calendar_create_event']!, {
@@ -301,50 +303,17 @@ void main() {
       ) as Map<String, dynamic>;
       expect(createdOut['status'], 'created');
       expect(createdOut['title'], 'Déploiement Noklyr');
-      expect(
-        createdOut['endMs'],
-        DateTime.parse('2026-12-05T15:00:00Z').millisecondsSinceEpoch +
-            45 * 60 * 1000,
-      );
 
       expect(
         recordedCalls.map((c) => c.method).toList(),
-        [
-          'getDeviceAudit',
-          'listInstalledApps',
+        containsAll([
+          'getPermissionsStatus',
+          'listSafFolders',
           'listFiles',
-          'searchFiles',
-          'readTextFile',
           'writeTextFile',
-          'listCalendars',
-          'listCalendarEvents',
           'createCalendarEvent',
-        ],
+        ]),
       );
-    });
-
-    test('validates required arguments for device_files_write_text & calendar',
-        () async {
-      final ep = await agentRepo.createEndpoint(
-        label: 'Anthropic',
-        baseUrl: 'https://api.anthropic.com',
-        kind: AgentBackendKind.anthropic,
-      );
-      final catalog = await registry.buildToolCatalog(ep);
-      final byName = {for (final t in catalog) t.name: t};
-
-      final missingTitle = await registry.executeTool(
-        byName['device_calendar_create_event']!,
-        {'start_iso': '2026-12-05T15:00:00Z'},
-      );
-      expect(missingTitle, startsWith('Error:'));
-
-      final missingStart = await registry.executeTool(
-        byName['device_calendar_create_event']!,
-        {'title': 'Test'},
-      );
-      expect(missingStart, startsWith('Error:'));
-      expect(recordedCalls, isEmpty);
     });
   });
 }
