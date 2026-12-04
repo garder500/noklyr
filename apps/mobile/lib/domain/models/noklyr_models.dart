@@ -40,17 +40,20 @@ enum SshAuthKind {
 enum AgentBackendKind {
   anthropic,
   openAiCompatible,
+  localOnDevice,
   remoteGateway;
 
   String get label => switch (this) {
         AgentBackendKind.anthropic => 'Anthropic-Compatible API',
         AgentBackendKind.openAiCompatible => 'OpenAI-Compatible API',
+        AgentBackendKind.localOnDevice => 'On-Device LLM (Gemma / LiteRT)',
         AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
       };
 
   String get shortTag => switch (this) {
         AgentBackendKind.anthropic => 'ANTHROPIC',
         AgentBackendKind.openAiCompatible => 'OPENAI-API',
+        AgentBackendKind.localOnDevice => 'LOCAL',
         AgentBackendKind.remoteGateway => 'WS',
       };
 

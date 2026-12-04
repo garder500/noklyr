@@ -1,0 +1,60 @@
+package com.noklyr.noklyr
+
+import android.content.Context
+import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import java.io.File
+
+/**
+ * Google AI Edge / MediaPipe LLM Inference bridge (same engine as Google AI Edge Gallery).
+ * Runs local `.task` / `.bin` / `.litertlm` models (Gemma 2B, Gemma 3 1B, Qwen 2.5, etc.)
+ * 100% on-device on Android GPU/CPU without requiring AICore Feature 636 whitelisting.
+ */
+class LocalLlmBridge(private val context: Context) {
+    private var cachedPath: String? = null
+    private var llmInference: LlmInference? = null
+    private val lock = Any()
+
+    fun generate(modelPath: String, prompt: String): String {
+        val file = File(modelPath)
+        if (!file.exists() || !file.canRead()) {
+            throw IllegalArgumentException(
+                "Local model file not found or unreadable: $modelPath",
+            )
+        }
+
+        val engine = getOrCreateEngine(file.absolutePath)
+        return engine.generateResponse(prompt)
+    }
+
+    fun unload() {
+        synchronized(lock) {
+            try {
+                llmInference?.close()
+            } catch (_: Exception) {
+            }
+            llmInference = null
+            cachedPath = null
+        }
+    }
+
+    private fun getOrCreateEngine(path: String): LlmInference {
+        synchronized(lock) {
+            val existing = llmInference
+            if (existing != null && cachedPath == path) {
+                return existing
+            }
+            try {
+                existing?.close()
+            } catch (_: Exception) {
+            }
+            val options = LlmInference.LlmInferenceOptions.builder()
+                .setModelPath(path)
+                .setMaxTokens(1024)
+                .build()
+            val created = LlmInference.createFromOptions(context, options)
+            llmInference = created
+            cachedPath = path
+            return created
+        }
+    }
+}

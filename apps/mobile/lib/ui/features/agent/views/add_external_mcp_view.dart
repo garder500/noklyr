@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -196,6 +197,30 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
     }
   }
 
+  Future<void> _scanQrMcp() async {
+    final mlKit = MlKitToolsService();
+    setState(() => _error = null);
+    try {
+      final path = await mlKit.capturePhoto();
+      if (path == null) return;
+      final codes = await mlKit.scanBarcodeFromFile(path);
+      if (codes.isEmpty) {
+        if (mounted) setState(() => _error = 'No QR code detected.');
+        return;
+      }
+      final raw = codes.first.rawValue.trim();
+      if (raw.startsWith('{')) {
+        _jsonImportCtrl.text = raw;
+        _importJsonSnippet();
+      } else {
+        setState(() => _urlCtrl.text = raw);
+      }
+      await _probe();
+    } catch (e) {
+      if (mounted) setState(() => _error = 'QR scan failed: $e');
+    }
+  }
+
   Future<void> _probe() async {
     final url = _urlCtrl.text.trim();
     if (url.isEmpty) {
@@ -306,6 +331,14 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
           children: [
+            // Scan QR shortcut (ML Kit)
+            OutlinedButton.icon(
+              onPressed: _probing ? null : _scanQrMcp,
+              icon: const Icon(Icons.qr_code_scanner, size: 16),
+              label: const Text('Scan MCP QR (ML Kit)'),
+            ),
+            const SizedBox(height: 10),
+
             // Quick JSON Paste / Import (Claude Code / Antigravity format)
             Card(
               child: Column(

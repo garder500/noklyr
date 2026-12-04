@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -168,6 +169,35 @@ class _AddNodeViewState extends State<AddNodeView> {
                         isDense: true,
                       ),
                       onChanged: _applyQuickImport,
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final mlKit = MlKitToolsService();
+                          try {
+                            final path = await mlKit.capturePhoto();
+                            if (path == null) return;
+                            final codes = await mlKit.scanBarcodeFromFile(path);
+                            String extracted =
+                                codes.isNotEmpty ? codes.first.rawValue : '';
+                            if (extracted.trim().isEmpty) {
+                              final ocr = await mlKit.ocrFromFile(path);
+                              extracted = ocr.text;
+                            }
+                            if (extracted.trim().isNotEmpty && mounted) {
+                              _quickImportCtrl.text = extracted.trim();
+                              _applyQuickImport(extracted.trim());
+                            }
+                          } catch (_) {}
+                        },
+                        icon: const Icon(
+                          Icons.document_scanner_outlined,
+                          size: 15,
+                        ),
+                        label: const Text('Scan Terminal Photo / QR (ML Kit)'),
+                      ),
                     ),
                   ],
                 ),

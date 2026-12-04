@@ -2,7 +2,9 @@ package com.noklyr.noklyr
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.ExifInterface
 import android.net.Uri
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.nl.entityextraction.DateTimeEntity
@@ -13,6 +15,7 @@ import com.google.mlkit.nl.entityextraction.EntityExtractorOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -25,26 +28,72 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * On-device ML Kit Vision & NLP utilities (100% local on Android):
- * - OCR (Text Recognition)
+ * - Lens OCR (Latin + Japanese) with normalized bounding boxes for AR overlay
  * - QR & Barcode Scanning
  * - Entity Extraction (dates, URLs, emails, phone numbers, IBANs, addresses)
  * - QR Code PNG generation (ZXing)
  */
 class MlKitNativeBridge(private val context: Context) {
 
-    suspend fun ocrFromFile(filePath: String): Map<String, Any?> {
+    suspend fun ocrFromFile(
+        filePath: String,
+        script: String = "latin",
+    ): Map<String, Any?> {
         val file = File(filePath)
+        val (imgW, imgH) = readOrientedDimensions(filePath)
         val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val recognizer = if (script.equals("japanese", ignoreCase = true)) {
+            TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+        } else {
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        }
         try {
             val visionText = recognizer.process(image).awaitTask()
-            val blocks = visionText.textBlocks.map { it.text }
+            val safeW = imgW.coerceAtLeast(1).toDouble()
+            val safeH = imgH.coerceAtLeast(1).toDouble()
+            val blockMaps = visionText.textBlocks.map { block ->
+                val box = block.boundingBox
+                mapOf(
+                    "text" to block.text,
+                    "left" to ((box?.left ?: 0) / safeW).coerceIn(0.0, 1.0),
+                    "top" to ((box?.top ?: 0) / safeH).coerceIn(0.0, 1.0),
+                    "right" to ((box?.right ?: imgW) / safeW).coerceIn(0.0, 1.0),
+                    "bottom" to ((box?.bottom ?: imgH) / safeH).coerceIn(0.0, 1.0),
+                )
+            }
             return mapOf(
                 "text" to visionText.text,
-                "blocks" to blocks,
+                "imageWidth" to imgW,
+                "imageHeight" to imgH,
+                "blocks" to visionText.textBlocks.map { it.text },
+                "blockRects" to blockMaps,
             )
         } finally {
             recognizer.close()
+        }
+    }
+
+    private fun readOrientedDimensions(filePath: String): Pair<Int, Int> {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(filePath, opts)
+        val rawW = opts.outWidth.coerceAtLeast(1)
+        val rawH = opts.outHeight.coerceAtLeast(1)
+        val orientation = try {
+            ExifInterface(filePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        return if (orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+            orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+            orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+            orientation == ExifInterface.ORIENTATION_TRANSVERSE
+        ) {
+            Pair(rawH, rawW)
+        } else {
+            Pair(rawW, rawH)
         }
     }
 

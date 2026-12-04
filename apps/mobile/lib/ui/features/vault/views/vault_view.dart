@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
@@ -131,6 +132,25 @@ class VaultView extends StatelessWidget {
                 decoration: const InputDecoration(
                   labelText: 'Node label (optional)',
                   hintText: 'vps-prod-mcp',
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final mlKit = MlKitToolsService();
+                    try {
+                      final photo = await mlKit.capturePhoto();
+                      if (photo == null) return;
+                      final codes = await mlKit.scanBarcodeFromFile(photo);
+                      if (codes.isNotEmpty) {
+                        uriCtrl.text = codes.first.rawValue.trim();
+                      }
+                    } catch (_) {}
+                  },
+                  icon: const Icon(Icons.qr_code_scanner, size: 16),
+                  label: const Text('Scan QR (ML Kit)'),
                 ),
               ),
               const SizedBox(height: 10),

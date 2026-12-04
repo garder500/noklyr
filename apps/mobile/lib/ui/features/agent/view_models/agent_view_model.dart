@@ -491,19 +491,24 @@ class AgentViewModel extends ChangeNotifier {
     _isStreaming = true;
     notifyListeners();
 
-    final stream = ep.kind == AgentBackendKind.anthropic
-        ? _client.streamAnthropic(
-            endpoint: ep,
-            history: _messages,
-            tools: _activeTools,
-            latestAttachments: latestAttachments,
-          )
-        : _client.streamOpenAiCompatible(
-            endpoint: ep,
-            history: _messages,
-            tools: _activeTools,
-            latestAttachments: latestAttachments,
-          );
+    final stream = switch (ep.kind) {
+      AgentBackendKind.anthropic => _client.streamAnthropic(
+          endpoint: ep,
+          history: _messages,
+          tools: _activeTools,
+          latestAttachments: latestAttachments,
+        ),
+      AgentBackendKind.localOnDevice => _client.streamLocalOnDevice(
+          endpoint: ep,
+          history: _messages,
+        ),
+      _ => _client.streamOpenAiCompatible(
+          endpoint: ep,
+          history: _messages,
+          tools: _activeTools,
+          latestAttachments: latestAttachments,
+        ),
+    };
 
     AgentMessage? streamingAssistant;
     final requestedToolCalls = <AgentToolCallEvent>[];

@@ -2,6 +2,38 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+class OcrBlockRect {
+  const OcrBlockRect({
+    required this.text,
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  final String text;
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+}
+
+class OcrResult {
+  const OcrResult({
+    required this.text,
+    required this.blocks,
+    required this.blockRects,
+    required this.imageWidth,
+    required this.imageHeight,
+  });
+
+  final String text;
+  final List<String> blocks;
+  final List<OcrBlockRect> blockRects;
+  final int imageWidth;
+  final int imageHeight;
+}
+
 class ExtractedEntity {
   const ExtractedEntity({
     required this.type,
@@ -45,23 +77,43 @@ class MlKitToolsService {
     return _mlKit.invokeMethod<String>('capturePhoto');
   }
 
-  /// Runs on-device ML Kit OCR (Text Recognition) on [filePath].
-  Future<({String text, List<String> blocks})> ocrFromFile(
-    String filePath,
-  ) async {
+  /// Runs on-device ML Kit OCR (Latin or Japanese+Latin) on [filePath] with normalized bounding boxes.
+  Future<OcrResult> ocrFromFile(
+    String filePath, {
+    String script = 'latin',
+  }) async {
     if (!Platform.isAndroid) {
       throw UnsupportedError('ML Kit OCR is only available on Android');
     }
     final res = await _mlKit.invokeMapMethod<String, dynamic>(
       'ocrFromFile',
-      {'path': filePath},
+      {'path': filePath, 'script': script},
     );
     final text = res?['text']?.toString() ?? '';
     final blocks = (res?['blocks'] as List?)
             ?.map((e) => e.toString())
             .toList() ??
         const <String>[];
-    return (text: text, blocks: blocks);
+    final rects = (res?['blockRects'] as List?)
+            ?.whereType<Map>()
+            .map(
+              (m) => OcrBlockRect(
+                text: m['text']?.toString() ?? '',
+                left: (m['left'] as num?)?.toDouble() ?? 0.0,
+                top: (m['top'] as num?)?.toDouble() ?? 0.0,
+                right: (m['right'] as num?)?.toDouble() ?? 1.0,
+                bottom: (m['bottom'] as num?)?.toDouble() ?? 1.0,
+              ),
+            )
+            .toList() ??
+        const <OcrBlockRect>[];
+    return OcrResult(
+      text: text,
+      blocks: blocks,
+      blockRects: rects,
+      imageWidth: (res?['imageWidth'] as num?)?.toInt() ?? 1000,
+      imageHeight: (res?['imageHeight'] as num?)?.toInt() ?? 1000,
+    );
   }
 
   /// Runs on-device ML Kit Barcode / QR scanning on [filePath].

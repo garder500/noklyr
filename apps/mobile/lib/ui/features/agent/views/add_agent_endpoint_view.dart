@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -103,11 +104,29 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
           _labelCtrl.text = 'OpenRouter';
           _urlCtrl.text = 'https://openrouter.ai/api/v1';
           _modelCtrl.text = 'deepseek/deepseek-chat';
+        case 'local_gemma':
+          _kind = AgentBackendKind.localOnDevice;
+          _labelCtrl.text = 'Gemma (On-Device)';
+          _urlCtrl.text = '/storage/emulated/0/Download/gemma-2b-it-gpu-int4.task';
+          _modelCtrl.text = 'gemma-local';
+          _apiKeyCtrl.text = '';
         case 'zeroclaw':
           _kind = AgentBackendKind.remoteGateway;
           _labelCtrl.text = 'ZeroClaw · VPS';
           _urlCtrl.text = 'ws://100.64.0.12:8788/ws';
           _modelCtrl.text = '';
+      }
+    });
+  }
+
+  Future<void> _pickLocalModelFile() async {
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty || picked.first.path == null) return;
+    setState(() {
+      _urlCtrl.text = picked.first.path!;
+      _modelCtrl.text = picked.first.name;
+      if (_labelCtrl.text.trim().isEmpty) {
+        _labelCtrl.text = 'Local · ${picked.first.name}';
       }
     });
   }
@@ -203,6 +222,14 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                 ),
                 ActionChip(
                   label: Text(
+                    'Gemma (Local)',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                        .copyWith(color: const Color(0xFF4ADE80)),
+                  ),
+                  onPressed: () => _applyPreset('local_gemma'),
+                ),
+                ActionChip(
+                  label: Text(
                     'ZeroClaw (WS)',
                     style: NoklyrTheme.monoStyle(context, fontSize: 11)
                         .copyWith(color: cs.onSurface),
@@ -240,6 +267,14 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                             ),
                           ),
                           ButtonSegment(
+                            value: AgentBackendKind.localOnDevice,
+                            label: Text(
+                              'Local',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                          ButtonSegment(
                             value: AgentBackendKind.remoteGateway,
                             label: Text(
                               'WS',
@@ -263,50 +298,79 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                           (v == null || v.trim().isEmpty) ? 'Required' : null,
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _urlCtrl,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Base URL (custom proxy supported)',
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _apiKeyCtrl,
-                      obscureText: true,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'API Key / Bearer Token (encrypted)',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _modelCtrl,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                                .copyWith(color: cs.onSurface),
-                            decoration: const InputDecoration(
-                              labelText: 'Model',
-                              hintText: 'deepseek-chat / claude-sonnet-4-6',
+                    if (_kind == AgentBackendKind.localOnDevice) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _urlCtrl,
+                              style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
+                                  .copyWith(color: cs.onSurface),
+                              decoration: const InputDecoration(
+                                labelText: 'Local Model Path (.task / .litertlm / aicore)',
+                              ),
+                              validator: (v) =>
+                                  (v == null || v.trim().isEmpty) ? 'Required' : null,
                             ),
                           ),
-                        ),
-                        if (_kind != AgentBackendKind.remoteGateway) ...[
                           const SizedBox(width: 8),
                           OutlinedButton(
-                            onPressed: _fetchingModels ? null : _fetchModels,
-                            child: Text(_fetchingModels ? '...' : 'Fetch'),
+                            onPressed: _pickLocalModelFile,
+                            child: const Text('Pick File'),
                           ),
                         ],
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Runs 100% offline via Google AI Edge (MediaPipe tasks-genai) on GPU/CPU — pick any Gemma/Qwen .task file on your phone.',
+                        style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                      ),
+                    ] else ...[
+                      TextFormField(
+                        controller: _urlCtrl,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                            .copyWith(color: cs.onSurface),
+                        decoration: const InputDecoration(
+                          labelText: 'Base URL (custom proxy supported)',
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _apiKeyCtrl,
+                        obscureText: true,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                            .copyWith(color: cs.onSurface),
+                        decoration: const InputDecoration(
+                          labelText: 'API Key / Bearer Token (encrypted)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _modelCtrl,
+                              style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                  .copyWith(color: cs.onSurface),
+                              decoration: const InputDecoration(
+                                labelText: 'Model',
+                                hintText: 'deepseek-chat / claude-sonnet-4-6',
+                              ),
+                            ),
+                          ),
+                          if (_kind != AgentBackendKind.remoteGateway) ...[
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: _fetchingModels ? null : _fetchModels,
+                              child: Text(_fetchingModels ? '...' : 'Fetch'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
                     if (_fetchModelsError != null) ...[
                       const SizedBox(height: 10),
                       NoklyrErrorBanner(

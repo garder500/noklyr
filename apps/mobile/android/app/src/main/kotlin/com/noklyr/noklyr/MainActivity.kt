@@ -59,10 +59,12 @@ class MainActivity : FlutterActivity() {
     private val webViewChannelName = "com.noklyr.app/webview"
     private val mlKitChannelName = "com.noklyr.app/mlkit"
     private val voiceChannelName = "com.noklyr.app/voice"
+    private val localLlmChannelName = "com.noklyr.app/local_llm"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
     private lateinit var mlKitBridge: MlKitNativeBridge
+    private lateinit var localLlmBridge: LocalLlmBridge
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -81,6 +83,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         webViewBridge = WebViewBridge(applicationContext)
         mlKitBridge = MlKitNativeBridge(applicationContext)
+        localLlmBridge = LocalLlmBridge(applicationContext)
 
         tts = TextToSpeech(applicationContext) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
@@ -209,13 +212,14 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "ocrFromFile" -> {
                         val path = call.argument<String>("path")
+                        val script = call.argument<String>("script") ?: "latin"
                         if (path.isNullOrBlank()) {
                             result.error("INVALID_ARG", "path is required", null)
                             return@setMethodCallHandler
                         }
                         scope.launch {
                             try {
-                                val out = mlKitBridge.ocrFromFile(path)
+                                val out = mlKitBridge.ocrFromFile(path, script)
                                 withContext(Dispatchers.Main) { result.success(out) }
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) {
@@ -412,6 +416,44 @@ class MainActivity : FlutterActivity() {
                             )
                         } else {
                             resolveCurrentLocation()
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        // 5. Google AI Edge / MediaPipe On-Device LLM (Gemma / Qwen `.task` / `.litertlm`)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, localLlmChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "generate" -> {
+                        val modelPath = call.argument<String>("modelPath")
+                        val prompt = call.argument<String>("prompt")
+                        if (modelPath.isNullOrBlank() || prompt.isNullOrBlank()) {
+                            result.error("INVALID_ARG", "modelPath and prompt are required", null)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val text = localLlmBridge.generate(modelPath, prompt)
+                                withContext(Dispatchers.Main) { result.success(text) }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error(
+                                        "LOCAL_LLM_ERROR",
+                                        e.message ?: "On-device LLM inference failed",
+                                        null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    "unload" -> {
+                        scope.launch {
+                            localLlmBridge.unload()
+                            withContext(Dispatchers.Main) { result.success(true) }
                         }
                     }
 
@@ -725,6 +767,7 @@ class MainActivity : FlutterActivity() {
         }
 
     override fun onDestroy() {
+        localLlmBridge.unload()
         speechRecognizer?.destroy()
         tts?.shutdown()
         scope.cancel()

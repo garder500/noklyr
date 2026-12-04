@@ -9,8 +9,12 @@ import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
 
-/// On-device ML Kit OCR Scanner: capture a photo or pick any image/screenshot,
-/// extract text 100% locally, then copy or jump straight into Translate Pro.
+enum _LensMode { select, translateAr }
+
+/// Noklyr Lens (Google Lens-style On-Device AR OCR & Overlaid Translation):
+/// - Supports Latin & Japanese+Latin ML Kit OCR with exact bounding boxes
+/// - `Sélection`: tap detected text blocks directly on the photo to select & copy
+/// - `Traduire AR`: translates every block locally via ML Kit and overlays translations on the photo
 class OcrScannerView extends StatefulWidget {
   const OcrScannerView({
     super.key,
@@ -26,17 +30,20 @@ class OcrScannerView extends StatefulWidget {
 }
 
 class _OcrScannerViewState extends State<OcrScannerView> {
-  final _textCtrl = TextEditingController();
-  String? _imagePath;
-  bool _processing = false;
-  String? _error;
-  int _blockCount = 0;
+  static const _targetLangs = ['French', 'English', 'Spanish', 'German', 'Japanese'];
 
-  @override
-  void dispose() {
-    _textCtrl.dispose();
-    super.dispose();
-  }
+  _LensMode _mode = _LensMode.select;
+  String _script = 'latin'; // 'latin' or 'japanese'
+  String _targetLang = 'French';
+
+  String? _imagePath;
+  OcrResult? _ocr;
+  final Set<int> _selectedIndices = {};
+  final Map<int, String> _translatedBlocks = {};
+
+  bool _processing = false;
+  bool _translatingAr = false;
+  String? _error;
 
   Future<void> _captureAndScan() async {
     setState(() {
@@ -83,32 +90,88 @@ class _OcrScannerViewState extends State<OcrScannerView> {
   }
 
   Future<void> _runOcr(String path) async {
-    final res = await widget.mlKit.ocrFromFile(path);
+    final res = await widget.mlKit.ocrFromFile(path, script: _script);
     if (!mounted) return;
     setState(() {
       _imagePath = path;
-      _textCtrl.text = res.text;
-      _blockCount = res.blocks.length;
+      _ocr = res;
+      _selectedIndices
+        ..clear()
+        ..addAll(List.generate(res.blockRects.length, (i) => i));
+      _translatedBlocks.clear();
       _processing = false;
       if (res.text.trim().isEmpty) {
         _error = 'No text detected in this image.';
       }
     });
+    if (_mode == _LensMode.translateAr && res.blockRects.isNotEmpty) {
+      await _translateAllBlocks();
+    }
   }
 
-  void _copy() {
-    if (_textCtrl.text.trim().isEmpty) return;
-    Clipboard.setData(ClipboardData(text: _textCtrl.text));
+  Future<void> _translateAllBlocks() async {
+    final ocr = _ocr;
+    if (ocr == null || ocr.blockRects.isEmpty) return;
+    setState(() {
+      _translatingAr = true;
+      _error = null;
+    });
+    try {
+      final map = <int, String>{};
+      for (var i = 0; i < ocr.blockRects.length; i++) {
+        final raw = ocr.blockRects[i].text.trim();
+        if (raw.isEmpty) continue;
+        final res = await widget.onDeviceAi.translate(
+          text: raw,
+          targetLanguage: _targetLang,
+          sourceLanguage: 'Auto',
+        );
+        map[i] = res.output;
+      }
+      if (!mounted) return;
+      setState(() {
+        _translatedBlocks
+          ..clear()
+          ..addAll(map);
+        _translatingAr = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _translatingAr = false;
+        });
+      }
+    }
+  }
+
+  String _selectedText() {
+    final ocr = _ocr;
+    if (ocr == null) return '';
+    final sorted = _selectedIndices.toList()..sort();
+    return sorted
+        .where((i) => i < ocr.blockRects.length)
+        .map((i) => _mode == _LensMode.translateAr &&
+                _translatedBlocks.containsKey(i)
+            ? _translatedBlocks[i]!
+            : ocr.blockRects[i].text)
+        .join('\n\n');
+  }
+
+  void _copySelected() {
+    final text = _selectedText().trim();
+    if (text.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Copied OCR text'),
-        duration: Duration(milliseconds: 1100),
+      SnackBar(
+        content: Text('Copied ${_selectedIndices.length} block(s)'),
+        duration: const Duration(milliseconds: 1100),
       ),
     );
   }
 
   void _openInTranslate() {
-    final text = _textCtrl.text.trim();
+    final text = _selectedText().trim();
     if (text.isEmpty) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -124,23 +187,55 @@ class _OcrScannerViewState extends State<OcrScannerView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final ocr = _ocr;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('OCR Scanner'),
+        title: const Text('Noklyr Lens'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () async {
+                setState(() {
+                  _script = _script == 'latin' ? 'japanese' : 'latin';
+                });
+                if (_imagePath != null) {
+                  setState(() => _processing = true);
+                  await _runOcr(_imagePath!);
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: cs.outline),
+                ),
+                child: Text(
+                  _script == 'japanese' ? 'JP + Latin' : 'Latin',
+                  style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                      .copyWith(color: cs.onSurface, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SafeArea(
         top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 32),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
           children: [
+            // Camera / Gallery action row
             Row(
               children: [
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: _processing ? null : _captureAndScan,
                     icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                    label: const Text('Camera'),
+                    label: const Text('Lens Camera'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -153,10 +248,101 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                 ),
               ],
             ),
-            if (_processing) ...[
-              const SizedBox(height: 20),
-              const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+
+            const SizedBox(height: 10),
+
+            // Mode switch: Sélection | Traduire AR
+            SegmentedButton<_LensMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: _LensMode.select,
+                  label: Text('Sélection Lens', maxLines: 1),
+                ),
+                ButtonSegment(
+                  value: _LensMode.translateAr,
+                  label: Text('Traduire AR', maxLines: 1),
+                ),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (v) async {
+                setState(() => _mode = v.first);
+                if (_mode == _LensMode.translateAr &&
+                    _ocr != null &&
+                    _translatedBlocks.isEmpty) {
+                  await _translateAllBlocks();
+                }
+              },
+            ),
+
+            if (_mode == _LensMode.translateAr) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 30,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _targetLangs.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (context, i) {
+                    final lang = _targetLangs[i];
+                    final sel = _targetLang == lang;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () async {
+                        setState(() {
+                          _targetLang = lang;
+                          _translatedBlocks.clear();
+                        });
+                        if (_ocr != null) await _translateAllBlocks();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: sel ? cs.primary : cs.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: sel ? cs.primary : cs.outline,
+                          ),
+                        ),
+                        child: Text(
+                          '→ $lang',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                              .copyWith(
+                            color: sel ? cs.onPrimary : cs.onSurfaceVariant,
+                            fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ],
+
+            if (_processing || _translatingAr) ...[
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _translatingAr
+                        ? 'Translating blocks on-device...'
+                        : 'Scanning text with ML Kit...',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                  ),
+                ],
+              ),
+            ],
+
             if (_error != null) ...[
               const SizedBox(height: 12),
               NoklyrErrorBanner(
@@ -164,119 +350,222 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                 onDismiss: () => setState(() => _error = null),
               ),
             ],
-            if (_imagePath != null) ...[
+
+            // Interactive Google Lens AR Canvas
+            if (_imagePath != null && ocr != null) ...[
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  height: 170,
-                  width: double.infinity,
                   decoration: BoxDecoration(
                     color: cs.surface,
                     border: Border.all(color: cs.outline),
                   ),
-                  child: Image.file(
-                    File(_imagePath!),
-                    fit: BoxFit.contain,
+                  child: InteractiveViewer(
+                    minScale: 1.0,
+                    maxScale: 4.0,
+                    child: AspectRatio(
+                      aspectRatio:
+                          (ocr.imageWidth / ocr.imageHeight).clamp(0.4, 2.5),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final w = constraints.maxWidth;
+                          final h = constraints.maxHeight;
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.file(
+                                File(_imagePath!),
+                                fit: BoxFit.fill,
+                              ),
+                              for (var i = 0; i < ocr.blockRects.length; i++)
+                                _buildLensBox(
+                                  context,
+                                  index: i,
+                                  block: ocr.blockRects[i],
+                                  canvasW: w,
+                                  canvasH: h,
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ],
-            const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                color: cs.surface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: cs.outline),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+              const SizedBox(height: 10),
+              // Selection action bar
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: cs.outline),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      '${_selectedIndices.length}/${ocr.blockRects.length} blocks',
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                          .copyWith(color: cs.onSurface),
                     ),
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: cs.outline)),
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          'EXTRACTED TEXT${_blockCount > 0 ? ' · $_blockCount BLOCKS' : ''}',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                              .copyWith(
-                            letterSpacing: 0.8,
-                            fontWeight: FontWeight.w600,
-                          ),
+                    const Spacer(),
+                    InkWell(
+                      onTap: () {
+                        setState(() {
+                          if (_selectedIndices.length == ocr.blockRects.length) {
+                            _selectedIndices.clear();
+                          } else {
+                            _selectedIndices.addAll(
+                              List.generate(ocr.blockRects.length, (i) => i),
+                            );
+                          }
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
                         ),
-                        const Spacer(),
-                        if (_textCtrl.text.trim().isNotEmpty) ...[
-                          InkWell(
-                            onTap: _copy,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              child: Text(
-                                'Copy',
-                                style: NoklyrTheme.monoStyle(
-                                  context,
-                                  fontSize: 10.5,
-                                ).copyWith(color: cs.onSurface),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          InkWell(
-                            onTap: _openInTranslate,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              child: Text(
-                                'Translate →',
-                                style: NoklyrTheme.monoStyle(
-                                  context,
-                                  fontSize: 10.5,
-                                ).copyWith(
-                                  color: const Color(0xFF4ADE80),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  TextField(
-                    controller: _textCtrl,
-                    minLines: 6,
-                    maxLines: 14,
-                    onChanged: (_) => setState(() {}),
-                    style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                        .copyWith(color: cs.onSurface, height: 1.5),
-                    decoration: InputDecoration(
-                      hintText:
-                          'Take a photo of a terminal, server screen, invoice, or pick a screenshot...',
-                      hintStyle: TextStyle(
-                        fontSize: 13,
-                        color: cs.onSurfaceVariant,
+                        child: Text(
+                          _selectedIndices.length == ocr.blockRects.length
+                              ? 'None'
+                              : 'All',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                        ),
                       ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(12),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    OutlinedButton(
+                      onPressed:
+                          _selectedIndices.isEmpty ? null : _copySelected,
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                      ),
+                      child: const Text('Copy'),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton(
+                      onPressed:
+                          _selectedIndices.isEmpty ? null : _openInTranslate,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                      ),
+                      child: const Text('Translate →'),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              if (_selectedText().trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: cs.outline),
+                  ),
+                  child: SelectableText(
+                    _selectedText(),
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
+                        .copyWith(color: cs.onSurface, height: 1.45),
+                  ),
+                ),
+              ],
+            ] else if (!_processing) ...[
+              const SizedBox(height: 36),
+              Text(
+                'Point at any screen, menu, terminal, or document.\nTap blocks directly on the image to copy, or switch to Traduire AR for Google Lens-style overlaid translation.',
+                textAlign: TextAlign.center,
+                style: NoklyrTheme.monoStyle(context, fontSize: 11.5),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildLensBox(
+    BuildContext context, {
+    required int index,
+    required OcrBlockRect block,
+    required double canvasW,
+    required double canvasH,
+  }) {
+    final left = (block.left * canvasW).clamp(0.0, canvasW - 12);
+    final top = (block.top * canvasH).clamp(0.0, canvasH - 12);
+    final boxW = ((block.right - block.left) * canvasW).clamp(24.0, canvasW - left);
+    final boxH = ((block.bottom - block.top) * canvasH).clamp(16.0, canvasH - top);
+    final selected = _selectedIndices.contains(index);
+    final translated = _translatedBlocks[index];
+
+    return Positioned(
+      left: left,
+      top: top,
+      width: boxW,
+      height: boxH,
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            if (selected) {
+              _selectedIndices.remove(index);
+            } else {
+              _selectedIndices.add(index);
+            }
+          });
+        },
+        child: _mode == _LensMode.translateAr && translated != null
+            ? Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xEE0B0B0D),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFF4ADE80)
+                        : const Color(0x88F4F4F6),
+                    width: 1,
+                  ),
+                ),
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    translated,
+                    style: const TextStyle(
+                      color: Color(0xFFF4F4F6),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              )
+            : Container(
+                decoration: BoxDecoration(
+                  color: selected
+                      ? const Color(0xFF4ADE80).withValues(alpha: 0.24)
+                      : Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFF4ADE80)
+                        : Colors.white.withValues(alpha: 0.75),
+                    width: selected ? 1.6 : 1.0,
+                  ),
+                ),
+              ),
       ),
     );
   }

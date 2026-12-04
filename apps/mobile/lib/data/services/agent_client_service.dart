@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
@@ -90,7 +91,10 @@ class AgentClientService {
     required String baseUrl,
     String? apiKey,
   }) async {
-    if (kind == AgentBackendKind.remoteGateway) return const [];
+    if (kind == AgentBackendKind.remoteGateway ||
+        kind == AgentBackendKind.localOnDevice) {
+      return const [];
+    }
 
     final uri = _resolveModelsUri(baseUrl);
     final headers = <String, String>{
@@ -592,6 +596,64 @@ class AgentClientService {
       );
     }
     yield const AgentDoneEvent();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2b. On-Device Local LLM (Google AI Edge MediaPipe `tasks-genai` / AICore)
+  // ---------------------------------------------------------------------------
+
+  Stream<AgentStreamEvent> streamLocalOnDevice({
+    required AgentEndpoint endpoint,
+    required List<AgentMessage> history,
+  }) async* {
+    if (!Platform.isAndroid) {
+      yield const AgentErrorEvent(
+        'On-device Gemma / LiteRT inference is only available on Android.',
+      );
+      return;
+    }
+
+    final promptBuf = StringBuffer();
+    if (endpoint.systemPrompt != null &&
+        endpoint.systemPrompt!.trim().isNotEmpty) {
+      promptBuf.writeln('System: ${endpoint.systemPrompt!.trim()}\n');
+    }
+    for (final m in history) {
+      if (m.role == AgentMessageRole.user) {
+        promptBuf.writeln('User: ${m.content}');
+      } else if (m.role == AgentMessageRole.assistant &&
+          m.content.trim().isNotEmpty) {
+        promptBuf.writeln('Assistant: ${m.content}');
+      }
+    }
+    promptBuf.write('Assistant:');
+
+    try {
+      final path = endpoint.baseUrl.trim();
+      String? reply;
+      if (path.toLowerCase() == 'aicore') {
+        const ch = MethodChannel('com.noklyr.app/aicore');
+        reply = await ch.invokeMethod<String>(
+          'generate',
+          {'prompt': promptBuf.toString()},
+        );
+      } else {
+        const ch = MethodChannel('com.noklyr.app/local_llm');
+        reply = await ch.invokeMethod<String>(
+          'generate',
+          {
+            'modelPath': path,
+            'prompt': promptBuf.toString(),
+          },
+        );
+      }
+      if (reply != null && reply.isNotEmpty) {
+        yield AgentTextDeltaEvent(reply.trim());
+      }
+      yield const AgentDoneEvent();
+    } catch (e) {
+      yield AgentErrorEvent(e.toString());
+    }
   }
 
   // ---------------------------------------------------------------------------

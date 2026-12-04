@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
@@ -77,6 +78,73 @@ class AutomationsView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (kind == AutomationKind.reminder) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final mlKit = MlKitToolsService();
+                            try {
+                              final spoken =
+                                  await mlKit.listenOnce(locale: 'fr-FR');
+                              if (spoken.isEmpty) return;
+                              bodyCtrl.text = spoken;
+                              if (titleCtrl.text.trim().isEmpty) {
+                                titleCtrl.text = spoken.length > 36
+                                    ? '${spoken.substring(0, 36)}...'
+                                    : spoken;
+                              }
+                              final entities =
+                                  await mlKit.extractEntities(spoken);
+                              final dt = entities
+                                  .where((e) => e.timestampMs != null)
+                                  .firstOrNull;
+                              if (dt?.timestampMs != null) {
+                                final diff = DateTime.fromMillisecondsSinceEpoch(
+                                  dt!.timestampMs!,
+                                ).difference(DateTime.now()).inMinutes;
+                                if (diff > 0) {
+                                  minutesCtrl.text = '$diff';
+                                }
+                              }
+                            } catch (_) {}
+                          },
+                          icon: const Icon(Icons.mic_none, size: 15),
+                          label: const Text('Dictate'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final raw =
+                                '${titleCtrl.text} ${bodyCtrl.text}'.trim();
+                            if (raw.isEmpty) return;
+                            final mlKit = MlKitToolsService();
+                            try {
+                              final entities = await mlKit.extractEntities(raw);
+                              final dt = entities
+                                  .where((e) => e.timestampMs != null)
+                                  .firstOrNull;
+                              if (dt?.timestampMs != null) {
+                                final diff = DateTime.fromMillisecondsSinceEpoch(
+                                  dt!.timestampMs!,
+                                ).difference(DateTime.now()).inMinutes;
+                                if (diff > 0) {
+                                  minutesCtrl.text = '$diff';
+                                }
+                              }
+                            } catch (_) {}
+                          },
+                          icon: const Icon(Icons.schedule, size: 15),
+                          label: const Text('Auto-Date'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 TextField(
                   controller: minutesCtrl,
                   keyboardType: TextInputType.number,
