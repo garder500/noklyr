@@ -3,14 +3,17 @@ import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
+import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/background_loop_service.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -42,8 +45,13 @@ Future<void> main() async {
   final automationsRepository = AutomationsRepository(database: database);
   final cockpitRepository = CockpitRepository(database: database);
   final apiConnectorsRepository = ApiConnectorsRepository(database: database);
+  final dynamicToolsRepository = DynamicToolsRepository(database);
 
   final onDeviceAi = OnDeviceAiService(agentRepository: agentRepository);
+  final mlKitToolsService = MlKitToolsService();
+  final scriptRunnerService = ScriptRunnerService(
+    nodesRepository: nodesRepository,
+  );
   final cockpitViewModel = CockpitViewModel(
     repository: cockpitRepository,
     onDeviceAi: onDeviceAi,
@@ -70,6 +78,9 @@ Future<void> main() async {
     automationsRepository: automationsRepository,
     cockpitRepository: cockpitRepository,
     apiConnectorsRepository: apiConnectorsRepository,
+    dynamicToolsRepository: dynamicToolsRepository,
+    onDeviceAiService: onDeviceAi,
+    scriptRunnerService: scriptRunnerService,
     notificationService: notificationService,
     onAppStateChanged: () async {
       await nodesViewModel.reload();
@@ -102,6 +113,9 @@ Future<void> main() async {
       automationsViewModel: automationsViewModel,
       apiConnectorsRepository: apiConnectorsRepository,
       sessionManager: sessionManager,
+      dynamicToolsRepository: dynamicToolsRepository,
+      scriptRunnerService: scriptRunnerService,
+      mlKitToolsService: mlKitToolsService,
     ),
   );
 }
@@ -119,6 +133,9 @@ class NoklyrApp extends StatelessWidget {
     required this.automationsViewModel,
     required this.apiConnectorsRepository,
     required this.sessionManager,
+    this.dynamicToolsRepository,
+    this.scriptRunnerService,
+    this.mlKitToolsService,
     this.skipSplash = false,
   });
 
@@ -132,6 +149,9 @@ class NoklyrApp extends StatelessWidget {
   final AutomationsViewModel automationsViewModel;
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
+  final DynamicToolsRepository? dynamicToolsRepository;
+  final ScriptRunnerService? scriptRunnerService;
+  final MlKitToolsService? mlKitToolsService;
   final bool skipSplash;
 
   @override
@@ -158,6 +178,9 @@ class NoklyrApp extends StatelessWidget {
               automationsViewModel: automationsViewModel,
               apiConnectorsRepository: apiConnectorsRepository,
               sessionManager: sessionManager,
+              dynamicToolsRepository: dynamicToolsRepository,
+              scriptRunnerService: scriptRunnerService,
+              mlKitToolsService: mlKitToolsService,
             ),
           ),
         );

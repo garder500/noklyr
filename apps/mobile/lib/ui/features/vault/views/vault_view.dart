@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
+import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
@@ -7,8 +9,9 @@ import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 import 'package:noklyr/ui/features/vault/views/api_connectors_view.dart';
 import 'package:noklyr/ui/features/vault/views/automations_view.dart';
+import 'package:noklyr/ui/features/vault/views/dynamic_tools_view.dart';
 
-/// Vault tab: encrypted storage status, SSH keys manager, paired MCP nodes & E2E sync, Business APIs, reminders/loops, and theme settings.
+/// Vault tab: encrypted storage status, SSH keys manager, paired MCP nodes & E2E sync, Business APIs, Dynamic Tools, reminders/loops, and theme settings.
 class VaultView extends StatelessWidget {
   const VaultView({
     super.key,
@@ -18,6 +21,8 @@ class VaultView extends StatelessWidget {
     required this.vaultViewModel,
     required this.automationsViewModel,
     required this.apiConnectorsRepository,
+    this.dynamicToolsRepository,
+    this.scriptRunnerService,
   });
 
   final ThemeController themeController;
@@ -26,6 +31,8 @@ class VaultView extends StatelessWidget {
   final VaultViewModel vaultViewModel;
   final AutomationsViewModel automationsViewModel;
   final ApiConnectorsRepository apiConnectorsRepository;
+  final DynamicToolsRepository? dynamicToolsRepository;
+  final ScriptRunnerService? scriptRunnerService;
 
   Future<void> _showImportKeyDialog(BuildContext context) async {
     final labelCtrl = TextEditingController();
@@ -388,6 +395,29 @@ class VaultView extends StatelessWidget {
                         );
                       },
                     ),
+                    if (dynamicToolsRepository != null &&
+                        scriptRunnerService != null) ...[
+                      const Divider(),
+                      ListTile(
+                        leading: const Icon(Icons.code_outlined),
+                        title: const Text('Dynamic Script Tools'),
+                        subtitle: Text(
+                          'AI-created reusable JS / SH / SSH tools',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => DynamicToolsView(
+                                repository: dynamicToolsRepository!,
+                                scriptRunner: scriptRunnerService!,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                     const Divider(),
                     ListTile(
                       leading: const Icon(Icons.notifications_active_outlined),

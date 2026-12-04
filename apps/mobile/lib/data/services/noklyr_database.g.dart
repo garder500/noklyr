@@ -8340,6 +8340,960 @@ class ApiConnectorsTableCompanion
   }
 }
 
+class $DynamicToolsTableTable extends DynamicToolsTable
+    with TableInfo<$DynamicToolsTableTable, DynamicToolsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DynamicToolsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _runtimeMeta = const VerificationMeta(
+    'runtime',
+  );
+  @override
+  late final GeneratedColumn<String> runtime = GeneratedColumn<String>(
+    'runtime',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('js'),
+  );
+  static const VerificationMeta _nodeIdMeta = const VerificationMeta('nodeId');
+  @override
+  late final GeneratedColumn<String> nodeId = GeneratedColumn<String>(
+    'node_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _scriptMeta = const VerificationMeta('script');
+  @override
+  late final GeneratedColumn<String> script = GeneratedColumn<String>(
+    'script',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _inputSchemaJsonMeta = const VerificationMeta(
+    'inputSchemaJson',
+  );
+  @override
+  late final GeneratedColumn<String> inputSchemaJson = GeneratedColumn<String>(
+    'input_schema_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{"type":"object","properties":{}}'),
+  );
+  static const VerificationMeta _policyMeta = const VerificationMeta('policy');
+  @override
+  late final GeneratedColumn<String> policy = GeneratedColumn<String>(
+    'policy',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('confirm'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    description,
+    runtime,
+    nodeId,
+    script,
+    inputSchemaJson,
+    policy,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'dynamic_tools_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DynamicToolsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('runtime')) {
+      context.handle(
+        _runtimeMeta,
+        runtime.isAcceptableOrUnknown(data['runtime']!, _runtimeMeta),
+      );
+    }
+    if (data.containsKey('node_id')) {
+      context.handle(
+        _nodeIdMeta,
+        nodeId.isAcceptableOrUnknown(data['node_id']!, _nodeIdMeta),
+      );
+    }
+    if (data.containsKey('script')) {
+      context.handle(
+        _scriptMeta,
+        script.isAcceptableOrUnknown(data['script']!, _scriptMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_scriptMeta);
+    }
+    if (data.containsKey('input_schema_json')) {
+      context.handle(
+        _inputSchemaJsonMeta,
+        inputSchemaJson.isAcceptableOrUnknown(
+          data['input_schema_json']!,
+          _inputSchemaJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('policy')) {
+      context.handle(
+        _policyMeta,
+        policy.isAcceptableOrUnknown(data['policy']!, _policyMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DynamicToolsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DynamicToolsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      runtime: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}runtime'],
+      )!,
+      nodeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}node_id'],
+      ),
+      script: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}script'],
+      )!,
+      inputSchemaJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}input_schema_json'],
+      )!,
+      policy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}policy'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $DynamicToolsTableTable createAlias(String alias) {
+    return $DynamicToolsTableTable(attachedDatabase, alias);
+  }
+}
+
+class DynamicToolsTableData extends DataClass
+    implements Insertable<DynamicToolsTableData> {
+  final String id;
+  final String name;
+  final String description;
+  final String runtime;
+  final String? nodeId;
+  final String script;
+  final String inputSchemaJson;
+  final String policy;
+  final DateTime createdAt;
+  const DynamicToolsTableData({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.runtime,
+    this.nodeId,
+    required this.script,
+    required this.inputSchemaJson,
+    required this.policy,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['description'] = Variable<String>(description);
+    map['runtime'] = Variable<String>(runtime);
+    if (!nullToAbsent || nodeId != null) {
+      map['node_id'] = Variable<String>(nodeId);
+    }
+    map['script'] = Variable<String>(script);
+    map['input_schema_json'] = Variable<String>(inputSchemaJson);
+    map['policy'] = Variable<String>(policy);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  DynamicToolsTableCompanion toCompanion(bool nullToAbsent) {
+    return DynamicToolsTableCompanion(
+      id: Value(id),
+      name: Value(name),
+      description: Value(description),
+      runtime: Value(runtime),
+      nodeId: nodeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nodeId),
+      script: Value(script),
+      inputSchemaJson: Value(inputSchemaJson),
+      policy: Value(policy),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory DynamicToolsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DynamicToolsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      description: serializer.fromJson<String>(json['description']),
+      runtime: serializer.fromJson<String>(json['runtime']),
+      nodeId: serializer.fromJson<String?>(json['nodeId']),
+      script: serializer.fromJson<String>(json['script']),
+      inputSchemaJson: serializer.fromJson<String>(json['inputSchemaJson']),
+      policy: serializer.fromJson<String>(json['policy']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'description': serializer.toJson<String>(description),
+      'runtime': serializer.toJson<String>(runtime),
+      'nodeId': serializer.toJson<String?>(nodeId),
+      'script': serializer.toJson<String>(script),
+      'inputSchemaJson': serializer.toJson<String>(inputSchemaJson),
+      'policy': serializer.toJson<String>(policy),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  DynamicToolsTableData copyWith({
+    String? id,
+    String? name,
+    String? description,
+    String? runtime,
+    Value<String?> nodeId = const Value.absent(),
+    String? script,
+    String? inputSchemaJson,
+    String? policy,
+    DateTime? createdAt,
+  }) => DynamicToolsTableData(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    runtime: runtime ?? this.runtime,
+    nodeId: nodeId.present ? nodeId.value : this.nodeId,
+    script: script ?? this.script,
+    inputSchemaJson: inputSchemaJson ?? this.inputSchemaJson,
+    policy: policy ?? this.policy,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  DynamicToolsTableData copyWithCompanion(DynamicToolsTableCompanion data) {
+    return DynamicToolsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      runtime: data.runtime.present ? data.runtime.value : this.runtime,
+      nodeId: data.nodeId.present ? data.nodeId.value : this.nodeId,
+      script: data.script.present ? data.script.value : this.script,
+      inputSchemaJson: data.inputSchemaJson.present
+          ? data.inputSchemaJson.value
+          : this.inputSchemaJson,
+      policy: data.policy.present ? data.policy.value : this.policy,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DynamicToolsTableData(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('runtime: $runtime, ')
+          ..write('nodeId: $nodeId, ')
+          ..write('script: $script, ')
+          ..write('inputSchemaJson: $inputSchemaJson, ')
+          ..write('policy: $policy, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    description,
+    runtime,
+    nodeId,
+    script,
+    inputSchemaJson,
+    policy,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DynamicToolsTableData &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.description == this.description &&
+          other.runtime == this.runtime &&
+          other.nodeId == this.nodeId &&
+          other.script == this.script &&
+          other.inputSchemaJson == this.inputSchemaJson &&
+          other.policy == this.policy &&
+          other.createdAt == this.createdAt);
+}
+
+class DynamicToolsTableCompanion
+    extends UpdateCompanion<DynamicToolsTableData> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> description;
+  final Value<String> runtime;
+  final Value<String?> nodeId;
+  final Value<String> script;
+  final Value<String> inputSchemaJson;
+  final Value<String> policy;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const DynamicToolsTableCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.description = const Value.absent(),
+    this.runtime = const Value.absent(),
+    this.nodeId = const Value.absent(),
+    this.script = const Value.absent(),
+    this.inputSchemaJson = const Value.absent(),
+    this.policy = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DynamicToolsTableCompanion.insert({
+    required String id,
+    required String name,
+    required String description,
+    this.runtime = const Value.absent(),
+    this.nodeId = const Value.absent(),
+    required String script,
+    this.inputSchemaJson = const Value.absent(),
+    this.policy = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       description = Value(description),
+       script = Value(script),
+       createdAt = Value(createdAt);
+  static Insertable<DynamicToolsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? description,
+    Expression<String>? runtime,
+    Expression<String>? nodeId,
+    Expression<String>? script,
+    Expression<String>? inputSchemaJson,
+    Expression<String>? policy,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (description != null) 'description': description,
+      if (runtime != null) 'runtime': runtime,
+      if (nodeId != null) 'node_id': nodeId,
+      if (script != null) 'script': script,
+      if (inputSchemaJson != null) 'input_schema_json': inputSchemaJson,
+      if (policy != null) 'policy': policy,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DynamicToolsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? description,
+    Value<String>? runtime,
+    Value<String?>? nodeId,
+    Value<String>? script,
+    Value<String>? inputSchemaJson,
+    Value<String>? policy,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return DynamicToolsTableCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      runtime: runtime ?? this.runtime,
+      nodeId: nodeId ?? this.nodeId,
+      script: script ?? this.script,
+      inputSchemaJson: inputSchemaJson ?? this.inputSchemaJson,
+      policy: policy ?? this.policy,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (runtime.present) {
+      map['runtime'] = Variable<String>(runtime.value);
+    }
+    if (nodeId.present) {
+      map['node_id'] = Variable<String>(nodeId.value);
+    }
+    if (script.present) {
+      map['script'] = Variable<String>(script.value);
+    }
+    if (inputSchemaJson.present) {
+      map['input_schema_json'] = Variable<String>(inputSchemaJson.value);
+    }
+    if (policy.present) {
+      map['policy'] = Variable<String>(policy.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DynamicToolsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('description: $description, ')
+          ..write('runtime: $runtime, ')
+          ..write('nodeId: $nodeId, ')
+          ..write('script: $script, ')
+          ..write('inputSchemaJson: $inputSchemaJson, ')
+          ..write('policy: $policy, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MapPinsTableTable extends MapPinsTable
+    with TableInfo<$MapPinsTableTable, MapPinsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MapPinsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _labelMeta = const VerificationMeta('label');
+  @override
+  late final GeneratedColumn<String> label = GeneratedColumn<String>(
+    'label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _latMeta = const VerificationMeta('lat');
+  @override
+  late final GeneratedColumn<double> lat = GeneratedColumn<double>(
+    'lat',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lngMeta = const VerificationMeta('lng');
+  @override
+  late final GeneratedColumn<double> lng = GeneratedColumn<double>(
+    'lng',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, label, lat, lng, note, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'map_pins_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MapPinsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('label')) {
+      context.handle(
+        _labelMeta,
+        label.isAcceptableOrUnknown(data['label']!, _labelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_labelMeta);
+    }
+    if (data.containsKey('lat')) {
+      context.handle(
+        _latMeta,
+        lat.isAcceptableOrUnknown(data['lat']!, _latMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_latMeta);
+    }
+    if (data.containsKey('lng')) {
+      context.handle(
+        _lngMeta,
+        lng.isAcceptableOrUnknown(data['lng']!, _lngMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lngMeta);
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MapPinsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MapPinsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      label: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}label'],
+      )!,
+      lat: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}lat'],
+      )!,
+      lng: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}lng'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MapPinsTableTable createAlias(String alias) {
+    return $MapPinsTableTable(attachedDatabase, alias);
+  }
+}
+
+class MapPinsTableData extends DataClass
+    implements Insertable<MapPinsTableData> {
+  final String id;
+  final String label;
+  final double lat;
+  final double lng;
+  final String? note;
+  final DateTime createdAt;
+  const MapPinsTableData({
+    required this.id,
+    required this.label,
+    required this.lat,
+    required this.lng,
+    this.note,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['label'] = Variable<String>(label);
+    map['lat'] = Variable<double>(lat);
+    map['lng'] = Variable<double>(lng);
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  MapPinsTableCompanion toCompanion(bool nullToAbsent) {
+    return MapPinsTableCompanion(
+      id: Value(id),
+      label: Value(label),
+      lat: Value(lat),
+      lng: Value(lng),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory MapPinsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MapPinsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      label: serializer.fromJson<String>(json['label']),
+      lat: serializer.fromJson<double>(json['lat']),
+      lng: serializer.fromJson<double>(json['lng']),
+      note: serializer.fromJson<String?>(json['note']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'label': serializer.toJson<String>(label),
+      'lat': serializer.toJson<double>(lat),
+      'lng': serializer.toJson<double>(lng),
+      'note': serializer.toJson<String?>(note),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  MapPinsTableData copyWith({
+    String? id,
+    String? label,
+    double? lat,
+    double? lng,
+    Value<String?> note = const Value.absent(),
+    DateTime? createdAt,
+  }) => MapPinsTableData(
+    id: id ?? this.id,
+    label: label ?? this.label,
+    lat: lat ?? this.lat,
+    lng: lng ?? this.lng,
+    note: note.present ? note.value : this.note,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  MapPinsTableData copyWithCompanion(MapPinsTableCompanion data) {
+    return MapPinsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      label: data.label.present ? data.label.value : this.label,
+      lat: data.lat.present ? data.lat.value : this.lat,
+      lng: data.lng.present ? data.lng.value : this.lng,
+      note: data.note.present ? data.note.value : this.note,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MapPinsTableData(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('lat: $lat, ')
+          ..write('lng: $lng, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, label, lat, lng, note, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MapPinsTableData &&
+          other.id == this.id &&
+          other.label == this.label &&
+          other.lat == this.lat &&
+          other.lng == this.lng &&
+          other.note == this.note &&
+          other.createdAt == this.createdAt);
+}
+
+class MapPinsTableCompanion extends UpdateCompanion<MapPinsTableData> {
+  final Value<String> id;
+  final Value<String> label;
+  final Value<double> lat;
+  final Value<double> lng;
+  final Value<String?> note;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const MapPinsTableCompanion({
+    this.id = const Value.absent(),
+    this.label = const Value.absent(),
+    this.lat = const Value.absent(),
+    this.lng = const Value.absent(),
+    this.note = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MapPinsTableCompanion.insert({
+    required String id,
+    required String label,
+    required double lat,
+    required double lng,
+    this.note = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       label = Value(label),
+       lat = Value(lat),
+       lng = Value(lng),
+       createdAt = Value(createdAt);
+  static Insertable<MapPinsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? label,
+    Expression<double>? lat,
+    Expression<double>? lng,
+    Expression<String>? note,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (label != null) 'label': label,
+      if (lat != null) 'lat': lat,
+      if (lng != null) 'lng': lng,
+      if (note != null) 'note': note,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MapPinsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? label,
+    Value<double>? lat,
+    Value<double>? lng,
+    Value<String?>? note,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return MapPinsTableCompanion(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
+      note: note ?? this.note,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (label.present) {
+      map['label'] = Variable<String>(label.value);
+    }
+    if (lat.present) {
+      map['lat'] = Variable<double>(lat.value);
+    }
+    if (lng.present) {
+      map['lng'] = Variable<double>(lng.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MapPinsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('label: $label, ')
+          ..write('lat: $lat, ')
+          ..write('lng: $lng, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
@@ -8371,6 +9325,9 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
       $DashboardPanelsTableTable(this);
   late final $ApiConnectorsTableTable apiConnectorsTable =
       $ApiConnectorsTableTable(this);
+  late final $DynamicToolsTableTable dynamicToolsTable =
+      $DynamicToolsTableTable(this);
+  late final $MapPinsTableTable mapPinsTable = $MapPinsTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8390,6 +9347,8 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     projectsTable,
     dashboardPanelsTable,
     apiConnectorsTable,
+    dynamicToolsTable,
+    mapPinsTable,
   ];
 }
 
@@ -12778,6 +13737,542 @@ typedef $$ApiConnectorsTableTableProcessedTableManager =
       ApiConnectorsTableData,
       PrefetchHooks Function()
     >;
+typedef $$DynamicToolsTableTableCreateCompanionBuilder =
+    DynamicToolsTableCompanion Function({
+      required String id,
+      required String name,
+      required String description,
+      Value<String> runtime,
+      Value<String?> nodeId,
+      required String script,
+      Value<String> inputSchemaJson,
+      Value<String> policy,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$DynamicToolsTableTableUpdateCompanionBuilder =
+    DynamicToolsTableCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> description,
+      Value<String> runtime,
+      Value<String?> nodeId,
+      Value<String> script,
+      Value<String> inputSchemaJson,
+      Value<String> policy,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$DynamicToolsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $DynamicToolsTableTable> {
+  $$DynamicToolsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get runtime => $composableBuilder(
+    column: $table.runtime,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nodeId => $composableBuilder(
+    column: $table.nodeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get script => $composableBuilder(
+    column: $table.script,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get inputSchemaJson => $composableBuilder(
+    column: $table.inputSchemaJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get policy => $composableBuilder(
+    column: $table.policy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DynamicToolsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $DynamicToolsTableTable> {
+  $$DynamicToolsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get runtime => $composableBuilder(
+    column: $table.runtime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nodeId => $composableBuilder(
+    column: $table.nodeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get script => $composableBuilder(
+    column: $table.script,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get inputSchemaJson => $composableBuilder(
+    column: $table.inputSchemaJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get policy => $composableBuilder(
+    column: $table.policy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DynamicToolsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $DynamicToolsTableTable> {
+  $$DynamicToolsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get runtime =>
+      $composableBuilder(column: $table.runtime, builder: (column) => column);
+
+  GeneratedColumn<String> get nodeId =>
+      $composableBuilder(column: $table.nodeId, builder: (column) => column);
+
+  GeneratedColumn<String> get script =>
+      $composableBuilder(column: $table.script, builder: (column) => column);
+
+  GeneratedColumn<String> get inputSchemaJson => $composableBuilder(
+    column: $table.inputSchemaJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get policy =>
+      $composableBuilder(column: $table.policy, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$DynamicToolsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $DynamicToolsTableTable,
+          DynamicToolsTableData,
+          $$DynamicToolsTableTableFilterComposer,
+          $$DynamicToolsTableTableOrderingComposer,
+          $$DynamicToolsTableTableAnnotationComposer,
+          $$DynamicToolsTableTableCreateCompanionBuilder,
+          $$DynamicToolsTableTableUpdateCompanionBuilder,
+          (
+            DynamicToolsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $DynamicToolsTableTable,
+              DynamicToolsTableData
+            >,
+          ),
+          DynamicToolsTableData,
+          PrefetchHooks Function()
+        > {
+  $$DynamicToolsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $DynamicToolsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DynamicToolsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DynamicToolsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DynamicToolsTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> runtime = const Value.absent(),
+                Value<String?> nodeId = const Value.absent(),
+                Value<String> script = const Value.absent(),
+                Value<String> inputSchemaJson = const Value.absent(),
+                Value<String> policy = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DynamicToolsTableCompanion(
+                id: id,
+                name: name,
+                description: description,
+                runtime: runtime,
+                nodeId: nodeId,
+                script: script,
+                inputSchemaJson: inputSchemaJson,
+                policy: policy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required String description,
+                Value<String> runtime = const Value.absent(),
+                Value<String?> nodeId = const Value.absent(),
+                required String script,
+                Value<String> inputSchemaJson = const Value.absent(),
+                Value<String> policy = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => DynamicToolsTableCompanion.insert(
+                id: id,
+                name: name,
+                description: description,
+                runtime: runtime,
+                nodeId: nodeId,
+                script: script,
+                inputSchemaJson: inputSchemaJson,
+                policy: policy,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DynamicToolsTableTable, DynamicToolsTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $DynamicToolsTableTable,
+                    DynamicToolsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DynamicToolsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $DynamicToolsTableTable,
+      DynamicToolsTableData,
+      $$DynamicToolsTableTableFilterComposer,
+      $$DynamicToolsTableTableOrderingComposer,
+      $$DynamicToolsTableTableAnnotationComposer,
+      $$DynamicToolsTableTableCreateCompanionBuilder,
+      $$DynamicToolsTableTableUpdateCompanionBuilder,
+      (
+        DynamicToolsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $DynamicToolsTableTable,
+          DynamicToolsTableData
+        >,
+      ),
+      DynamicToolsTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$MapPinsTableTableCreateCompanionBuilder =
+    MapPinsTableCompanion Function({
+      required String id,
+      required String label,
+      required double lat,
+      required double lng,
+      Value<String?> note,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$MapPinsTableTableUpdateCompanionBuilder =
+    MapPinsTableCompanion Function({
+      Value<String> id,
+      Value<String> label,
+      Value<double> lat,
+      Value<double> lng,
+      Value<String?> note,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$MapPinsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $MapPinsTableTable> {
+  $$MapPinsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get lat => $composableBuilder(
+    column: $table.lat,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get lng => $composableBuilder(
+    column: $table.lng,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MapPinsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $MapPinsTableTable> {
+  $$MapPinsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get label => $composableBuilder(
+    column: $table.label,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get lat => $composableBuilder(
+    column: $table.lat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get lng => $composableBuilder(
+    column: $table.lng,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MapPinsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $MapPinsTableTable> {
+  $$MapPinsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get label =>
+      $composableBuilder(column: $table.label, builder: (column) => column);
+
+  GeneratedColumn<double> get lat =>
+      $composableBuilder(column: $table.lat, builder: (column) => column);
+
+  GeneratedColumn<double> get lng =>
+      $composableBuilder(column: $table.lng, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$MapPinsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $MapPinsTableTable,
+          MapPinsTableData,
+          $$MapPinsTableTableFilterComposer,
+          $$MapPinsTableTableOrderingComposer,
+          $$MapPinsTableTableAnnotationComposer,
+          $$MapPinsTableTableCreateCompanionBuilder,
+          $$MapPinsTableTableUpdateCompanionBuilder,
+          (
+            MapPinsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $MapPinsTableTable,
+              MapPinsTableData
+            >,
+          ),
+          MapPinsTableData,
+          PrefetchHooks Function()
+        > {
+  $$MapPinsTableTableTableManager(_$NoklyrDatabase db, $MapPinsTableTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MapPinsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MapPinsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MapPinsTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> label = const Value.absent(),
+                Value<double> lat = const Value.absent(),
+                Value<double> lng = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MapPinsTableCompanion(
+                id: id,
+                label: label,
+                lat: lat,
+                lng: lng,
+                note: note,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String label,
+                required double lat,
+                required double lng,
+                Value<String?> note = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => MapPinsTableCompanion.insert(
+                id: id,
+                label: label,
+                lat: lat,
+                lng: lng,
+                note: note,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MapPinsTableTable, MapPinsTableData>(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $MapPinsTableTable,
+                    MapPinsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MapPinsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $MapPinsTableTable,
+      MapPinsTableData,
+      $$MapPinsTableTableFilterComposer,
+      $$MapPinsTableTableOrderingComposer,
+      $$MapPinsTableTableAnnotationComposer,
+      $$MapPinsTableTableCreateCompanionBuilder,
+      $$MapPinsTableTableUpdateCompanionBuilder,
+      (
+        MapPinsTableData,
+        BaseReferences<_$NoklyrDatabase, $MapPinsTableTable, MapPinsTableData>,
+      ),
+      MapPinsTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NoklyrDatabaseManager {
   final _$NoklyrDatabase _db;
@@ -12816,4 +14311,8 @@ class $NoklyrDatabaseManager {
       $$DashboardPanelsTableTableTableManager(_db, _db.dashboardPanelsTable);
   $$ApiConnectorsTableTableTableManager get apiConnectorsTable =>
       $$ApiConnectorsTableTableTableManager(_db, _db.apiConnectorsTable);
+  $$DynamicToolsTableTableTableManager get dynamicToolsTable =>
+      $$DynamicToolsTableTableTableManager(_db, _db.dynamicToolsTable);
+  $$MapPinsTableTableTableManager get mapPinsTable =>
+      $$MapPinsTableTableTableManager(_db, _db.mapPinsTable);
 }

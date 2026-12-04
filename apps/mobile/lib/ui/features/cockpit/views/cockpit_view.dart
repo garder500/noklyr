@@ -1,24 +1,48 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/views/panel_widgets.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
+import 'package:noklyr/ui/features/minitools/views/mini_tools_hub_view.dart';
 
-/// Business & Ops Cockpit tab:
-/// - Project workspace switcher (All / custom business projects)
-/// - Built-in daily tools (Quick Translate via AICore / LLM)
-/// - AI-generated declarative Panels & native Charts (KPI, Line, Bar, Table)
-class CockpitView extends StatelessWidget {
+enum _CockpitSection { cockpit, miniTools }
+
+/// Business & Ops Cockpit tab with top switcher (`Cockpit` | `Mini-Tools`):
+/// - `Cockpit`: Project workspace switcher + AI-generated declarative Panels & Charts
+/// - `Mini-Tools`: On-device ML Kit Hub (Translate Pro, OCR, QR, Mini-Map, Dev Utils)
+class CockpitView extends StatefulWidget {
   const CockpitView({
     super.key,
     required this.viewModel,
+    this.dynamicToolsRepository,
+    this.mlKitToolsService,
   });
 
   final CockpitViewModel viewModel;
+  final DynamicToolsRepository? dynamicToolsRepository;
+  final MlKitToolsService? mlKitToolsService;
+
+  @override
+  State<CockpitView> createState() => _CockpitViewState();
+}
+
+class _CockpitViewState extends State<CockpitView> {
+  _CockpitSection _section = _CockpitSection.cockpit;
+  late final MlKitToolsService _mlKit;
+
+  CockpitViewModel get viewModel => widget.viewModel;
+
+  @override
+  void initState() {
+    super.initState();
+    _mlKit = widget.mlKitToolsService ?? MlKitToolsService();
+  }
 
   Future<void> _showCreateProjectDialog(BuildContext context) async {
     final nameCtrl = TextEditingController();
@@ -103,36 +127,76 @@ class CockpitView extends StatelessWidget {
             title: const Text('Cockpit'),
             actions: [
               IconButton(
-                tooltip: 'Quick Translate (AICore / LLM)',
+                tooltip: 'Translate Pro (Text / Voice / OCR)',
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          TranslateView(onDeviceAi: viewModel.onDeviceAi),
+                      builder: (_) => TranslateView(
+                        onDeviceAi: viewModel.onDeviceAi,
+                        mlKit: _mlKit,
+                      ),
                     ),
                   );
                 },
                 icon: const Icon(Icons.translate_outlined, size: 20),
               ),
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: FilledButton(
-                  onPressed: () => _showCreateProjectDialog(context),
-                  style: FilledButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    minimumSize: Size.zero,
+              if (_section == _CockpitSection.cockpit)
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: FilledButton(
+                    onPressed: () => _showCreateProjectDialog(context),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      minimumSize: Size.zero,
+                    ),
+                    child: const Text('+ Project'),
                   ),
-                  child: const Text('+ Project'),
                 ),
-              ),
             ],
           ),
-          body: viewModel.isLoading
-              ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
+          body: Column(
+            children: [
+              // Top Switcher: Cockpit | Mini-Tools
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<_CockpitSection>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(
+                        value: _CockpitSection.cockpit,
+                        label: Text('Cockpit', maxLines: 1),
+                      ),
+                      ButtonSegment(
+                        value: _CockpitSection.miniTools,
+                        label: Text('Mini-Tools', maxLines: 1),
+                      ),
+                    ],
+                    selected: {_section},
+                    onSelectionChanged: (v) =>
+                        setState(() => _section = v.first),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _section == _CockpitSection.miniTools &&
+                        widget.dynamicToolsRepository != null
+                    ? MiniToolsHubView(
+                        onDeviceAi: viewModel.onDeviceAi,
+                        mlKit: _mlKit,
+                        dynamicToolsRepository: widget.dynamicToolsRepository!,
+                      )
+                    : viewModel.isLoading
+                        ? const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.all(16),
+                            children: [
                     // Project filter pills
                     SizedBox(
                       height: 34,
@@ -251,6 +315,9 @@ class CockpitView extends StatelessWidget {
                       ],
                   ],
                 ),
+              ),
+            ],
+          ),
         );
       },
     );

@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
+import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
@@ -16,7 +19,7 @@ import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 import 'package:noklyr/ui/features/vault/views/vault_view.dart';
 
 /// Main 5-tab cockpit navigation shell for Noklyr:
-/// Cockpit (AI Panels & Projects), Nodes (SSH), Storage (S3), Agent (AI Harness), Vault.
+/// Cockpit (AI Panels, Projects & Mini-Tools), Nodes (SSH), Storage (S3), Agent (AI Harness), Vault.
 class NoklyrShell extends StatefulWidget {
   const NoklyrShell({
     super.key,
@@ -30,6 +33,9 @@ class NoklyrShell extends StatefulWidget {
     required this.automationsViewModel,
     required this.apiConnectorsRepository,
     required this.sessionManager,
+    this.dynamicToolsRepository,
+    this.scriptRunnerService,
+    this.mlKitToolsService,
   });
 
   final ThemeController themeController;
@@ -42,6 +48,9 @@ class NoklyrShell extends StatefulWidget {
   final AutomationsViewModel automationsViewModel;
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
+  final DynamicToolsRepository? dynamicToolsRepository;
+  final ScriptRunnerService? scriptRunnerService;
+  final MlKitToolsService? mlKitToolsService;
 
   @override
   State<NoklyrShell> createState() => _NoklyrShellState();
@@ -55,7 +64,11 @@ class _NoklyrShellState extends State<NoklyrShell> {
     final borderColor = Theme.of(context).colorScheme.outline;
 
     final pages = <Widget>[
-      CockpitView(viewModel: widget.cockpitViewModel),
+      CockpitView(
+        viewModel: widget.cockpitViewModel,
+        dynamicToolsRepository: widget.dynamicToolsRepository,
+        mlKitToolsService: widget.mlKitToolsService,
+      ),
       NodesView(
         viewModel: widget.nodesViewModel,
         repository: widget.nodesRepository,
@@ -70,6 +83,8 @@ class _NoklyrShellState extends State<NoklyrShell> {
         vaultViewModel: widget.vaultViewModel,
         automationsViewModel: widget.automationsViewModel,
         apiConnectorsRepository: widget.apiConnectorsRepository,
+        dynamicToolsRepository: widget.dynamicToolsRepository,
+        scriptRunnerService: widget.scriptRunnerService,
       ),
     ];
 

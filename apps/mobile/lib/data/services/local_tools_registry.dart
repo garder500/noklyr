@@ -5,13 +5,17 @@ import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
+import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/business_api_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/notification_service.dart';
+import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/s3_service.dart';
+import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
+import 'package:noklyr/data/services/web_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 
@@ -34,17 +38,22 @@ class LocalToolsRegistry {
     this.automationsRepository,
     this.cockpitRepository,
     this.apiConnectorsRepository,
+    this.dynamicToolsRepository,
+    this.onDeviceAiService,
+    this.scriptRunnerService,
     this.onAppStateChanged,
     NotificationService? notificationService,
     SshService? sshService,
     S3Service? s3Service,
     BusinessApiService? businessApiService,
     ExternalMcpClient? mcpClient,
+    WebToolsService? webToolsService,
   })  : _notificationService = notificationService ?? NotificationService(enabled: false),
         _sshService = sshService ?? const SshService(),
         _s3Service = s3Service ?? S3Service(),
         _businessApi = businessApiService ?? BusinessApiService(),
-        _mcpClient = mcpClient ?? ExternalMcpClient();
+        _mcpClient = mcpClient ?? ExternalMcpClient(),
+        _webTools = webToolsService ?? WebToolsService();
 
   final NodesRepository nodesRepository;
   final StorageRepository storageRepository;
@@ -52,12 +61,16 @@ class LocalToolsRegistry {
   final AutomationsRepository? automationsRepository;
   final CockpitRepository? cockpitRepository;
   final ApiConnectorsRepository? apiConnectorsRepository;
+  final DynamicToolsRepository? dynamicToolsRepository;
+  final OnDeviceAiService? onDeviceAiService;
+  final ScriptRunnerService? scriptRunnerService;
   Future<void> Function()? onAppStateChanged;
   final NotificationService _notificationService;
   final SshService _sshService;
   final S3Service _s3Service;
   final BusinessApiService _businessApi;
   final ExternalMcpClient _mcpClient;
+  final WebToolsService _webTools;
 
   /// Returns an alphabetically sorted, deterministic tool list for [endpoint].
   Future<List<HarnessToolDefinition>> buildToolCatalog(
@@ -84,6 +97,31 @@ class LocalToolsRegistry {
       tools.addAll(_businessApiToolDefinitions);
     }
     tools.addAll(_appManagementToolDefinitions);
+    tools.addAll(_webAndScriptToolDefinitions);
+
+    if (dynamicToolsRepository != null) {
+      final savedDynamic = await dynamicToolsRepository!.listTools();
+      for (final dt in savedDynamic) {
+        Map<String, dynamic> schema;
+        try {
+          final parsed = jsonDecode(dt.inputSchemaJson);
+          schema = parsed is Map<String, dynamic>
+              ? parsed
+              : const {'type': 'object', 'properties': <String, dynamic>{}};
+        } catch (_) {
+          schema = const {'type': 'object', 'properties': <String, dynamic>{}};
+        }
+        tools.add(
+          HarnessToolDefinition(
+            name: dt.name,
+            description:
+                '[Dynamic ${dt.runtime.label} Tool] ${dt.description}',
+            inputSchema: schema,
+            source: HarnessToolSource.dynamicScript,
+          ),
+        );
+      }
+    }
 
     if (endpoint.enabledMcpServerIds.isNotEmpty) {
       final allServers = await agentRepository.listExternalMcpServers();
@@ -156,7 +194,16 @@ class LocalToolsRegistry {
       case HarnessToolSource.localMemory:
       case HarnessToolSource.localAutomation:
       case HarnessToolSource.localCockpit:
+      case HarnessToolSource.localWeb:
         return ToolPolicy.auto;
+      case HarnessToolSource.dynamicScript:
+        if (tool.name == 'invoke_script' ||
+            tool.name == 'noklyr_create_tool' ||
+            tool.name == 'noklyr_delete_tool') {
+          return ToolPolicy.confirm;
+        }
+        final saved = await dynamicToolsRepository?.getToolByName(tool.name);
+        return saved?.policy ?? ToolPolicy.confirm;
       case HarnessToolSource.localBusinessApi:
         final repo = apiConnectorsRepository;
         if (repo == null) return ToolPolicy.confirm;
@@ -265,7 +312,15 @@ class LocalToolsRegistry {
         'noklyr_github_patch_file' => _execGithubPatchFile(args),
         'noklyr_github_ci_runs' => _execGithubCiRuns(args),
         'noklyr_business_api_fetch' => _execBusinessApiFetch(args),
-        _ => Future.value('Error: Unknown tool ${tool.name}'),
+        'web_search' => _execWebSearch(args),
+        'web_scrape' => _execWebScrape(args),
+        'local_translate' => _execLocalTranslate(args),
+        'invoke_script' => _execInvokeScript(args),
+        'noklyr_create_tool' => _execCreateDynamicTool(args),
+        'noklyr_delete_tool' => _execDeleteDynamicTool(args),
+        _ => tool.source == HarnessToolSource.dynamicScript
+            ? _execSavedDynamicTool(tool.name, args)
+            : Future.value('Error: Unknown tool ${tool.name}'),
       };
       await onAppStateChanged?.call();
       return result;
@@ -1491,6 +1546,281 @@ class LocalToolsRegistry {
         'required': ['preset', 'secret_token'],
       },
       source: HarnessToolSource.localBusinessApi,
+    ),
+  ];
+
+  // ---------------------------------------------------------------------------
+  // Web Search / WebView Scrape / On-Device Translate / Dynamic Script Tools
+  // ---------------------------------------------------------------------------
+
+  Future<String> _execWebSearch(Map<String, dynamic> args) async {
+    final query = args['query']?.toString().trim() ?? '';
+    if (query.isEmpty) return 'Error: query is required.';
+    final limit = int.tryParse(args['limit']?.toString() ?? '6') ?? 6;
+    final connectors = apiConnectorsRepository != null
+        ? await apiConnectorsRepository!.listConnectors()
+        : const <ApiConnector>[];
+    final res = await _webTools.webSearch(
+      query: query,
+      limit: limit,
+      apiConnectors: connectors,
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execWebScrape(Map<String, dynamic> args) async {
+    final url = args['url']?.toString().trim() ?? '';
+    if (url.isEmpty) return 'Error: url is required.';
+    final renderJs = args['render_js'] == true;
+    final selector = args['selector']?.toString();
+    final waitMs = int.tryParse(args['wait_ms']?.toString() ?? '1200') ?? 1200;
+    final res = await _webTools.webScrape(
+      url: url,
+      renderJs: renderJs,
+      selector: selector,
+      waitMs: waitMs,
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execLocalTranslate(Map<String, dynamic> args) async {
+    final ai = onDeviceAiService;
+    if (ai == null) return 'Error: On-device translation service unavailable.';
+    final text = args['text']?.toString().trim() ?? '';
+    final target = args['target_language']?.toString().trim() ?? 'English';
+    final source = args['source_language']?.toString().trim() ?? 'Auto';
+    if (text.isEmpty) return 'Error: text is required.';
+    final res = await ai.translate(
+      text: text,
+      targetLanguage: target,
+      sourceLanguage: source,
+    );
+    return jsonEncode({'translation': res.output, 'engine': res.engine});
+  }
+
+  Future<String> _execInvokeScript(Map<String, dynamic> args) async {
+    final runner = scriptRunnerService;
+    if (runner == null) return 'Error: Script runner unavailable.';
+    final runtime = DynamicToolRuntime.fromName(
+      args['runtime']?.toString() ?? 'js',
+    );
+    final script = args['script']?.toString() ?? '';
+    if (script.trim().isEmpty) return 'Error: script is required.';
+    final rawScriptArgs = args['args'];
+    final scriptArgs = rawScriptArgs is Map<String, dynamic>
+        ? rawScriptArgs
+        : const <String, dynamic>{};
+    final timeout =
+        int.tryParse(args['timeout_seconds']?.toString() ?? '15') ?? 15;
+    final res = await runner.run(
+      runtime: runtime,
+      script: script,
+      args: scriptArgs,
+      nodeIdOrLabel: args['node']?.toString(),
+      timeoutSeconds: timeout,
+    );
+    return jsonEncode(res);
+  }
+
+  Future<String> _execCreateDynamicTool(Map<String, dynamic> args) async {
+    final repo = dynamicToolsRepository;
+    if (repo == null) return 'Error: Dynamic tools repository unavailable.';
+    final name = args['name']?.toString().trim() ?? '';
+    final description = args['description']?.toString().trim() ?? '';
+    final script = args['script']?.toString() ?? '';
+    if (name.isEmpty || script.trim().isEmpty) {
+      return 'Error: name and script are required.';
+    }
+    final runtime = DynamicToolRuntime.fromName(
+      args['runtime']?.toString() ?? 'js',
+    );
+    final policy = ToolPolicy.fromName(
+      args['policy']?.toString() ?? 'confirm',
+    );
+    final rawSchema = args['input_schema'];
+    final schemaJson = rawSchema is Map
+        ? jsonEncode(rawSchema)
+        : (rawSchema is String && rawSchema.trim().isNotEmpty
+            ? rawSchema.trim()
+            : '{"type":"object","properties":{}}');
+
+    String? nodeId;
+    final nodeRef = args['node']?.toString().trim();
+    if (nodeRef != null && nodeRef.isNotEmpty) {
+      final node = await _findNode(nodeRef);
+      nodeId = node?.id ?? nodeRef;
+    }
+
+    final created = await repo.upsertTool(
+      name: name,
+      description: description.isEmpty ? 'Dynamic ${runtime.label} tool' : description,
+      runtime: runtime,
+      nodeId: nodeId,
+      script: script,
+      inputSchemaJson: schemaJson,
+      policy: policy,
+    );
+    return jsonEncode({
+      'status': 'created',
+      'id': created.id,
+      'name': created.name,
+      'runtime': created.runtime.name,
+      'policy': created.policy.name,
+    });
+  }
+
+  Future<String> _execDeleteDynamicTool(Map<String, dynamic> args) async {
+    final repo = dynamicToolsRepository;
+    if (repo == null) return 'Error: Dynamic tools repository unavailable.';
+    final ref = args['name_or_id']?.toString().trim() ?? '';
+    if (ref.isEmpty) return 'Error: name_or_id is required.';
+    await repo.deleteTool(ref);
+    return jsonEncode({'status': 'deleted', 'ref': ref});
+  }
+
+  Future<String> _execSavedDynamicTool(
+    String name,
+    Map<String, dynamic> args,
+  ) async {
+    final repo = dynamicToolsRepository;
+    final runner = scriptRunnerService;
+    if (repo == null || runner == null) {
+      return 'Error: Dynamic tools unavailable.';
+    }
+    final tool = await repo.getToolByName(name);
+    if (tool == null) return 'Error: Dynamic tool "$name" not found.';
+    final res = await runner.run(
+      runtime: tool.runtime,
+      script: tool.script,
+      args: args,
+      nodeIdOrLabel: tool.nodeId,
+    );
+    return jsonEncode(res);
+  }
+
+  static const _webAndScriptToolDefinitions = <HarnessToolDefinition>[
+    HarnessToolDefinition(
+      name: 'web_search',
+      description:
+          'Search the web directly (uses Vault SearXNG/Brave/Tavily if configured, else zero-config DuckDuckGo). Returns titles, URLs, and snippets.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'query': {'type': 'string'},
+          'limit': {'type': 'integer', 'description': 'Max results (1-15)'},
+        },
+        'required': ['query'],
+      },
+      source: HarnessToolSource.localWeb,
+    ),
+    HarnessToolDefinition(
+      name: 'web_scrape',
+      description:
+          'Fetch and extract readable Markdown/text from a URL. Automatically falls back to headless Android WebView for JS/SPA pages, or force with render_js=true.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'url': {'type': 'string'},
+          'render_js': {
+            'type': 'boolean',
+            'description': 'Force headless WebView JS rendering for SPA/JS pages',
+          },
+          'selector': {
+            'type': 'string',
+            'description': 'Optional CSS selector to scope extraction',
+          },
+          'wait_ms': {
+            'type': 'integer',
+            'description': 'Optional wait time in ms after page load (default 1200)',
+          },
+        },
+        'required': ['url'],
+      },
+      source: HarnessToolSource.localWeb,
+    ),
+    HarnessToolDefinition(
+      name: 'local_translate',
+      description:
+          'Translate text locally on-device using ML Kit neural translation (free, offline, zero LLM tokens).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'text': {'type': 'string'},
+          'target_language': {'type': 'string', 'description': 'e.g. English, French, Spanish'},
+          'source_language': {'type': 'string', 'description': 'Auto or language name'},
+        },
+        'required': ['text', 'target_language'],
+      },
+      source: HarnessToolSource.localWeb,
+    ),
+    HarnessToolDefinition(
+      name: 'invoke_script',
+      description:
+          'Execute a dynamic one-shot script: runtime="js" (local V8/WebView sandbox with fetch/JSON/async), runtime="sh" (local Android /system/bin/sh sandbox), or runtime="ssh" (ephemeral Bash/Python on an SSH node).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'runtime': {
+            'type': 'string',
+            'enum': ['js', 'sh', 'ssh'],
+          },
+          'script': {
+            'type': 'string',
+            'description': 'Script body. For js: async body receiving `args`, return a value.',
+          },
+          'args': {
+            'type': 'object',
+            'description': 'Optional JSON arguments passed to the script',
+          },
+          'node': {
+            'type': 'string',
+            'description': 'Target SSH node label or id when runtime="ssh"',
+          },
+          'timeout_seconds': {'type': 'integer'},
+        },
+        'required': ['runtime', 'script'],
+      },
+      source: HarnessToolSource.dynamicScript,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_create_tool',
+      description:
+          'Persist a reusable dynamic script (js, sh, or ssh) in the encrypted Vault as a first-class Agent tool for all future conversations.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'name': {'type': 'string', 'description': 'snake_case tool name'},
+          'description': {'type': 'string'},
+          'runtime': {
+            'type': 'string',
+            'enum': ['js', 'sh', 'ssh'],
+          },
+          'script': {'type': 'string'},
+          'input_schema': {
+            'type': 'object',
+            'description': 'JSON Schema for tool arguments',
+          },
+          'node': {'type': 'string'},
+          'policy': {
+            'type': 'string',
+            'enum': ['confirm', 'auto', 'deny'],
+          },
+        },
+        'required': ['name', 'description', 'runtime', 'script'],
+      },
+      source: HarnessToolSource.dynamicScript,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_tool',
+      description: 'Delete a saved dynamic tool from the Vault by name or id.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'name_or_id': {'type': 'string'},
+        },
+        'required': ['name_or_id'],
+      },
+      source: HarnessToolSource.dynamicScript,
     ),
   ];
 }

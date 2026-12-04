@@ -1,5 +1,22 @@
 package com.noklyr.noklyr
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.Bundle
+import android.provider.MediaStore
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.genai.common.DownloadStatus
@@ -14,6 +31,8 @@ import com.google.mlkit.nl.translate.TranslatorOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineScope
@@ -25,12 +44,42 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val REQ_AUDIO_PERMISSION = 4101
+        private const val REQ_CAMERA_CAPTURE = 4102
+        private const val REQ_CAMERA_PERMISSION = 4103
+        private const val REQ_LOCATION_PERMISSION = 4104
+    }
+
     private val aiCoreChannelName = "com.noklyr.app/aicore"
+    private val webViewChannelName = "com.noklyr.app/webview"
+    private val mlKitChannelName = "com.noklyr.app/mlkit"
+    private val voiceChannelName = "com.noklyr.app/voice"
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var webViewBridge: WebViewBridge
+    private lateinit var mlKitBridge: MlKitNativeBridge
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var speechRecognizer: SpeechRecognizer? = null
+
+    private var pendingVoiceResult: MethodChannel.Result? = null
+    private var pendingVoiceLocale: String = "fr-FR"
+    private var pendingCameraResult: MethodChannel.Result? = null
+    private var pendingCameraFile: File? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        webViewBridge = WebViewBridge(applicationContext)
+        mlKitBridge = MlKitNativeBridge(applicationContext)
 
+        tts = TextToSpeech(applicationContext) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+        }
+
+        // 1. AICore + ML Kit On-Device Translation
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, aiCoreChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -49,9 +98,7 @@ class MainActivity : FlutterActivity() {
                             } catch (_: Exception) {
                                 false
                             }
-                            withContext(Dispatchers.Main) {
-                                result.success(available)
-                            }
+                            withContext(Dispatchers.Main) { result.success(available) }
                         }
                     }
 
@@ -98,9 +145,7 @@ class MainActivity : FlutterActivity() {
                         scope.launch {
                             try {
                                 val translated = runMlKitTranslation(text, source, target)
-                                withContext(Dispatchers.Main) {
-                                    result.success(translated)
-                                }
+                                withContext(Dispatchers.Main) { result.success(translated) }
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) {
                                     result.error(
@@ -116,6 +161,348 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 2. Headless WebView (JS Scraping + Dynamic JS Sandbox)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, webViewChannelName)
+            .setMethodCallHandler { call, result ->
+                webViewBridge.handle(call, result)
+            }
+
+        // 3. ML Kit Vision / NLP + Native Camera Capture + QR Generation
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, mlKitChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ocrFromFile" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.error("INVALID_ARG", "path is required", null)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val out = mlKitBridge.ocrFromFile(path)
+                                withContext(Dispatchers.Main) { result.success(out) }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error("OCR_ERROR", e.message ?: "OCR failed", null)
+                                }
+                            }
+                        }
+                    }
+
+                    "scanBarcodeFromFile" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.error("INVALID_ARG", "path is required", null)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val out = mlKitBridge.scanBarcodeFromFile(path)
+                                withContext(Dispatchers.Main) { result.success(out) }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error("BARCODE_ERROR", e.message ?: "Scan failed", null)
+                                }
+                            }
+                        }
+                    }
+
+                    "extractEntities" -> {
+                        val text = call.argument<String>("text")
+                        if (text.isNullOrBlank()) {
+                            result.success(emptyList<Map<String, Any?>>())
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val out = mlKitBridge.extractEntities(text)
+                                withContext(Dispatchers.Main) { result.success(out) }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error("ENTITY_ERROR", e.message ?: "Extraction failed", null)
+                                }
+                            }
+                        }
+                    }
+
+                    "generateQrPng" -> {
+                        val content = call.argument<String>("content") ?: ""
+                        val size = call.argument<Int>("size") ?: 512
+                        if (content.isBlank()) {
+                            result.error("INVALID_ARG", "content is required", null)
+                            return@setMethodCallHandler
+                        }
+                        scope.launch {
+                            try {
+                                val bytes = mlKitBridge.generateQrPng(content, size)
+                                withContext(Dispatchers.Main) { result.success(bytes) }
+                            } catch (e: Exception) {
+                                withContext(Dispatchers.Main) {
+                                    result.error("QR_ERROR", e.message ?: "QR generation failed", null)
+                                }
+                            }
+                        }
+                    }
+
+                    "capturePhoto" -> {
+                        if (pendingCameraResult != null) {
+                            result.error("BUSY", "Camera capture already in progress", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingCameraResult = result
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.CAMERA),
+                                REQ_CAMERA_PERMISSION,
+                            )
+                        } else {
+                            launchCameraCapture()
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        // 4. Native Voice (SpeechRecognizer STT + TextToSpeech TTS) & Location
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, voiceChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "listenOnce" -> {
+                        val locale = call.argument<String>("locale") ?: "fr-FR"
+                        if (pendingVoiceResult != null) {
+                            result.error("BUSY", "Already listening", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingVoiceResult = result
+                        pendingVoiceLocale = locale
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.RECORD_AUDIO),
+                                REQ_AUDIO_PERMISSION,
+                            )
+                        } else {
+                            startSpeechRecognition(locale)
+                        }
+                    }
+
+                    "stopListening" -> {
+                        speechRecognizer?.stopListening()
+                        result.success(true)
+                    }
+
+                    "speak" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        val localeTag = call.argument<String>("locale") ?: "en-US"
+                        if (ttsReady && text.isNotBlank()) {
+                            tts?.language = Locale.forLanguageTag(localeTag)
+                            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "noklyr_tts")
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    }
+
+                    "stopSpeaking" -> {
+                        tts?.stop()
+                        result.success(true)
+                    }
+
+                    "getLocation" -> {
+                        if (pendingLocationResult != null) {
+                            result.error("BUSY", "Location request already in progress", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingLocationResult = result
+                        val fine = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val coarse = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!fine && !coarse) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                                REQ_LOCATION_PERMISSION,
+                            )
+                        } else {
+                            resolveCurrentLocation()
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun launchCameraCapture() {
+        try {
+            val file = File(cacheDir, "noklyr_capture_${System.currentTimeMillis()}.jpg")
+            pendingCameraFile = file
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_CAMERA_CAPTURE)
+        } catch (e: Exception) {
+            pendingCameraResult?.error("CAMERA_ERROR", e.message ?: "Failed to launch camera", null)
+            pendingCameraResult = null
+            pendingCameraFile = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_CAMERA_CAPTURE) {
+            val res = pendingCameraResult
+            val file = pendingCameraFile
+            pendingCameraResult = null
+            pendingCameraFile = null
+            if (resultCode == Activity.RESULT_OK && file != null && file.exists()) {
+                res?.success(file.absolutePath)
+            } else {
+                res?.success(null)
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            REQ_AUDIO_PERMISSION -> {
+                if (granted) {
+                    startSpeechRecognition(pendingVoiceLocale)
+                } else {
+                    pendingVoiceResult?.error("PERMISSION_DENIED", "Microphone permission denied", null)
+                    pendingVoiceResult = null
+                }
+            }
+
+            REQ_CAMERA_PERMISSION -> {
+                if (granted) {
+                    launchCameraCapture()
+                } else {
+                    pendingCameraResult?.error("PERMISSION_DENIED", "Camera permission denied", null)
+                    pendingCameraResult = null
+                }
+            }
+
+            REQ_LOCATION_PERMISSION -> {
+                if (granted) {
+                    resolveCurrentLocation()
+                } else {
+                    pendingLocationResult?.error("PERMISSION_DENIED", "Location permission denied", null)
+                    pendingLocationResult = null
+                }
+            }
+        }
+    }
+
+    private fun startSpeechRecognition(localeTag: String) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            pendingVoiceResult?.error("STT_UNAVAILABLE", "Speech recognition unavailable on this device", null)
+            pendingVoiceResult = null
+            return
+        }
+        speechRecognizer?.destroy()
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(
+                object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) = Unit
+                    override fun onBeginningOfSpeech() = Unit
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() = Unit
+                    override fun onPartialResults(partialResults: Bundle?) = Unit
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                    override fun onError(error: Int) {
+                        val msg = when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized"
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out"
+                            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
+                            SpeechRecognizer.ERROR_NETWORK -> "Network error during STT"
+                            else -> "Speech recognition error ($error)"
+                        }
+                        pendingVoiceResult?.error("STT_ERROR", msg, null)
+                        pendingVoiceResult = null
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val text = matches?.firstOrNull()?.trim() ?: ""
+                        pendingVoiceResult?.success(text)
+                        pendingVoiceResult = null
+                    }
+                },
+            )
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        speechRecognizer?.startListening(intent)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveCurrentLocation() {
+        val res = pendingLocationResult
+        pendingLocationResult = null
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val providers = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER,
+            )
+            var best: Location? = null
+            for (p in providers) {
+                val loc = try {
+                    lm.getLastKnownLocation(p)
+                } catch (_: Exception) {
+                    null
+                }
+                if (loc != null && (best == null || loc.accuracy < best.accuracy)) {
+                    best = loc
+                }
+            }
+            if (best != null) {
+                res?.success(
+                    mapOf(
+                        "lat" to best.latitude,
+                        "lng" to best.longitude,
+                        "accuracy" to best.accuracy.toDouble(),
+                    ),
+                )
+            } else {
+                res?.error("LOCATION_UNAVAILABLE", "No cached GPS fix available yet", null)
+            }
+        } catch (e: Exception) {
+            res?.error("LOCATION_ERROR", e.message ?: "Location lookup failed", null)
+        }
     }
 
     private suspend fun runOnDeviceInference(promptText: String): String? {
@@ -228,6 +615,8 @@ class MainActivity : FlutterActivity() {
         }
 
     override fun onDestroy() {
+        speechRecognizer?.destroy()
+        tts?.shutdown()
         scope.cancel()
         super.onDestroy()
     }

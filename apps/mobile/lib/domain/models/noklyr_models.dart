@@ -713,6 +713,8 @@ enum HarnessToolSource {
   localAutomation,
   localCockpit,
   localBusinessApi,
+  localWeb,
+  dynamicScript,
   externalMcp,
 }
 
@@ -1056,4 +1058,89 @@ class McpPeer {
       createdAt: createdAt,
     );
   }
+}
+
+/// Supported runtimes for `invoke_script` & persisted `DynamicTool` entries.
+enum DynamicToolRuntime {
+  js,
+  sh,
+  ssh;
+
+  String get label => switch (this) {
+        DynamicToolRuntime.js => 'JS',
+        DynamicToolRuntime.sh => 'SH',
+        DynamicToolRuntime.ssh => 'SSH',
+      };
+
+  static DynamicToolRuntime fromName(String raw) =>
+      DynamicToolRuntime.values.firstWhere(
+        (v) => v.name.toLowerCase() == raw.trim().toLowerCase(),
+        orElse: () => DynamicToolRuntime.js,
+      );
+}
+
+/// Dynamic tool created by the AI Agent or user and persisted in the Vault.
+class DynamicTool {
+  const DynamicTool({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.runtime,
+    this.nodeId,
+    required this.script,
+    required this.inputSchemaJson,
+    this.policy = ToolPolicy.confirm,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final DynamicToolRuntime runtime;
+  final String? nodeId;
+  final String script;
+  final String inputSchemaJson;
+  final ToolPolicy policy;
+  final DateTime createdAt;
+
+  DynamicTool copyWith({
+    String? name,
+    String? description,
+    DynamicToolRuntime? runtime,
+    String? nodeId,
+    String? script,
+    String? inputSchemaJson,
+    ToolPolicy? policy,
+  }) {
+    return DynamicTool(
+      id: id,
+      name: name ?? this.name,
+      description: description ?? this.description,
+      runtime: runtime ?? this.runtime,
+      nodeId: nodeId ?? this.nodeId,
+      script: script ?? this.script,
+      inputSchemaJson: inputSchemaJson ?? this.inputSchemaJson,
+      policy: policy ?? this.policy,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// Saved geographic pin for the Mini-Map tool.
+class MapPin {
+  const MapPin({
+    required this.id,
+    required this.label,
+    required this.lat,
+    required this.lng,
+    this.note,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String label;
+  final double lat;
+  final double lng;
+  final String? note;
+  final DateTime createdAt;
 }

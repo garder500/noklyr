@@ -238,6 +238,37 @@ class ApiConnectorsTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Persisted dynamic tools created by the Agent or user (`js`, `sh`, or `ssh`).
+class DynamicToolsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text().unique()();
+  TextColumn get description => text()();
+  TextColumn get runtime => text().withDefault(const Constant('js'))();
+  TextColumn get nodeId => text().nullable()();
+  TextColumn get script => text()();
+  TextColumn get inputSchemaJson => text().withDefault(
+        const Constant('{"type":"object","properties":{}}'),
+      )();
+  TextColumn get policy => text().withDefault(const Constant('confirm'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Saved Mini-Map location pins stored locally in the Vault.
+class MapPinsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get label => text()();
+  RealColumn get lat => real()();
+  RealColumn get lng => real()();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SshNodesTable,
@@ -254,6 +285,8 @@ class ApiConnectorsTable extends Table {
     ProjectsTable,
     DashboardPanelsTable,
     ApiConnectorsTable,
+    DynamicToolsTable,
+    MapPinsTable,
   ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
@@ -286,7 +319,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -348,6 +381,10 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           }
           if (from < 8) {
             await m.createTable(apiConnectorsTable);
+          }
+          if (from < 9) {
+            await m.createTable(dynamicToolsTable);
+            await m.createTable(mapPinsTable);
           }
         },
       );
