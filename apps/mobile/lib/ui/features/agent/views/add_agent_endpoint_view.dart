@@ -16,12 +16,14 @@ class _LocalModelCatalogItem {
     required this.fileName,
     required this.sizeHint,
     required this.url,
+    this.requiresHfToken = false,
   });
 
   final String name;
   final String fileName;
   final String sizeHint;
   final String url;
+  final bool requiresHfToken;
 }
 
 /// Screen to add an AI Assistant / Agent endpoint (Anthropic Claude, OpenAI-compatible, or Gateway WS)
@@ -54,20 +56,38 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   final Set<String> _selectedMcpIds = {};
   static const _localCatalog = <_LocalModelCatalogItem>[
     _LocalModelCatalogItem(
+      name: 'Gemma 3 1B IT (Google)',
+      fileName: 'gemma3-1b-it-int4.task',
+      sizeHint: '~555 MB · HF token',
+      url:
+          'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task',
+      requiresHfToken: true,
+    ),
+    _LocalModelCatalogItem(
+      name: 'Gemma 3n E2B IT (Google)',
+      fileName: 'gemma-3n-E2B-it-int4.task',
+      sizeHint: '~3.0 GB · HF token',
+      url:
+          'https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task',
+      requiresHfToken: true,
+    ),
+    _LocalModelCatalogItem(
       name: 'Qwen 2.5 0.5B (Fast)',
       fileName: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
-      sizeHint: '~500 MB',
+      sizeHint: '~500 MB · No token',
       url:
           'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
     ),
     _LocalModelCatalogItem(
       name: 'Qwen 2.5 1.5B (Smart)',
       fileName: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
-      sizeHint: '~1.5 GB',
+      sizeHint: '~1.5 GB · No token',
       url:
           'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
     ),
   ];
+
+  final _hfTokenCtrl = TextEditingController();
 
   List<String> _fetchedModels = const [];
   bool _fetchingModels = false;
@@ -117,7 +137,17 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       tempFile = File('${targetFile.path}.part');
 
       final req = http.Request('GET', Uri.parse(item.url));
+      final hfToken = _hfTokenCtrl.text.trim();
+      if (hfToken.isNotEmpty) {
+        req.headers['Authorization'] =
+            hfToken.startsWith('Bearer ') ? hfToken : 'Bearer $hfToken';
+      }
       final resp = await client.send(req);
+      if (resp.statusCode == 401 || resp.statusCode == 403) {
+        throw Exception(
+          'HTTP ${resp.statusCode}: Gemma requires a HuggingFace token (hf_...) after accepting the Gemma license on huggingface.co.',
+        );
+      }
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw Exception('HTTP ${resp.statusCode} downloading model');
       }
@@ -210,6 +240,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
     _urlCtrl.dispose();
     _modelCtrl.dispose();
     _apiKeyCtrl.dispose();
+    _hfTokenCtrl.dispose();
     _systemPromptCtrl.dispose();
     super.dispose();
   }
@@ -444,10 +475,21 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     const SizedBox(height: 12),
                     if (_kind == AgentBackendKind.localOnDevice) ...[
                       Text(
-                        '1-TAP DOWNLOAD (OFFLINE · NO TOKEN)',
+                        'ON-DEVICE MODELS (GEMMA & QWEN)',
                         style: NoklyrTheme.monoStyle(context, fontSize: 10),
                       ),
                       const SizedBox(height: 8),
+                      TextField(
+                        controller: _hfTokenCtrl,
+                        obscureText: true,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
+                            .copyWith(color: cs.onSurface),
+                        decoration: const InputDecoration(
+                          labelText: 'HuggingFace Token (only for Gemma)',
+                          hintText: 'hf_... (optional for Qwen)',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       for (final item in _localCatalog) ...[
                         Container(
                           margin: const EdgeInsets.only(bottom: 8),
