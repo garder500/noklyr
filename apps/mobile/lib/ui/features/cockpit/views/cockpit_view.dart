@@ -189,7 +189,8 @@ class _CockpitViewState extends State<CockpitView> {
                 ),
               ),
               Expanded(
-                child: _section == _CockpitSection.miniTools &&
+                child:
+                    _section == _CockpitSection.miniTools &&
                         widget.dynamicToolsRepository != null
                     ? MiniToolsHubView(
                         onDeviceAi: viewModel.onDeviceAi,
@@ -199,130 +200,153 @@ class _CockpitViewState extends State<CockpitView> {
                         agentViewModel: widget.agentViewModel,
                       )
                     : viewModel.isLoading
-                        ? const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : ListView(
-                            padding: const EdgeInsets.all(16),
-                            children: [
-                    // Project filter pills
-                    SizedBox(
-                      height: 34,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
+                    ? const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.all(16),
                         children: [
-                          ChoiceChip(
-                            label: Text(
-                              'All',
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 11)
-                                      .copyWith(
-                                color: viewModel.selectedProjectId == null
-                                    ? cs.onPrimary
-                                    : cs.onSurfaceVariant,
-                              ),
+                          // Project filter pills
+                          SizedBox(
+                            height: 34,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              children: [
+                                ChoiceChip(
+                                  label: Text(
+                                    'All',
+                                    style:
+                                        NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                        ).copyWith(
+                                          color:
+                                              viewModel.selectedProjectId ==
+                                                  null
+                                              ? cs.onPrimary
+                                              : cs.onSurfaceVariant,
+                                        ),
+                                  ),
+                                  selected: viewModel.selectedProjectId == null,
+                                  selectedColor: cs.primary,
+                                  onSelected: (_) =>
+                                      viewModel.selectProject(null),
+                                ),
+                                for (final proj in projects) ...[
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    label: Text(
+                                      proj.name,
+                                      style:
+                                          NoklyrTheme.monoStyle(
+                                            context,
+                                            fontSize: 11,
+                                          ).copyWith(
+                                            color:
+                                                viewModel.selectedProjectId ==
+                                                    proj.id
+                                                ? cs.onPrimary
+                                                : cs.onSurfaceVariant,
+                                          ),
+                                    ),
+                                    selected:
+                                        viewModel.selectedProjectId == proj.id,
+                                    selectedColor: cs.primary,
+                                    onSelected: (_) =>
+                                        viewModel.selectProject(proj.id),
+                                  ),
+                                ],
+                              ],
                             ),
-                            selected: viewModel.selectedProjectId == null,
-                            selectedColor: cs.primary,
-                            onSelected: (_) => viewModel.selectProject(null),
                           ),
-                          for (final proj in projects) ...[
-                            const SizedBox(width: 8),
-                            ChoiceChip(
-                              label: Text(
-                                proj.name,
-                                style:
-                                    NoklyrTheme.monoStyle(context, fontSize: 11)
-                                        .copyWith(
-                                  color: viewModel.selectedProjectId == proj.id
-                                      ? cs.onPrimary
-                                      : cs.onSurfaceVariant,
+                          const SizedBox(height: 14),
+
+                          // Built-in Quick Tools bar (Translate + AICore status)
+                          Card(
+                            child: ListTile(
+                              dense: true,
+                              leading: const Icon(
+                                Icons.translate_outlined,
+                                size: 20,
+                              ),
+                              title: const Text('Quick Translate'),
+                              subtitle: Text(
+                                viewModel.aiCoreAvailable
+                                    ? 'Samsung/Android AICore ready (on-device)'
+                                    : 'Hybrid AICore → Assistant LLM fallback',
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 10,
                                 ),
                               ),
-                              selected: viewModel.selectedProjectId == proj.id,
-                              selectedColor: cs.primary,
-                              onSelected: (_) =>
-                                  viewModel.selectProject(proj.id),
+                              trailing: const Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                              ),
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => TranslateView(
+                                      onDeviceAi: viewModel.onDeviceAi,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          ],
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Panels header
+                          Row(
+                            children: [
+                              Text(
+                                'AI PANELS & CHARTS (${panels.length})',
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 10,
+                                ),
+                              ),
+                              const Spacer(),
+                              OutlinedButton(
+                                onPressed: _addStarterChartPanel,
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                ),
+                                child: Text(
+                                  '+ Sample Chart',
+                                  style: NoklyrTheme.monoStyle(
+                                    context,
+                                    fontSize: 10,
+                                  ).copyWith(color: cs.onSurface),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+
+                          if (panels.isEmpty)
+                            NoklyrEmptyState(
+                              icon: Icons.insights_outlined,
+                              badge: 'GENERATIVE UI',
+                              title: 'No Cockpit panels yet',
+                              subtitle: 'Ask your AI Assistant in the Agent tab to build KPI cards, line/bar charts, or status tables for your projects, or tap + Sample Chart.',
+                              actionLabel: '+ Sample Chart',
+                              onAction: _addStarterChartPanel,
+                            )
+                          else
+                            for (final panel in panels) ...[
+                              DashboardPanelCard(
+                                panel: panel,
+                                onDelete: () => viewModel.deletePanel(panel.id),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Built-in Quick Tools bar (Translate + AICore status)
-                    Card(
-                      child: ListTile(
-                        dense: true,
-                        leading: const Icon(Icons.translate_outlined, size: 20),
-                        title: const Text('Quick Translate'),
-                        subtitle: Text(
-                          viewModel.aiCoreAvailable
-                              ? 'Samsung/Android AICore ready (on-device)'
-                              : 'Hybrid AICore → Assistant LLM fallback',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                        ),
-                        trailing: const Icon(Icons.chevron_right, size: 18),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => TranslateView(
-                                onDeviceAi: viewModel.onDeviceAi,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Panels header
-                    Row(
-                      children: [
-                        Text(
-                          'AI PANELS & CHARTS (${panels.length})',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                        ),
-                        const Spacer(),
-                        OutlinedButton(
-                          onPressed: _addStarterChartPanel,
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            minimumSize: Size.zero,
-                          ),
-                          child: Text(
-                            '+ Sample Chart',
-                            style: NoklyrTheme.monoStyle(context, fontSize: 10)
-                                .copyWith(color: cs.onSurface),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    if (panels.isEmpty)
-                      NoklyrEmptyState(
-                        icon: Icons.insights_outlined,
-                        badge: 'GENERATIVE UI',
-                        title: 'No Cockpit panels yet',
-                        subtitle:
-                            'Ask your AI Assistant in the Agent tab to build KPI cards, line/bar charts, or status tables for your projects, or tap + Sample Chart.',
-                        actionLabel: '+ Sample Chart',
-                        onAction: _addStarterChartPanel,
-                      )
-                    else
-                      for (final panel in panels) ...[
-                        DashboardPanelCard(
-                          panel: panel,
-                          onDelete: () => viewModel.deletePanel(panel.id),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                  ],
-                ),
               ),
             ],
           ),

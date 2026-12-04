@@ -68,6 +68,12 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+    // In-app camera for Translate Pro live OCR (CameraX + ML Kit analyzer).
+    implementation("androidx.camera:camera-core:1.6.2")
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
+    implementation("androidx.camera:camera-mlkit-vision:1.6.2")
     // Offline Whisper ASR + spoken language detection (Translate Pro auto voice).
     implementation(files(sherpaOnnxAar))
 }

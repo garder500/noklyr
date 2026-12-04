@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:noklyr/ui/features/cockpit/translate/live_translate_view.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:file_picker/file_picker.dart';
@@ -664,7 +665,8 @@ class _TranslateViewState extends State<TranslateView> {
     required String codeB,
   }) async {
     final r = await _mlKit.listenWhisper();
-    if (r.text.isEmpty) return null;
+    // Whisper labels non-speech as "[Music]", "(applause)", "♪"...: ignore.
+    if (r.text.isEmpty || isWhisperNoise(r.text)) return null;
     if (mounted) {
       setState(() {
         _listeningFor = null;
@@ -1968,6 +1970,23 @@ class _TranslateViewState extends State<TranslateView> {
           ),
         ),
         const SizedBox(height: 12),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => LiveTranslateView(
+                onDeviceAi: widget.onDeviceAi,
+                sourceLanguage: _sourceLang,
+                targetLanguage: _targetLang,
+                refineEngine: _engine,
+                refineEndpointId: _engineEndpointId,
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.center_focus_strong, size: 18),
+          label: const Text('Live camera translate'),
+        ),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(

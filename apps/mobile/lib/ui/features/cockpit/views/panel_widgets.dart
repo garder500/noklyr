@@ -42,9 +42,7 @@ class DashboardPanelCard extends StatelessWidget {
                     children: [
                       Text(
                         panel.title,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
+                        style: Theme.of(context).textTheme.titleSmall
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       if (panel.subtitle != null && panel.subtitle!.isNotEmpty)
@@ -56,8 +54,10 @@ class DashboardPanelCard extends StatelessWidget {
                   ),
                 ),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: cs.outline),
@@ -78,13 +78,13 @@ class DashboardPanelCard extends StatelessWidget {
             switch (panel.kind) {
               DashboardPanelKind.kpi => _KpiBody(data: data),
               DashboardPanelKind.lineChart => _ChartBody(
-                  data: data,
-                  isBar: false,
-                ),
+                data: data,
+                isBar: false,
+              ),
               DashboardPanelKind.barChart => _ChartBody(
-                  data: data,
-                  isBar: true,
-                ),
+                data: data,
+                isBar: true,
+              ),
               DashboardPanelKind.table => _TableBody(data: data),
             },
           ],
@@ -194,10 +194,7 @@ class _ChartBody extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             for (final p in points.take(6))
-              Text(
-                p.label,
-                style: NoklyrTheme.monoStyle(context, fontSize: 9),
-              ),
+              Text(p.label, style: NoklyrTheme.monoStyle(context, fontSize: 9)),
           ],
         ),
         const SizedBox(height: 4),
@@ -303,13 +300,13 @@ class _TableBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final cols = (data['columns'] as List<dynamic>?)
+    final cols =
+        (data['columns'] as List<dynamic>?)
             ?.map((e) => e.toString())
             .toList() ??
         const <String>[];
-    final rows = (data['rows'] as List<dynamic>?)
-            ?.whereType<List<dynamic>>()
-            .toList() ??
+    final rows =
+        (data['rows'] as List<dynamic>?)?.whereType<List<dynamic>>().toList() ??
         const <List<dynamic>>[];
 
     if (rows.isEmpty) {
@@ -343,8 +340,10 @@ class _TableBody extends StatelessWidget {
                       cell.toString(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                          .copyWith(color: cs.onSurface),
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(color: cs.onSurface),
                     ),
                   ),
               ],

@@ -73,4 +73,11 @@ void main() {
     );
     expect(e.speakerIsA, isFalse);
   });
+
+  test('whisper noise annotations are ignored', () {
+    expect(isWhisperNoise('[Music]'), isTrue);
+    expect(isWhisperNoise('(applause) ♪'), isTrue);
+    expect(isWhisperNoise('...'), isTrue);
+    expect(isWhisperNoise('Hello (laughs)'), isFalse);
+  });
 }

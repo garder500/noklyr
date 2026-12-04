@@ -103,3 +103,13 @@ String? _lang(String? tag) {
   if (t.isEmpty || t == 'und') return null;
   return t.split(RegExp('[-_]')).first;
 }
+
+/// Whisper's non-speech annotations: "[Music]", "(applause)", "♪ ♪", "...".
+bool isWhisperNoise(String text) {
+  final t = text.trim();
+  if (t.isEmpty) return true;
+  final stripped = t
+      .replaceAll(RegExp(r'\[[^\]]*\]|\([^)]*\)|\*[^*]*\*'), '')
+      .replaceAll(RegExp(r'[\s♪.…,!?-]'), '');
+  return stripped.isEmpty;
+}

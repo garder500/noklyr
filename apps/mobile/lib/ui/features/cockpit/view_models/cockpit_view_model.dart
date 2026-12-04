@@ -6,10 +6,7 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 /// Presentation state & commands for the Business Cockpit tab
 /// (Projects, AI-generated declarative Panels/Charts, & AICore Quick Translate).
 class CockpitViewModel extends ChangeNotifier {
-  CockpitViewModel({
-    required this._repository,
-    required this.onDeviceAi,
-  });
+  CockpitViewModel({required this._repository, required this.onDeviceAi});
 
   final CockpitRepository _repository;
   final OnDeviceAiService onDeviceAi;

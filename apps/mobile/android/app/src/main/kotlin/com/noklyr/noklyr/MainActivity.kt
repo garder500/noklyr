@@ -63,6 +63,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_CAMERA_CAPTURE = 4102
         private const val REQ_CAMERA_PERMISSION = 4103
         private const val REQ_LOCATION_PERMISSION = 4104
+        private const val REQ_CAMERA_LIVE_PERMISSION = 4105
     }
 
     private val aiCoreChannelName = "com.noklyr.app/aicore"
@@ -92,11 +93,51 @@ class MainActivity : FlutterActivity() {
     private var lastDetectedConfidence: Int = -1
     private var pendingSpeakResult: MethodChannel.Result? = null
     private var pendingCameraResult: MethodChannel.Result? = null
+    private var pendingLiveCameraPermission: MethodChannel.Result? = null
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Live OCR camera (Translate Pro "Live" mode): CameraX preview platform view.
+        flutterEngine.platformViewsController.registry
+            .registerViewFactory("noklyr/live_ocr_view", LiveOcrViewFactory(this))
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.noklyr.app/live_ocr")
+            .setStreamHandler(LiveOcrHub.streamHandler)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.noklyr.app/live_ocr_ctl")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ensureCameraPermission" -> {
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else {
+                            pendingLiveCameraPermission?.success(false)
+                            pendingLiveCameraPermission = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.CAMERA),
+                                REQ_CAMERA_LIVE_PERMISSION,
+                            )
+                        }
+                    }
+                    "setScript" -> {
+                        LiveOcrHub.current?.setScript(call.argument<String>("script") ?: "latin")
+                        result.success(true)
+                    }
+                    "setTorch" -> {
+                        LiveOcrHub.current?.setTorch(call.argument<Boolean>("on") ?: false)
+                        result.success(true)
+                    }
+                    "setPaused" -> {
+                        LiveOcrHub.paused = call.argument<Boolean>("paused") ?: false
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         webViewBridge = WebViewBridge(applicationContext)
         mlKitBridge = MlKitNativeBridge(applicationContext)
         localLlmBridge = LocalLlmBridge(applicationContext)
@@ -926,6 +967,11 @@ class MainActivity : FlutterActivity() {
                     pendingCameraResult?.error("PERMISSION_DENIED", "Camera permission denied", null)
                     pendingCameraResult = null
                 }
+            }
+
+            REQ_CAMERA_LIVE_PERMISSION -> {
+                pendingLiveCameraPermission?.success(granted)
+                pendingLiveCameraPermission = null
             }
 
             REQ_LOCATION_PERMISSION -> {
