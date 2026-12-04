@@ -111,15 +111,32 @@ class MlKitToolsService {
   }
 
   /// Captures one spoken utterance via Android native SpeechRecognizer.
-  Future<String> listenOnce({required String locale}) async {
+  /// Pass [allowedLocales] on Android 14+ for automatic multi-language detection.
+  Future<String> listenOnce({
+    required String locale,
+    List<String>? allowedLocales,
+  }) async {
     if (!Platform.isAndroid) {
       throw UnsupportedError('Speech recognition is only available on Android');
     }
     final res = await _voice.invokeMethod<String>(
       'listenOnce',
-      {'locale': locale},
+      {
+        'locale': locale,
+        'allowedLocales': ?allowedLocales,
+      },
     );
     return res?.trim() ?? '';
+  }
+
+  /// Identifies the BCP-47 language code of [text] locally via ML Kit Language ID.
+  Future<String> identifyLanguage(String text) async {
+    if (!Platform.isAndroid || text.trim().isEmpty) return 'und';
+    final res = await _voice.invokeMethod<String>(
+      'identifyLanguage',
+      {'text': text},
+    );
+    return res?.trim().toLowerCase() ?? 'und';
   }
 
   Future<void> stopListening() async {
@@ -128,11 +145,20 @@ class MlKitToolsService {
   }
 
   /// Speaks [text] aloud using Android native TextToSpeech.
-  Future<void> speak(String text, {required String locale}) async {
+  /// Set [waitForCompletion] to true to await TTS playback end before re-listening.
+  Future<void> speak(
+    String text, {
+    required String locale,
+    bool waitForCompletion = false,
+  }) async {
     if (!Platform.isAndroid) return;
     await _voice.invokeMethod<void>(
       'speak',
-      {'text': text, 'locale': locale},
+      {
+        'text': text,
+        'locale': locale,
+        'waitForCompletion': waitForCompletion,
+      },
     );
   }
 

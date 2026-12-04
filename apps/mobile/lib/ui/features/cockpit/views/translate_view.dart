@@ -118,7 +118,8 @@ class _TranslateViewState extends State<TranslateView> {
   bool _liveMode = true;
   bool _autoSpeak = true;
   bool _faceToFace = false;
-  String? _listeningFor; // 'A' or 'B'
+  bool _autoConversation = false;
+  String? _listeningFor; // 'A', 'B', or 'AUTO'
   int _requestSeq = 0;
 
   @override
@@ -135,7 +136,9 @@ class _TranslateViewState extends State<TranslateView> {
 
   @override
   void dispose() {
+    _autoConversation = false;
     _debounce?.cancel();
+    _mlKit.stopListening();
     _mlKit.stopSpeaking();
     _inputCtrl.dispose();
     super.dispose();
@@ -350,7 +353,105 @@ class _TranslateViewState extends State<TranslateView> {
 
   // ── Conversational Voice Mode ──────────────────────────────────────────────
 
+  Future<void> _toggleAutoConversation() async {
+    if (_autoConversation) {
+      setState(() {
+        _autoConversation = false;
+        _listeningFor = null;
+      });
+      await _mlKit.stopListening();
+      await _mlKit.stopSpeaking();
+      return;
+    }
+
+    setState(() {
+      _autoConversation = true;
+      _error = null;
+    });
+
+    while (mounted && _autoConversation) {
+      final localeA = MlKitToolsService.localeForLanguage(_voiceLangA);
+      final localeB = MlKitToolsService.localeForLanguage(_voiceLangB);
+      final codeA = _codeFor(_voiceLangA).toLowerCase();
+      final codeB = _codeFor(_voiceLangB).toLowerCase();
+
+      setState(() => _listeningFor = 'AUTO');
+      try {
+        final spoken = await _mlKit.listenOnce(
+          locale: localeA,
+          allowedLocales: [localeA, localeB],
+        );
+        if (!mounted || !_autoConversation) break;
+        if (spoken.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          continue;
+        }
+
+        setState(() {
+          _listeningFor = null;
+          _translating = true;
+        });
+
+        final detected = await _mlKit.identifyLanguage(spoken);
+        final speakerIsA = detected == codeB
+            ? false
+            : (detected == codeA ? true : !spoken.runes.any((r) => r > 0x2E80));
+        final fromLang = speakerIsA ? _voiceLangA : _voiceLangB;
+        final toLang = speakerIsA ? _voiceLangB : _voiceLangA;
+
+        final res = await widget.onDeviceAi.translate(
+          text: spoken,
+          sourceLanguage: fromLang,
+          targetLanguage: toLang,
+        );
+        if (!mounted || !_autoConversation) break;
+
+        setState(() {
+          _voiceTurns.insert(
+            0,
+            _VoiceTurn(
+              speakerIsA: speakerIsA,
+              fromLang: fromLang,
+              toLang: toLang,
+              original: spoken,
+              translated: res.output,
+            ),
+          );
+          _translating = false;
+        });
+
+        if (_autoSpeak) {
+          await _mlKit.speak(
+            res.output,
+            locale: MlKitToolsService.localeForLanguage(toLang),
+            waitForCompletion: true,
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      } catch (e) {
+        if (!mounted) break;
+        setState(() {
+          _autoConversation = false;
+          _listeningFor = null;
+          _translating = false;
+          _error = e.toString();
+        });
+        break;
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _listeningFor = null;
+        _translating = false;
+      });
+    }
+  }
+
   Future<void> _listenAndTranslate({required bool speakerIsA}) async {
+    if (_autoConversation) {
+      await _toggleAutoConversation();
+    }
     if (_listeningFor != null) {
       await _mlKit.stopListening();
       setState(() => _listeningFor = null);
@@ -1157,34 +1258,74 @@ class _TranslateViewState extends State<TranslateView> {
                   ),
           ),
 
-        // Dual Microphone Dock
+        // Triple Microphone Dock: [Lang A] [Auto] [Lang B]
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
           child: Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
+                child: OutlinedButton.icon(
                   onPressed: _translating
                       ? null
                       : () => _listenAndTranslate(speakerIsA: true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _listeningFor == 'A'
-                        ? const Color(0xFFF87171)
-                        : cs.primary,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(
+                      color: _listeningFor == 'A'
+                          ? const Color(0xFFF87171)
+                          : cs.outline,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 14,
+                    ),
                   ),
                   icon: Icon(
                     _listeningFor == 'A' ? Icons.stop : Icons.mic_none,
-                    size: 18,
+                    size: 17,
+                    color: _listeningFor == 'A'
+                        ? const Color(0xFFF87171)
+                        : cs.onSurface,
                   ),
                   label: Text(
-                    _listeningFor == 'A' ? 'Listening...' : _voiceLangA,
+                    _listeningFor == 'A' ? 'Stop' : _codeFor(_voiceLangA),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  onPressed: _toggleAutoConversation,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _autoConversation
+                        ? const Color(0xFF4ADE80)
+                        : cs.primary,
+                    foregroundColor: const Color(0xFF0B0B0D),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 14,
+                    ),
+                  ),
+                  icon: Icon(
+                    _autoConversation
+                        ? Icons.stop_circle_outlined
+                        : Icons.auto_awesome,
+                    size: 17,
+                  ),
+                  label: Text(
+                    _autoConversation
+                        ? (_listeningFor == 'AUTO'
+                            ? 'Listening...'
+                            : 'Translating...')
+                        : 'Auto',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _translating
@@ -1196,17 +1337,20 @@ class _TranslateViewState extends State<TranslateView> {
                           ? const Color(0xFFF87171)
                           : cs.outline,
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 14,
+                    ),
                   ),
                   icon: Icon(
                     _listeningFor == 'B' ? Icons.stop : Icons.mic_none,
-                    size: 18,
+                    size: 17,
                     color: _listeningFor == 'B'
                         ? const Color(0xFFF87171)
                         : cs.onSurface,
                   ),
                   label: Text(
-                    _listeningFor == 'B' ? 'Listening...' : _voiceLangB,
+                    _listeningFor == 'B' ? 'Stop' : _codeFor(_voiceLangB),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

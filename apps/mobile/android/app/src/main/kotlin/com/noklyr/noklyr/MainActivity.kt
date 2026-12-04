@@ -8,12 +8,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -63,9 +67,12 @@ class MainActivity : FlutterActivity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var speechRecognizer: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var pendingVoiceResult: MethodChannel.Result? = null
     private var pendingVoiceLocale: String = "fr-FR"
+    private var pendingVoiceAllowedLocales: ArrayList<String>? = null
+    private var pendingSpeakResult: MethodChannel.Result? = null
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
@@ -77,6 +84,34 @@ class MainActivity : FlutterActivity() {
 
         tts = TextToSpeech(applicationContext) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) {
+                tts?.setOnUtteranceProgressListener(
+                    object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onDone(utteranceId: String?) {
+                            mainHandler.post {
+                                pendingSpeakResult?.success(true)
+                                pendingSpeakResult = null
+                            }
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            mainHandler.post {
+                                pendingSpeakResult?.success(false)
+                                pendingSpeakResult = null
+                            }
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            mainHandler.post {
+                                pendingSpeakResult?.success(false)
+                                pendingSpeakResult = null
+                            }
+                        }
+                    },
+                )
+            }
         }
 
         // 1. AICore + ML Kit On-Device Translation
@@ -268,18 +303,21 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // 4. Native Voice (SpeechRecognizer STT + TextToSpeech TTS) & Location
+        // 4. Native Voice (SpeechRecognizer STT + Auto Multi-Lang + TextToSpeech TTS) & Location
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, voiceChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "listenOnce" -> {
                         val locale = call.argument<String>("locale") ?: "fr-FR"
+                        val allowed = call.argument<List<String>>("allowedLocales")
                         if (pendingVoiceResult != null) {
                             result.error("BUSY", "Already listening", null)
                             return@setMethodCallHandler
                         }
                         pendingVoiceResult = result
                         pendingVoiceLocale = locale
+                        pendingVoiceAllowedLocales =
+                            if (allowed != null && allowed.isNotEmpty()) ArrayList(allowed) else null
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                             != PackageManager.PERMISSION_GRANTED
                         ) {
@@ -289,22 +327,54 @@ class MainActivity : FlutterActivity() {
                                 REQ_AUDIO_PERMISSION,
                             )
                         } else {
-                            startSpeechRecognition(locale)
+                            startSpeechRecognition(
+                                localeTag = locale,
+                                allowedLocales = pendingVoiceAllowedLocales,
+                                retryOnDisconnect = true,
+                            )
+                        }
+                    }
+
+                    "identifyLanguage" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        scope.launch {
+                            val lang = try {
+                                val idClient = LanguageIdentification.getClient()
+                                try {
+                                    idClient.identifyLanguage(text).awaitResult()
+                                } finally {
+                                    idClient.close()
+                                }
+                            } catch (_: Exception) {
+                                "und"
+                            }
+                            withContext(Dispatchers.Main) { result.success(lang) }
                         }
                     }
 
                     "stopListening" -> {
-                        speechRecognizer?.stopListening()
+                        try {
+                            speechRecognizer?.cancel()
+                        } catch (_: Exception) {}
+                        pendingVoiceResult?.success("")
+                        pendingVoiceResult = null
                         result.success(true)
                     }
 
                     "speak" -> {
                         val text = call.argument<String>("text") ?: ""
                         val localeTag = call.argument<String>("locale") ?: "en-US"
+                        val waitDone = call.argument<Boolean>("waitForCompletion") ?: false
                         if (ttsReady && text.isNotBlank()) {
                             tts?.language = Locale.forLanguageTag(localeTag)
-                            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "noklyr_tts")
-                            result.success(true)
+                            if (waitDone) {
+                                pendingSpeakResult?.success(false)
+                                pendingSpeakResult = result
+                                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "noklyr_tts_${System.currentTimeMillis()}")
+                            } else {
+                                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "noklyr_tts")
+                                result.success(true)
+                            }
                         } else {
                             result.success(false)
                         }
@@ -312,6 +382,8 @@ class MainActivity : FlutterActivity() {
 
                     "stopSpeaking" -> {
                         tts?.stop()
+                        pendingSpeakResult?.success(false)
+                        pendingSpeakResult = null
                         result.success(true)
                     }
 
@@ -392,7 +464,11 @@ class MainActivity : FlutterActivity() {
         when (requestCode) {
             REQ_AUDIO_PERMISSION -> {
                 if (granted) {
-                    startSpeechRecognition(pendingVoiceLocale)
+                    startSpeechRecognition(
+                        localeTag = pendingVoiceLocale,
+                        allowedLocales = pendingVoiceAllowedLocales,
+                        retryOnDisconnect = true,
+                    )
                 } else {
                     pendingVoiceResult?.error("PERMISSION_DENIED", "Microphone permission denied", null)
                     pendingVoiceResult = null
@@ -419,13 +495,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun startSpeechRecognition(localeTag: String) {
+    private fun startSpeechRecognition(
+        localeTag: String,
+        allowedLocales: ArrayList<String>? = null,
+        retryOnDisconnect: Boolean = true,
+    ) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             pendingVoiceResult?.error("STT_UNAVAILABLE", "Speech recognition unavailable on this device", null)
             pendingVoiceResult = null
             return
         }
-        speechRecognizer?.destroy()
+        try {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
+
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(
                 object : RecognitionListener {
@@ -438,11 +522,30 @@ class MainActivity : FlutterActivity() {
                     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                     override fun onError(error: Int) {
+                        // Error 11 = ERROR_SERVER_DISCONNECTED: cleanly retry once after short delay
+                        if (error == 11 && retryOnDisconnect && pendingVoiceResult != null) {
+                            mainHandler.postDelayed({
+                                if (pendingVoiceResult != null) {
+                                    startSpeechRecognition(
+                                        localeTag = localeTag,
+                                        allowedLocales = allowedLocales,
+                                        retryOnDisconnect = false,
+                                    )
+                                }
+                            }, 250L)
+                            return
+                        }
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                        ) {
+                            pendingVoiceResult?.success("")
+                            pendingVoiceResult = null
+                            return
+                        }
                         val msg = when (error) {
-                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized"
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out"
                             SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                             SpeechRecognizer.ERROR_NETWORK -> "Network error during STT"
+                            11 -> "Speech service reconnected — tap mic again"
                             else -> "Speech recognition error ($error)"
                         }
                         pendingVoiceResult?.error("STT_ERROR", msg, null)
@@ -463,6 +566,13 @@ class MainActivity : FlutterActivity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            if (Build.VERSION.SDK_INT >= 34 && allowedLocales != null && allowedLocales.size >= 2) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                    allowedLocales,
+                )
+            }
         }
         speechRecognizer?.startListening(intent)
     }
