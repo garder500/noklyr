@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:noklyr/data/harness/code_mode/code_mode_catalog.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
 import 'package:noklyr/domain/context_meter.dart';
@@ -18,6 +17,8 @@ import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
+import 'package:noklyr/ui/features/agent/widgets/turn_activity_card.dart';
+import 'package:noklyr/ui/features/agent/widgets/turn_timeline_grouper.dart';
 
 /// Full Mobile AI Agent Harness UI:
 /// - 1-tap Conversations sheet (resume, rename, new thread, delete)
@@ -148,6 +149,9 @@ class _AgentViewState extends State<AgentView> {
     );
     final compactionModelCtrl = TextEditingController(
       text: ep.compactionModel ?? '',
+    );
+    final maxStepsCtrl = TextEditingController(
+      text: ep.maxSteps > 0 ? '${ep.maxSteps}' : '',
     );
     final defaultWindow = ContextMeter.defaultWindowFor(ep);
     final window = ContextMeter.windowFor(ep);
@@ -371,6 +375,18 @@ class _AgentViewState extends State<AgentView> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: maxStepsCtrl,
+                    keyboardType: TextInputType.number,
+                    style: mono.copyWith(color: cs.onSurface),
+                    decoration: const InputDecoration(
+                      labelText: 'Safety step limit (0 = unlimited)',
+                      hintText: 'unlimited (stop / anti-loop active)',
+                      helperText:
+                          'Leave empty or 0 for unlimited turns with loop guard',
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   Row(
                     children: [
@@ -389,6 +405,9 @@ class _AgentViewState extends State<AgentView> {
                         child: FilledButton(
                           onPressed: () {
                             final v = int.tryParse(ctrl.text.trim());
+                            final stepsParsed = int.tryParse(
+                              maxStepsCtrl.text.trim(),
+                            );
                             widget.viewModel.setContextSettings(
                               contextWindow: v != null && v >= 512 ? v : null,
                               updateContextWindow: true,
@@ -399,6 +418,9 @@ class _AgentViewState extends State<AgentView> {
                               compactionModel:
                                   isLocal ? null : compactionModelCtrl.text,
                               updateCompactionModel: !isLocal,
+                              maxSteps: stepsParsed != null && stepsParsed >= 0
+                                  ? stepsParsed
+                                  : 0,
                             );
                             Navigator.pop(ctx);
                           },
@@ -416,6 +438,7 @@ class _AgentViewState extends State<AgentView> {
     } finally {
       ctrl.dispose();
       compactionModelCtrl.dispose();
+      maxStepsCtrl.dispose();
     }
   }
 
@@ -843,9 +866,9 @@ class _AgentViewState extends State<AgentView> {
                       ),
                     ),
 
-                    // Chat timeline (editorial full-width layout)
+                    // Chat timeline (editorial full-width layout with condensed turn activity)
                     Expanded(
-                      child: messages.isEmpty
+                      child: messages.isEmpty && !widget.viewModel.isStreaming
                           ? Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(24),
@@ -860,124 +883,67 @@ class _AgentViewState extends State<AgentView> {
                                 ),
                               ),
                             )
-                          : ListView.separated(
-                              controller: _scrollCtrl,
-                              padding: const EdgeInsets.fromLTRB(
-                                14,
-                                14,
-                                14,
-                                18,
-                              ),
-                              itemCount:
-                                  messages.length +
-                                  (widget.viewModel.isStreaming &&
-                                          (widget.viewModel.streamingStatus !=
-                                                  null ||
-                                              messages.isEmpty ||
-                                              messages.last.role !=
-                                                  AgentMessageRole.assistant)
-                                      ? 1
-                                      : 0),
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 14),
-                              itemBuilder: (context, index) {
-                                if (index >= messages.length) {
-                                  final statusText =
-                                      widget.viewModel.streamingStatus ??
-                                      (endpoint.kind ==
-                                              AgentBackendKind.localOnDevice
-                                          ? 'Loading / thinking...'
-                                          : 'Thinking...');
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const SizedBox(
-                                          width: 14,
-                                          height: 14,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 1.8,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Text(
-                                            '${endpoint.label} · $statusText',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: NoklyrTheme.monoStyle(
-                                              context,
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }
-                                final msg = messages[index];
-                                final isLastAssistant =
-                                    msg.role == AgentMessageRole.assistant &&
-                                    index ==
-                                        messages.lastIndexWhere(
-                                          (m) =>
-                                              m.role ==
-                                              AgentMessageRole.assistant,
-                                        );
-                                // Billing totals of the whole thread (all
-                                // loop steps), distinct from the context.
+                          : Builder(
+                              builder: (context) {
+                                final timeline = TurnTimelineGrouper.group(
+                                  messages,
+                                  isStreaming: widget.viewModel.isStreaming,
+                                  liveThinkingText:
+                                      widget.viewModel.liveThinkingText,
+                                  liveStatus: widget.viewModel.streamingStatus,
+                                  runStartedAt: widget.viewModel.runStartedAt,
+                                );
+                                final lastTurnWithOutputIdx = timeline
+                                    .lastIndexWhere(
+                                      (item) =>
+                                          item is AssistantTurnTimelineItem &&
+                                          item.finalAssistantMessage != null,
+                                    );
                                 final totalTok =
                                     (conv?.inputTokens ?? 0) +
                                     (conv?.cacheReadTokens ?? 0) +
                                     (conv?.cacheCreationTokens ?? 0) +
                                     (conv?.outputTokens ?? 0);
-                                final footerMeta =
-                                    isLastAssistant && totalTok > 0
-                                    ? 'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache'
-                                    : null;
 
-                                return switch (msg.role) {
-                                  AgentMessageRole.user => EditorialUserCard(
-                                    message: msg,
+                                return ListView.separated(
+                                  controller: _scrollCtrl,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    14,
+                                    14,
+                                    14,
+                                    18,
                                   ),
-                                  AgentMessageRole.assistant =>
-                                    EditorialAssistantTurn(
-                                      message: msg,
-                                      assistantName: endpoint.label,
-                                      footerMeta: footerMeta,
-                                    ),
-                                  AgentMessageRole.tool =>
-                                    msg.toolName ==
-                                            CodeModeCatalog.executeToolName
-                                        ? CodeExecutionCard(
-                                            key: ValueKey(msg.id),
-                                            message: msg,
-                                          )
-                                        : msg.toolName ==
-                                              CodeModeCatalog.searchToolName
-                                        ? SearchToolsPill(
-                                            key: ValueKey(msg.id),
-                                            message: msg,
-                                          )
-                                        : CollapsibleToolInspector(
-                                            key: ValueKey(msg.id),
-                                            message: msg,
-                                          ),
-                                  AgentMessageRole.approval =>
-                                    EditorialApprovalInspector(
-                                      key: ValueKey(msg.id),
-                                      message: msg,
-                                      onDecide: (approved) =>
-                                          widget.viewModel.respondToApproval(
-                                            msg,
-                                            approved: approved,
-                                          ),
-                                    ),
-                                  AgentMessageRole.compaction =>
-                                    CompactionDivider(message: msg),
-                                };
+                                  itemCount: timeline.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 14),
+                                  itemBuilder: (context, index) {
+                                    final item = timeline[index];
+                                    return switch (item) {
+                                      UserTimelineItem(:final message) =>
+                                        EditorialUserCard(message: message),
+                                      CompactionTimelineItem(:final message) =>
+                                        CompactionDivider(message: message),
+                                      AssistantTurnTimelineItem() =>
+                                        TurnActivityView(
+                                          key: ValueKey('turn_${item.turnKey}'),
+                                          turn: item,
+                                          assistantName: endpoint.label,
+                                          footerMeta:
+                                              (index ==
+                                                      lastTurnWithOutputIdx &&
+                                                  totalTok > 0)
+                                              ? 'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache'
+                                              : null,
+                                          onApprovalDecision: (app, ok) =>
+                                              widget.viewModel
+                                                  .respondToApproval(
+                                                    app,
+                                                    approved: ok,
+                                                  ),
+                                        ),
+                                    };
+                                  },
+                                );
                               },
                             ),
                     ),

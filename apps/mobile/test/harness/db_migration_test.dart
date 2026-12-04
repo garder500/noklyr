@@ -3,19 +3,27 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 void main() {
-  test('v12 -> v16 adds stepId / reasoningJson / contextWindow / toolCallingMode / autoCompact / responseStyle / compactionModel, keeps data', () async {
+  test('v12 -> v17 adds v13..v17 columns on agent & ssh tables, keeps data', () async {
     final dir = Directory.systemTemp.createTempSync('noklyr_mig');
     final file = File('${dir.path}/db.sqlite');
 
     // 1) Create a DB, then turn it back into a v12 schema with data.
     var db = NoklyrDatabase(NativeDatabase(file));
     var repo = AgentRepository(database: db);
+    final nodesRepo = NodesRepository(database: db);
     final ep = await repo.createEndpoint(
       label: 'E', baseUrl: 'https://x', kind: AgentBackendKind.openAiCompatible);
+    final node = await nodesRepo.createNode(
+      label: 'vps',
+      host: '10.0.0.1',
+      username: 'root',
+      authKind: SshAuthKind.password,
+    );
     final conv = await repo.createConversation(endpointId: ep.id, title: 't');
     await repo.saveMessage(
         endpointId: ep.id, conversationId: conv.id,
@@ -28,12 +36,20 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('PRAGMA user_version = 12');
     await db.close();
 
-    // 2) Reopen: onUpgrade(12 -> 16) must add all v13..v16 columns.
+    // 2) Reopen: onUpgrade(12 -> 17) must add all v13..v17 columns.
     db = NoklyrDatabase(NativeDatabase(file));
     repo = AgentRepository(database: db);
+    final nodesAfter = await NodesRepository(database: db).listNodes();
+    expect(nodesAfter.single.id, node.id);
+    expect(nodesAfter.single.accessMode, SshAccessMode.direct);
+    expect(nodesAfter.single.jumpHostNodeId, isNull);
+    expect(nodesAfter.single.tunnelRemotePort, isNull);
     final msgs = await repo.listMessages(conv.id);
     expect(msgs.single.content, 'hello');
     expect(msgs.single.stepId, isNull);
@@ -86,6 +102,9 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('PRAGMA user_version = 13');
     await db.close();
 
@@ -116,6 +135,9 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('PRAGMA user_version = 14');
     await db.close();
 
@@ -147,6 +169,9 @@ void main() {
       label: 'E15', baseUrl: 'https://x', kind: AgentBackendKind.anthropic);
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('PRAGMA user_version = 15');
     await db.close();
 
@@ -170,6 +195,61 @@ void main() {
     await repo.updateEndpoint(withModel.copyWith(clearCompactionModel: true));
     final cleared = (await repo.listEndpoints()).single;
     expect(cleared.compactionModel, isNull);
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v16 -> v17 migrates default maxSteps=8 to 0 (unlimited), keeps custom caps, adds SSH tunnel columns', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v16');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    var repo = AgentRepository(database: db);
+    final defEp = await repo.createEndpoint(
+      label: 'Default8',
+      baseUrl: 'https://x',
+      kind: AgentBackendKind.openAiCompatible,
+      maxSteps: 8,
+    );
+    final customEp = await repo.createEndpoint(
+      label: 'Custom12',
+      baseUrl: 'https://x',
+      kind: AgentBackendKind.anthropic,
+      maxSteps: 12,
+    );
+    final ssh = await NodesRepository(database: db).createNode(
+      label: 'n',
+      host: '100.64.0.1',
+      username: 'u',
+      authKind: SshAuthKind.password,
+    );
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
+    await db.customStatement('PRAGMA user_version = 16');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final endpoints = await AgentRepository(database: db).listEndpoints();
+    final afterDef = endpoints.firstWhere((e) => e.id == defEp.id);
+    final afterCustom = endpoints.firstWhere((e) => e.id == customEp.id);
+    expect(afterDef.maxSteps, 0);
+    expect(afterCustom.maxSteps, 12);
+
+    final nodesRepo2 = NodesRepository(database: db);
+    final nodeAfter = (await nodesRepo2.listNodes()).single;
+    expect(nodeAfter.id, ssh.id);
+    expect(nodeAfter.accessMode, SshAccessMode.direct);
+    await nodesRepo2.updateNode(
+      nodeAfter.copyWith(
+        accessMode: SshAccessMode.reverseTunnel,
+        tunnelRemotePort: 2222,
+      ),
+    );
+    final updatedNode = (await nodesRepo2.listNodes()).single;
+    expect(updatedNode.accessMode, SshAccessMode.reverseTunnel);
+    expect(updatedNode.tunnelRemotePort, 2222);
+
     await db.close();
     dir.deleteSync(recursive: true);
   });

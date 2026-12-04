@@ -36,6 +36,24 @@ enum SshAuthKind {
       );
 }
 
+/// Network transport strategy for reaching an SSH host (Direct/Overlay, Bastion, Reverse Tunnel).
+enum SshAccessMode {
+  direct,
+  bastion,
+  reverseTunnel;
+
+  String get label => switch (this) {
+    SshAccessMode.direct => 'Direct / Overlay',
+    SshAccessMode.bastion => 'Bastion / Jump Host',
+    SshAccessMode.reverseTunnel => 'Tunnel / Relay sortant',
+  };
+
+  static SshAccessMode fromName(String? raw) => SshAccessMode.values.firstWhere(
+    (v) => v.name == raw,
+    orElse: () => SshAccessMode.direct,
+  );
+}
+
 /// Supported AI Agent backend protocols.
 enum AgentBackendKind {
   anthropic,
@@ -176,6 +194,9 @@ class SshNode {
     this.shareWithMcp = false,
     this.mcpReadonlyPolicy = ToolPolicy.auto,
     this.mcpExecPolicy = ToolPolicy.confirm,
+    this.accessMode = SshAccessMode.direct,
+    this.jumpHostNodeId,
+    this.tunnelRemotePort,
     required this.createdAt,
   });
 
@@ -192,10 +213,18 @@ class SshNode {
   final bool shareWithMcp;
   final ToolPolicy mcpReadonlyPolicy;
   final ToolPolicy mcpExecPolicy;
+  final SshAccessMode accessMode;
+  final String? jumpHostNodeId;
+  final int? tunnelRemotePort;
   final DateTime createdAt;
 
-  String get endpointDisplay =>
-      port == 22 ? '$username@$host' : '$username@$host:$port';
+  String get endpointDisplay {
+    final effectivePort =
+        accessMode == SshAccessMode.reverseTunnel && tunnelRemotePort != null
+        ? tunnelRemotePort!
+        : port;
+    return effectivePort == 22 ? '$username@$host' : '$username@$host:$effectivePort';
+  }
 
   SshNode copyWith({
     String? label,
@@ -211,6 +240,11 @@ class SshNode {
     bool? shareWithMcp,
     ToolPolicy? mcpReadonlyPolicy,
     ToolPolicy? mcpExecPolicy,
+    SshAccessMode? accessMode,
+    String? jumpHostNodeId,
+    bool clearJumpHost = false,
+    int? tunnelRemotePort,
+    bool clearTunnelRemotePort = false,
   }) {
     return SshNode(
       id: id,
@@ -228,6 +262,12 @@ class SshNode {
       shareWithMcp: shareWithMcp ?? this.shareWithMcp,
       mcpReadonlyPolicy: mcpReadonlyPolicy ?? this.mcpReadonlyPolicy,
       mcpExecPolicy: mcpExecPolicy ?? this.mcpExecPolicy,
+      accessMode: accessMode ?? this.accessMode,
+      jumpHostNodeId:
+          clearJumpHost ? null : (jumpHostNodeId ?? this.jumpHostNodeId),
+      tunnelRemotePort: clearTunnelRemotePort
+          ? null
+          : (tunnelRemotePort ?? this.tunnelRemotePort),
       createdAt: createdAt,
     );
   }
@@ -529,7 +569,7 @@ class AgentEndpoint {
     this.systemPrompt,
     this.executionMode = AgentExecutionMode.policy,
     this.toolCallingMode = ToolCallingMode.code,
-    this.maxSteps = 8,
+    this.maxSteps = 0,
     this.enableLocalSshTools = true,
     this.enableLocalS3Tools = true,
     this.enableLocalMemoryTools = true,
@@ -729,6 +769,7 @@ class AgentMessage {
     String? content,
     String? toolOutput,
     ApprovalStatus? approvalStatus,
+    String? reasoningJson,
   }) {
     return AgentMessage(
       id: id,
@@ -744,7 +785,7 @@ class AgentMessage {
       approvalId: approvalId,
       approvalStatus: approvalStatus ?? this.approvalStatus,
       stepId: stepId,
-      reasoningJson: reasoningJson,
+      reasoningJson: reasoningJson ?? this.reasoningJson,
       createdAt: createdAt,
     );
   }

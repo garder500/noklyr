@@ -153,6 +153,40 @@ class $SshNodesTableTable extends SshNodesTable
     requiredDuringInsert: false,
     defaultValue: const Constant('confirm'),
   );
+  static const VerificationMeta _accessModeMeta = const VerificationMeta(
+    'accessMode',
+  );
+  @override
+  late final GeneratedColumn<String> accessMode = GeneratedColumn<String>(
+    'access_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('direct'),
+  );
+  static const VerificationMeta _jumpHostNodeIdMeta = const VerificationMeta(
+    'jumpHostNodeId',
+  );
+  @override
+  late final GeneratedColumn<String> jumpHostNodeId = GeneratedColumn<String>(
+    'jump_host_node_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tunnelRemotePortMeta = const VerificationMeta(
+    'tunnelRemotePort',
+  );
+  @override
+  late final GeneratedColumn<int> tunnelRemotePort = GeneratedColumn<int>(
+    'tunnel_remote_port',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -179,6 +213,9 @@ class $SshNodesTableTable extends SshNodesTable
     shareWithMcp,
     mcpReadonlyPolicy,
     mcpExecPolicy,
+    accessMode,
+    jumpHostNodeId,
+    tunnelRemotePort,
     createdAt,
   ];
   @override
@@ -290,6 +327,30 @@ class $SshNodesTableTable extends SshNodesTable
         ),
       );
     }
+    if (data.containsKey('access_mode')) {
+      context.handle(
+        _accessModeMeta,
+        accessMode.isAcceptableOrUnknown(data['access_mode']!, _accessModeMeta),
+      );
+    }
+    if (data.containsKey('jump_host_node_id')) {
+      context.handle(
+        _jumpHostNodeIdMeta,
+        jumpHostNodeId.isAcceptableOrUnknown(
+          data['jump_host_node_id']!,
+          _jumpHostNodeIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tunnel_remote_port')) {
+      context.handle(
+        _tunnelRemotePortMeta,
+        tunnelRemotePort.isAcceptableOrUnknown(
+          data['tunnel_remote_port']!,
+          _tunnelRemotePortMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -359,6 +420,18 @@ class $SshNodesTableTable extends SshNodesTable
         DriftSqlType.string,
         data['${effectivePrefix}mcp_exec_policy'],
       )!,
+      accessMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}access_mode'],
+      )!,
+      jumpHostNodeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}jump_host_node_id'],
+      ),
+      tunnelRemotePort: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tunnel_remote_port'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -387,6 +460,9 @@ class SshNodesTableData extends DataClass
   final bool shareWithMcp;
   final String mcpReadonlyPolicy;
   final String mcpExecPolicy;
+  final String accessMode;
+  final String? jumpHostNodeId;
+  final int? tunnelRemotePort;
   final DateTime createdAt;
   const SshNodesTableData({
     required this.id,
@@ -402,6 +478,9 @@ class SshNodesTableData extends DataClass
     required this.shareWithMcp,
     required this.mcpReadonlyPolicy,
     required this.mcpExecPolicy,
+    required this.accessMode,
+    this.jumpHostNodeId,
+    this.tunnelRemotePort,
     required this.createdAt,
   });
   @override
@@ -426,6 +505,13 @@ class SshNodesTableData extends DataClass
     map['share_with_mcp'] = Variable<bool>(shareWithMcp);
     map['mcp_readonly_policy'] = Variable<String>(mcpReadonlyPolicy);
     map['mcp_exec_policy'] = Variable<String>(mcpExecPolicy);
+    map['access_mode'] = Variable<String>(accessMode);
+    if (!nullToAbsent || jumpHostNodeId != null) {
+      map['jump_host_node_id'] = Variable<String>(jumpHostNodeId);
+    }
+    if (!nullToAbsent || tunnelRemotePort != null) {
+      map['tunnel_remote_port'] = Variable<int>(tunnelRemotePort);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -451,6 +537,13 @@ class SshNodesTableData extends DataClass
       shareWithMcp: Value(shareWithMcp),
       mcpReadonlyPolicy: Value(mcpReadonlyPolicy),
       mcpExecPolicy: Value(mcpExecPolicy),
+      accessMode: Value(accessMode),
+      jumpHostNodeId: jumpHostNodeId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(jumpHostNodeId),
+      tunnelRemotePort: tunnelRemotePort == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tunnelRemotePort),
       createdAt: Value(createdAt),
     );
   }
@@ -476,6 +569,9 @@ class SshNodesTableData extends DataClass
       shareWithMcp: serializer.fromJson<bool>(json['shareWithMcp']),
       mcpReadonlyPolicy: serializer.fromJson<String>(json['mcpReadonlyPolicy']),
       mcpExecPolicy: serializer.fromJson<String>(json['mcpExecPolicy']),
+      accessMode: serializer.fromJson<String>(json['accessMode']),
+      jumpHostNodeId: serializer.fromJson<String?>(json['jumpHostNodeId']),
+      tunnelRemotePort: serializer.fromJson<int?>(json['tunnelRemotePort']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -496,6 +592,9 @@ class SshNodesTableData extends DataClass
       'shareWithMcp': serializer.toJson<bool>(shareWithMcp),
       'mcpReadonlyPolicy': serializer.toJson<String>(mcpReadonlyPolicy),
       'mcpExecPolicy': serializer.toJson<String>(mcpExecPolicy),
+      'accessMode': serializer.toJson<String>(accessMode),
+      'jumpHostNodeId': serializer.toJson<String?>(jumpHostNodeId),
+      'tunnelRemotePort': serializer.toJson<int?>(tunnelRemotePort),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -514,6 +613,9 @@ class SshNodesTableData extends DataClass
     bool? shareWithMcp,
     String? mcpReadonlyPolicy,
     String? mcpExecPolicy,
+    String? accessMode,
+    Value<String?> jumpHostNodeId = const Value.absent(),
+    Value<int?> tunnelRemotePort = const Value.absent(),
     DateTime? createdAt,
   }) => SshNodesTableData(
     id: id ?? this.id,
@@ -531,6 +633,13 @@ class SshNodesTableData extends DataClass
     shareWithMcp: shareWithMcp ?? this.shareWithMcp,
     mcpReadonlyPolicy: mcpReadonlyPolicy ?? this.mcpReadonlyPolicy,
     mcpExecPolicy: mcpExecPolicy ?? this.mcpExecPolicy,
+    accessMode: accessMode ?? this.accessMode,
+    jumpHostNodeId: jumpHostNodeId.present
+        ? jumpHostNodeId.value
+        : this.jumpHostNodeId,
+    tunnelRemotePort: tunnelRemotePort.present
+        ? tunnelRemotePort.value
+        : this.tunnelRemotePort,
     createdAt: createdAt ?? this.createdAt,
   );
   SshNodesTableData copyWithCompanion(SshNodesTableCompanion data) {
@@ -556,6 +665,15 @@ class SshNodesTableData extends DataClass
       mcpExecPolicy: data.mcpExecPolicy.present
           ? data.mcpExecPolicy.value
           : this.mcpExecPolicy,
+      accessMode: data.accessMode.present
+          ? data.accessMode.value
+          : this.accessMode,
+      jumpHostNodeId: data.jumpHostNodeId.present
+          ? data.jumpHostNodeId.value
+          : this.jumpHostNodeId,
+      tunnelRemotePort: data.tunnelRemotePort.present
+          ? data.tunnelRemotePort.value
+          : this.tunnelRemotePort,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -576,6 +694,9 @@ class SshNodesTableData extends DataClass
           ..write('shareWithMcp: $shareWithMcp, ')
           ..write('mcpReadonlyPolicy: $mcpReadonlyPolicy, ')
           ..write('mcpExecPolicy: $mcpExecPolicy, ')
+          ..write('accessMode: $accessMode, ')
+          ..write('jumpHostNodeId: $jumpHostNodeId, ')
+          ..write('tunnelRemotePort: $tunnelRemotePort, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -596,6 +717,9 @@ class SshNodesTableData extends DataClass
     shareWithMcp,
     mcpReadonlyPolicy,
     mcpExecPolicy,
+    accessMode,
+    jumpHostNodeId,
+    tunnelRemotePort,
     createdAt,
   );
   @override
@@ -615,6 +739,9 @@ class SshNodesTableData extends DataClass
           other.shareWithMcp == this.shareWithMcp &&
           other.mcpReadonlyPolicy == this.mcpReadonlyPolicy &&
           other.mcpExecPolicy == this.mcpExecPolicy &&
+          other.accessMode == this.accessMode &&
+          other.jumpHostNodeId == this.jumpHostNodeId &&
+          other.tunnelRemotePort == this.tunnelRemotePort &&
           other.createdAt == this.createdAt);
 }
 
@@ -632,6 +759,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
   final Value<bool> shareWithMcp;
   final Value<String> mcpReadonlyPolicy;
   final Value<String> mcpExecPolicy;
+  final Value<String> accessMode;
+  final Value<String?> jumpHostNodeId;
+  final Value<int?> tunnelRemotePort;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const SshNodesTableCompanion({
@@ -648,6 +778,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     this.shareWithMcp = const Value.absent(),
     this.mcpReadonlyPolicy = const Value.absent(),
     this.mcpExecPolicy = const Value.absent(),
+    this.accessMode = const Value.absent(),
+    this.jumpHostNodeId = const Value.absent(),
+    this.tunnelRemotePort = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -665,6 +798,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     this.shareWithMcp = const Value.absent(),
     this.mcpReadonlyPolicy = const Value.absent(),
     this.mcpExecPolicy = const Value.absent(),
+    this.accessMode = const Value.absent(),
+    this.jumpHostNodeId = const Value.absent(),
+    this.tunnelRemotePort = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -687,6 +823,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     Expression<bool>? shareWithMcp,
     Expression<String>? mcpReadonlyPolicy,
     Expression<String>? mcpExecPolicy,
+    Expression<String>? accessMode,
+    Expression<String>? jumpHostNodeId,
+    Expression<int>? tunnelRemotePort,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -705,6 +844,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
       if (shareWithMcp != null) 'share_with_mcp': shareWithMcp,
       if (mcpReadonlyPolicy != null) 'mcp_readonly_policy': mcpReadonlyPolicy,
       if (mcpExecPolicy != null) 'mcp_exec_policy': mcpExecPolicy,
+      if (accessMode != null) 'access_mode': accessMode,
+      if (jumpHostNodeId != null) 'jump_host_node_id': jumpHostNodeId,
+      if (tunnelRemotePort != null) 'tunnel_remote_port': tunnelRemotePort,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -724,6 +866,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     Value<bool>? shareWithMcp,
     Value<String>? mcpReadonlyPolicy,
     Value<String>? mcpExecPolicy,
+    Value<String>? accessMode,
+    Value<String?>? jumpHostNodeId,
+    Value<int?>? tunnelRemotePort,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -741,6 +886,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
       shareWithMcp: shareWithMcp ?? this.shareWithMcp,
       mcpReadonlyPolicy: mcpReadonlyPolicy ?? this.mcpReadonlyPolicy,
       mcpExecPolicy: mcpExecPolicy ?? this.mcpExecPolicy,
+      accessMode: accessMode ?? this.accessMode,
+      jumpHostNodeId: jumpHostNodeId ?? this.jumpHostNodeId,
+      tunnelRemotePort: tunnelRemotePort ?? this.tunnelRemotePort,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -788,6 +936,15 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     if (mcpExecPolicy.present) {
       map['mcp_exec_policy'] = Variable<String>(mcpExecPolicy.value);
     }
+    if (accessMode.present) {
+      map['access_mode'] = Variable<String>(accessMode.value);
+    }
+    if (jumpHostNodeId.present) {
+      map['jump_host_node_id'] = Variable<String>(jumpHostNodeId.value);
+    }
+    if (tunnelRemotePort.present) {
+      map['tunnel_remote_port'] = Variable<int>(tunnelRemotePort.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -813,6 +970,9 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
           ..write('shareWithMcp: $shareWithMcp, ')
           ..write('mcpReadonlyPolicy: $mcpReadonlyPolicy, ')
           ..write('mcpExecPolicy: $mcpExecPolicy, ')
+          ..write('accessMode: $accessMode, ')
+          ..write('jumpHostNodeId: $jumpHostNodeId, ')
+          ..write('tunnelRemotePort: $tunnelRemotePort, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -2693,7 +2853,7 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultValue: const Constant(8),
+    defaultValue: const Constant(0),
   );
   static const VerificationMeta _enableLocalSshToolsMeta =
       const VerificationMeta('enableLocalSshTools');
@@ -10522,6 +10682,9 @@ typedef $$SshNodesTableTableCreateCompanionBuilder =
       Value<bool> shareWithMcp,
       Value<String> mcpReadonlyPolicy,
       Value<String> mcpExecPolicy,
+      Value<String> accessMode,
+      Value<String?> jumpHostNodeId,
+      Value<int?> tunnelRemotePort,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -10540,6 +10703,9 @@ typedef $$SshNodesTableTableUpdateCompanionBuilder =
       Value<bool> shareWithMcp,
       Value<String> mcpReadonlyPolicy,
       Value<String> mcpExecPolicy,
+      Value<String> accessMode,
+      Value<String?> jumpHostNodeId,
+      Value<int?> tunnelRemotePort,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -10615,6 +10781,21 @@ class $$SshNodesTableTableFilterComposer
 
   ColumnFilters<String> get mcpExecPolicy => $composableBuilder(
     column: $table.mcpExecPolicy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accessMode => $composableBuilder(
+    column: $table.accessMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get jumpHostNodeId => $composableBuilder(
+    column: $table.jumpHostNodeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tunnelRemotePort => $composableBuilder(
+    column: $table.tunnelRemotePort,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10698,6 +10879,21 @@ class $$SshNodesTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get accessMode => $composableBuilder(
+    column: $table.accessMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get jumpHostNodeId => $composableBuilder(
+    column: $table.jumpHostNodeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tunnelRemotePort => $composableBuilder(
+    column: $table.tunnelRemotePort,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -10760,6 +10956,21 @@ class $$SshNodesTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get accessMode => $composableBuilder(
+    column: $table.accessMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get jumpHostNodeId => $composableBuilder(
+    column: $table.jumpHostNodeId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tunnelRemotePort => $composableBuilder(
+    column: $table.tunnelRemotePort,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -10814,6 +11025,9 @@ class $$SshNodesTableTableTableManager
                 Value<bool> shareWithMcp = const Value.absent(),
                 Value<String> mcpReadonlyPolicy = const Value.absent(),
                 Value<String> mcpExecPolicy = const Value.absent(),
+                Value<String> accessMode = const Value.absent(),
+                Value<String?> jumpHostNodeId = const Value.absent(),
+                Value<int?> tunnelRemotePort = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SshNodesTableCompanion(
@@ -10830,6 +11044,9 @@ class $$SshNodesTableTableTableManager
                 shareWithMcp: shareWithMcp,
                 mcpReadonlyPolicy: mcpReadonlyPolicy,
                 mcpExecPolicy: mcpExecPolicy,
+                accessMode: accessMode,
+                jumpHostNodeId: jumpHostNodeId,
+                tunnelRemotePort: tunnelRemotePort,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -10848,6 +11065,9 @@ class $$SshNodesTableTableTableManager
                 Value<bool> shareWithMcp = const Value.absent(),
                 Value<String> mcpReadonlyPolicy = const Value.absent(),
                 Value<String> mcpExecPolicy = const Value.absent(),
+                Value<String> accessMode = const Value.absent(),
+                Value<String?> jumpHostNodeId = const Value.absent(),
+                Value<int?> tunnelRemotePort = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => SshNodesTableCompanion.insert(
@@ -10864,6 +11084,9 @@ class $$SshNodesTableTableTableManager
                 shareWithMcp: shareWithMcp,
                 mcpReadonlyPolicy: mcpReadonlyPolicy,
                 mcpExecPolicy: mcpExecPolicy,
+                accessMode: accessMode,
+                jumpHostNodeId: jumpHostNodeId,
+                tunnelRemotePort: tunnelRemotePort,
                 createdAt: createdAt,
                 rowid: rowid,
               ),

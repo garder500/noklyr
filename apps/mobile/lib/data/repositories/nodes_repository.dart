@@ -43,6 +43,9 @@ class NodesRepository {
     String? sshKeyId,
     String? password,
     List<String> tags = const [],
+    SshAccessMode accessMode = SshAccessMode.direct,
+    String? jumpHostNodeId,
+    int? tunnelRemotePort,
   }) async {
     final node = SshNode(
       id: _uuid.v4(),
@@ -54,6 +57,9 @@ class NodesRepository {
       sshKeyId: sshKeyId,
       password: password,
       tags: tags.where((t) => t.trim().isNotEmpty).map((t) => t.trim()).toList(),
+      accessMode: accessMode,
+      jumpHostNodeId: jumpHostNodeId,
+      tunnelRemotePort: tunnelRemotePort,
       createdAt: DateTime.now(),
     );
 
@@ -218,6 +224,9 @@ class NodesRepository {
       shareWithMcp: row.shareWithMcp,
       mcpReadonlyPolicy: ToolPolicy.fromName(row.mcpReadonlyPolicy),
       mcpExecPolicy: ToolPolicy.fromName(row.mcpExecPolicy),
+      accessMode: SshAccessMode.fromName(row.accessMode),
+      jumpHostNodeId: row.jumpHostNodeId,
+      tunnelRemotePort: row.tunnelRemotePort,
       createdAt: row.createdAt,
     );
   }
@@ -237,6 +246,9 @@ class NodesRepository {
       shareWithMcp: Value(node.shareWithMcp),
       mcpReadonlyPolicy: Value(node.mcpReadonlyPolicy.name),
       mcpExecPolicy: Value(node.mcpExecPolicy.name),
+      accessMode: Value(node.accessMode.name),
+      jumpHostNodeId: Value(node.jumpHostNodeId),
+      tunnelRemotePort: Value(node.tunnelRemotePort),
       createdAt: Value(node.createdAt),
     );
   }

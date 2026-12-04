@@ -24,6 +24,10 @@ class SshNodesTable extends Table {
       text().withDefault(const Constant('auto'))();
   TextColumn get mcpExecPolicy =>
       text().withDefault(const Constant('confirm'))();
+  TextColumn get accessMode =>
+      text().withDefault(const Constant('direct'))();
+  TextColumn get jumpHostNodeId => text().nullable()();
+  IntColumn get tunnelRemotePort => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -91,7 +95,7 @@ class AgentEndpointsTable extends Table {
       text().withDefault(const Constant('policy'))();
   TextColumn get toolCallingMode =>
       text().withDefault(const Constant('code'))();
-  IntColumn get maxSteps => integer().withDefault(const Constant(8))();
+  IntColumn get maxSteps => integer().withDefault(const Constant(0))();
   BoolColumn get enableLocalSshTools =>
       boolean().withDefault(const Constant(true))();
   BoolColumn get enableLocalS3Tools =>
@@ -365,7 +369,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -482,6 +486,14 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             await m.addColumn(
               agentEndpointsTable,
               agentEndpointsTable.compactionModel,
+            );
+          }
+          if (from < 17) {
+            await m.addColumn(sshNodesTable, sshNodesTable.accessMode);
+            await m.addColumn(sshNodesTable, sshNodesTable.jumpHostNodeId);
+            await m.addColumn(sshNodesTable, sshNodesTable.tunnelRemotePort);
+            await customStatement(
+              'UPDATE agent_endpoints_table SET max_steps = 0 WHERE max_steps = 8',
             );
           }
         },

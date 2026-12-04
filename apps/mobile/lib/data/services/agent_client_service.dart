@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/harness/thinking_parser.dart';
 import 'package:noklyr/data/harness/transcript.dart';
 import 'package:noklyr/data/services/local_llm_gate.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
@@ -52,9 +53,16 @@ final class AgentApprovalRequestEvent extends AgentStreamEvent {
   final String input;
 }
 
-final /// Reasoning ("thinking") of the response, to persist with its tool calls
+/// Streaming chunk of reasoning ("thinking") emitted in real time while the model thinks.
+final class AgentReasoningDeltaEvent extends AgentStreamEvent {
+  const AgentReasoningDeltaEvent({required this.field, required this.delta});
+  final String field;
+  final String delta;
+}
+
+/// Reasoning ("thinking") of the response, to persist with its tool calls
 /// so it can be replayed after a restart (DeepSeek, Kimi, Qwen, GLM...).
-class AgentReasoningEvent extends AgentStreamEvent {
+final class AgentReasoningEvent extends AgentStreamEvent {
   const AgentReasoningEvent({required this.field, required this.text});
   final String field;
   final String text;
@@ -435,6 +443,7 @@ class AgentClientService {
     String? activeToolName;
     String? stopReason;
     final activeToolInputBuf = StringBuffer();
+    final thinkingBuf = StringBuffer();
 
     final lineStream = response.stream
         .transform(utf8.decoder)
@@ -481,6 +490,15 @@ class AgentClientService {
               if (delta['type'] == 'text_delta') {
                 final text = delta['text']?.toString() ?? '';
                 if (text.isNotEmpty) yield AgentTextDeltaEvent(text);
+              } else if (delta['type'] == 'thinking_delta') {
+                final text = delta['thinking']?.toString() ?? '';
+                if (text.isNotEmpty) {
+                  thinkingBuf.write(text);
+                  yield AgentReasoningDeltaEvent(
+                    field: 'thinking',
+                    delta: text,
+                  );
+                }
               } else if (delta['type'] == 'input_json_delta') {
                 activeToolInputBuf.write(
                   delta['partial_json']?.toString() ?? '',
@@ -528,6 +546,12 @@ class AgentClientService {
               activeToolName = null;
               activeToolInputBuf.clear();
             }
+            if (thinkingBuf.isNotEmpty) {
+              yield AgentReasoningEvent(
+                field: 'thinking',
+                text: thinkingBuf.toString(),
+              );
+            }
             yield AgentDoneEvent(stopReason: stopReason);
             return;
 
@@ -545,6 +569,12 @@ class AgentClientService {
         toolCallId: activeToolId,
         name: activeToolName,
         input: activeToolInputBuf.isEmpty ? '{}' : activeToolInputBuf.toString(),
+      );
+    }
+    if (thinkingBuf.isNotEmpty) {
+      yield AgentReasoningEvent(
+        field: 'thinking',
+        text: thinkingBuf.toString(),
       );
     }
     yield AgentDoneEvent(stopReason: stopReason);
@@ -780,6 +810,7 @@ class AgentClientService {
           if (r is String && r.isNotEmpty) {
             reasoning.write(r);
             reasoningField = field;
+            yield AgentReasoningDeltaEvent(field: field, delta: r);
           }
         }
 
@@ -807,7 +838,7 @@ class AgentClientService {
       }
     }
 
-    if (reasoning.isNotEmpty && pendingCalls.isNotEmpty) {
+    if (reasoning.isNotEmpty) {
       yield AgentReasoningEvent(field: reasoningField, text: reasoning.toString());
     }
     for (final entry in pendingCalls.values) {
@@ -1189,6 +1220,37 @@ class AgentClientService {
       final path = endpoint.baseUrl.trim();
       final fullBuf = StringBuffer();
       final held = StringBuffer(); // withheld deltas (possible tool call)
+      final thinkParser = ThinkTagStreamParser();
+
+      List<AgentStreamEvent> handleSegments(
+        List<({bool isThinking, String text})> segments,
+      ) {
+        final out = <AgentStreamEvent>[];
+        for (final seg in segments) {
+          if (seg.text.isEmpty) continue;
+          if (seg.isThinking) {
+            out.add(AgentReasoningDeltaEvent(field: 'thinking', delta: seg.text));
+            continue;
+          }
+          fullBuf.write(seg.text);
+          // Hold the text back while it looks like a tool call (it is parsed
+          // below and shown as a tool card, not as chat text).
+          final head = fullBuf.toString().trimLeft();
+          if (head.startsWith('<tool_call') ||
+              '<tool_call>'.startsWith(head) ||
+              head.startsWith('```') ||
+              head.startsWith('{"name"')) {
+            held.write(seg.text);
+            continue;
+          }
+          if (held.isNotEmpty) {
+            out.add(AgentTextDeltaEvent(held.toString()));
+            held.clear();
+          }
+          out.add(AgentTextDeltaEvent(seg.text));
+        }
+        return out;
+      }
 
       if (path.toLowerCase() == 'aicore') {
         const ch = MethodChannel('com.noklyr.app/aicore');
@@ -1196,8 +1258,12 @@ class AgentClientService {
           'prompt': prompt,
         });
         if (reply != null && reply.isNotEmpty) {
-          fullBuf.write(reply.trim());
-          yield AgentTextDeltaEvent(reply.trim());
+          for (final ev in handleSegments(thinkParser.addChunk(reply.trim()))) {
+            yield ev;
+          }
+          for (final ev in handleSegments(thinkParser.flush())) {
+            yield ev;
+          }
         }
       } else {
         const streamChannel = EventChannel('com.noklyr.app/local_llm_stream');
@@ -1216,31 +1282,28 @@ class AgentClientService {
                   .replaceAll('<|im_end|>', '')
                   .replaceAll('<end_of_turn>', '');
               if (text.isNotEmpty) {
-                fullBuf.write(text);
-                yield AgentTextDeltaEvent(text);
+                for (final ev in handleSegments(thinkParser.addChunk(text))) {
+                  yield ev;
+                }
               }
               break;
             }
-            fullBuf.write(text);
-            // Hold the text back while it looks like a tool call (it is parsed
-            // below and shown as a tool card, not as chat text).
-            final head = fullBuf.toString().trimLeft();
-            if (head.startsWith('<tool_call') ||
-                '<tool_call>'.startsWith(head) ||
-                head.startsWith('```') ||
-                head.startsWith('{"name"')) {
-              held.write(text);
-              continue;
+            for (final ev in handleSegments(thinkParser.addChunk(text))) {
+              yield ev;
             }
-            if (held.isNotEmpty) {
-              yield AgentTextDeltaEvent(held.toString());
-              held.clear();
-            }
-            yield AgentTextDeltaEvent(text);
+          }
+          for (final ev in handleSegments(thinkParser.flush())) {
+            yield ev;
           }
         } finally {
           release();
         }
+      }
+      if (thinkParser.accumulatedThinking.isNotEmpty) {
+        yield AgentReasoningEvent(
+          field: 'thinking',
+          text: thinkParser.accumulatedThinking,
+        );
       }
 
       // Parse any <tool_call>{...}</tool_call> emitted by the local model

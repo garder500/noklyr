@@ -61,6 +61,9 @@ class AgentViewModel extends ChangeNotifier {
   bool _isLoading = false;
   bool _isStreaming = false;
   String? _streamingStatus;
+  String? _liveThinkingText;
+  bool _isThinkingLive = false;
+  DateTime? _runStartedAt;
   String? _error;
 
   /// Remote gateway (WS) turn subscription; harness runs go through _engine.
@@ -74,6 +77,9 @@ class AgentViewModel extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isStreaming => _isStreaming;
   String? get streamingStatus => _streamingStatus;
+  String? get liveThinkingText => _liveThinkingText;
+  bool get isThinkingLive => _isThinkingLive;
+  DateTime? get runStartedAt => _runStartedAt;
   String? get error => _error;
 
   AgentEndpoint? get selectedEndpoint {
@@ -212,7 +218,7 @@ class AgentViewModel extends ChangeNotifier {
     String? systemPrompt,
     AgentExecutionMode executionMode = AgentExecutionMode.policy,
     ToolCallingMode toolCallingMode = ToolCallingMode.code,
-    int maxSteps = 8,
+    int maxSteps = 0,
     int? contextWindow,
     bool enableLocalSshTools = true,
     bool enableLocalS3Tools = true,
@@ -350,6 +356,7 @@ class AgentViewModel extends ChangeNotifier {
     ResponseStyle? responseStyle,
     String? compactionModel,
     bool updateCompactionModel = false,
+    int? maxSteps,
   }) async {
     final ep = selectedEndpoint;
     if (ep == null) return;
@@ -368,6 +375,7 @@ class AgentViewModel extends ChangeNotifier {
         responseStyle: responseStyle,
         compactionModel: clearCompactionModel ? null : trimmedCompactionModel,
         clearCompactionModel: clearCompactionModel,
+        maxSteps: maxSteps != null && maxSteps >= 0 ? maxSteps : null,
       ),
     );
     _endpoints = await _repository.listEndpoints();
@@ -558,6 +566,9 @@ class AgentViewModel extends ChangeNotifier {
   Future<bool> _consumeRun(Stream<RunEvent> run, String conversationId) async {
     _isStreaming = true;
     _streamingStatus = null;
+    _liveThinkingText = null;
+    _isThinkingLive = false;
+    _runStartedAt = DateTime.now();
     var compacted = false;
     notifyListeners();
     await for (final e in run) {
@@ -578,11 +589,17 @@ class AgentViewModel extends ChangeNotifier {
           ];
         case RunStatus(:final status):
           _streamingStatus = status;
+        case RunThinking(:final text, :final isStreaming):
+          _liveThinkingText = text;
+          _isThinkingLive = isStreaming;
         case RunError(:final message):
           _error = message;
         case RunFinished():
           _isStreaming = false;
           _streamingStatus = null;
+          _liveThinkingText = null;
+          _isThinkingLive = false;
+          _runStartedAt = null;
           if (_selectedEndpointId != null) {
             _conversations = await _repository.listConversations(
               _selectedEndpointId!,
@@ -593,6 +610,9 @@ class AgentViewModel extends ChangeNotifier {
     }
     _isStreaming = false;
     _streamingStatus = null;
+    _liveThinkingText = null;
+    _isThinkingLive = false;
+    _runStartedAt = null;
     notifyListeners();
     return compacted;
   }
@@ -603,9 +623,13 @@ class AgentViewModel extends ChangeNotifier {
     String prompt,
   ) async {
     _isStreaming = true;
+    _liveThinkingText = null;
+    _isThinkingLive = false;
+    _runStartedAt = DateTime.now();
     notifyListeners();
 
     AgentMessage? streamingAssistant;
+    final gatewayThinking = StringBuffer();
     final stream = _client.sendGatewayPrompt(endpoint: ep, prompt: prompt);
 
     _activeSub = stream.listen(
@@ -613,12 +637,19 @@ class AgentViewModel extends ChangeNotifier {
         switch (event) {
           case AgentTextDeltaEvent(:final delta):
             if (delta.isEmpty) return;
+            _isThinkingLive = false;
             if (streamingAssistant == null) {
               streamingAssistant = await _repository.saveMessage(
                 endpointId: ep.id,
                 conversationId: conv.id,
                 role: AgentMessageRole.assistant,
                 content: delta,
+                reasoningJson: gatewayThinking.isNotEmpty
+                    ? jsonEncode({
+                        'field': 'thinking',
+                        'text': gatewayThinking.toString(),
+                      })
+                    : null,
               );
               _messages = [..._messages, streamingAssistant!];
             } else {
@@ -676,27 +707,56 @@ class AgentViewModel extends ChangeNotifier {
             _messages = [..._messages, approvalMsg];
             notifyListeners();
 
+          case AgentReasoningDeltaEvent(:final delta):
+            if (delta.isNotEmpty) {
+              gatewayThinking.write(delta);
+              _liveThinkingText = gatewayThinking.toString();
+              _isThinkingLive = true;
+              notifyListeners();
+            }
+
+          case AgentReasoningEvent(:final text):
+            if (text.isNotEmpty) {
+              gatewayThinking
+                ..clear()
+                ..write(text);
+              _liveThinkingText = text;
+              _isThinkingLive = false;
+              notifyListeners();
+            }
+
           case AgentErrorEvent(:final message):
             _error = message;
             _isStreaming = false;
+            _liveThinkingText = null;
+            _isThinkingLive = false;
+            _runStartedAt = null;
             notifyListeners();
 
           case AgentDoneEvent():
             _isStreaming = false;
+            _liveThinkingText = null;
+            _isThinkingLive = false;
+            _runStartedAt = null;
             notifyListeners();
 
           case AgentUsageEvent():
-          case AgentReasoningEvent():
             break;
         }
       },
       onError: (Object err) {
         _error = err.toString();
         _isStreaming = false;
+        _liveThinkingText = null;
+        _isThinkingLive = false;
+        _runStartedAt = null;
         notifyListeners();
       },
       onDone: () {
         _isStreaming = false;
+        _liveThinkingText = null;
+        _isThinkingLive = false;
+        _runStartedAt = null;
         notifyListeners();
       },
     );

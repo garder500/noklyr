@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:noklyr/data/harness/compactor.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/local_meta_router.dart';
+import 'package:noklyr/data/harness/loop_guard.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
@@ -39,7 +40,28 @@ class RunStatus extends RunEvent {
   final String? status;
 }
 
-enum RunOutcome { completed, awaitingApproval, stopped, stepLimit, error }
+/// Live reasoning ("thinking") chunk/snapshot emitted while the model thinks.
+class RunThinking extends RunEvent {
+  const RunThinking({
+    required this.stepId,
+    required this.text,
+    required this.isStreaming,
+  });
+
+  final String stepId;
+  final String text;
+  final bool isStreaming;
+}
+
+enum RunOutcome {
+  completed,
+  awaitingApproval,
+  stopped,
+  stepLimit,
+  loopDetected,
+  timeout,
+  error,
+}
 
 /// Always the last event of a run.
 class RunFinished extends RunEvent {
@@ -66,6 +88,7 @@ class HarnessEngine {
     required this.tools,
     required this.models,
     this.flushInterval = const Duration(milliseconds: 250),
+    this.stepInactivityTimeout = const Duration(seconds: 60),
     Uuid? uuid,
     Compactor? compactor,
     this.runtimeContext,
@@ -77,6 +100,7 @@ class HarnessEngine {
   final ToolHost tools;
   final ModelGateway models;
   final Duration flushInterval;
+  final Duration stepInactivityTimeout;
   final Uuid _uuid;
 
   /// Summarizes older turns when the context fills up (see [Compactor]).
@@ -398,10 +422,11 @@ class HarnessEngine {
         runtimeSuffix.trim(),
     ];
     final systemSuffix = suffixParts.isEmpty ? null : suffixParts.join('\n\n');
-    final maxSteps = endpoint.maxSteps < 1 ? 1 : endpoint.maxSteps;
+    final int? stepCap = endpoint.maxSteps > 0 ? endpoint.maxSteps : null;
+    final guard = LoopGuard();
 
     var retriedOverflow = false;
-    for (var step = 0; step < maxSteps; step++) {
+    for (var step = 0; stepCap == null || step < stepCap; step++) {
       if (_cancelled) return RunOutcome.stopped;
       final stepId = _uuid.v4();
       var history = await repository.listMessages(conversationId);
@@ -414,8 +439,17 @@ class HarnessEngine {
         history = await repository.listMessages(conversationId);
       }
 
+      emit(
+        RunStatus(
+          endpoint.kind == AgentBackendKind.localOnDevice
+              ? 'Loading / thinking...'
+              : 'Thinking...',
+        ),
+      );
+
       final calls = <AgentToolCallEvent>[];
       String? error;
+      var timedOut = false;
       String? reasoningJson;
       String? stopReason;
       await _streamStep(
@@ -431,14 +465,18 @@ class HarnessEngine {
           systemPromptSuffix: systemSuffix,
         ),
         onToolCall: calls.add,
-        onError: (e) => error = e,
+        onError: (e, {isTimeout = false}) {
+          error = e;
+          timedOut = isTimeout;
+        },
         onReasoning: (r) => reasoningJson = r,
         onStopReason: (sr) => stopReason = sr,
       );
       if (_cancelled) return RunOutcome.stopped;
       if (error != null) {
         // Context overflow: compact via LLM summary, then retry this step once.
-        if (!retriedOverflow &&
+        if (!timedOut &&
+            !retriedOverflow &&
             calls.isEmpty &&
             endpoint.kind != AgentBackendKind.localOnDevice &&
             endpoint.autoCompactEnabled &&
@@ -454,36 +492,58 @@ class HarnessEngine {
           continue;
         }
         emit(RunError(error!));
-        return RunOutcome.error;
+        return timedOut ? RunOutcome.timeout : RunOutcome.error;
       }
-      if (calls.isEmpty) return RunOutcome.completed;
+      if (calls.isEmpty) {
+        emit(const RunStatus(null));
+        return RunOutcome.completed;
+      }
 
       if (stopReason == 'max_tokens' || stopReason == 'length') {
         final isLocal = endpoint.kind == AgentBackendKind.localOnDevice;
+        final outputs = <String>[];
         for (var i = 0; i < calls.length; i++) {
           final call = calls[i];
           final callId = (isLocal || call.toolCallId == null)
               ? 'call_${stepId.substring(0, 8)}_$i'
               : call.toolCallId!;
-          await _runTool(
-            endpoint,
-            conversationId,
-            emit,
-            stepId: stepId,
-            reasoningJson: reasoningJson,
-            callId: callId,
-            name: call.name,
-            input: call.input,
-            target: null,
-            tool: null,
-            presetOutput:
-                'Error: tool call was truncated because the response hit the $stopReason limit. Do not rely on partial arguments/code; split into smaller steps or shorter code and retry.',
+          outputs.add(
+            await _runTool(
+              endpoint,
+              conversationId,
+              emit,
+              stepId: stepId,
+              reasoningJson: reasoningJson,
+              callId: callId,
+              name: call.name,
+              input: call.input,
+              target: null,
+              tool: null,
+              presetOutput:
+                  'Error: tool call was truncated because the response hit the $stopReason limit. Do not rely on partial arguments/code; split into smaller steps or shorter code and retry.',
+            ),
           );
+        }
+        final trip = (stepCap == null || step + 1 < stepCap)
+            ? guard.observeBatch(
+                calls: [for (final c in calls) (name: c.name, input: c.input)],
+                outputs: outputs,
+              )
+            : null;
+        if (trip != null) {
+          final notice = await repository.saveMessage(
+            endpointId: endpoint.id,
+            conversationId: conversationId,
+            role: AgentMessageRole.assistant,
+            content: '⏸ $trip',
+          );
+          emit(RunMessage(notice));
+          return RunOutcome.loopDetected;
         }
         continue;
       }
 
-      final awaiting = await _handleBatch(
+      final batch = await _handleBatch(
         endpoint,
         conversationId,
         emit,
@@ -493,7 +553,24 @@ class HarnessEngine {
         reasoningJson: reasoningJson,
       );
       if (_cancelled) return RunOutcome.stopped;
-      if (awaiting) return RunOutcome.awaitingApproval;
+      if (batch.awaiting) return RunOutcome.awaitingApproval;
+
+      final trip = (stepCap == null || step + 1 < stepCap)
+          ? guard.observeBatch(
+              calls: [for (final c in calls) (name: c.name, input: c.input)],
+              outputs: batch.outputs,
+            )
+          : null;
+      if (trip != null) {
+        final notice = await repository.saveMessage(
+          endpointId: endpoint.id,
+          conversationId: conversationId,
+          role: AgentMessageRole.assistant,
+          content: '⏸ $trip',
+        );
+        emit(RunMessage(notice));
+        return RunOutcome.loopDetected;
+      }
     }
 
     final notice = await repository.saveMessage(
@@ -501,7 +578,7 @@ class HarnessEngine {
       conversationId: conversationId,
       role: AgentMessageRole.assistant,
       content:
-          '⏸ Stopped after $maxSteps steps (step limit of this assistant). '
+          '⏸ Stopped after $stepCap steps (safety limit of this assistant). '
           'Reply "continue" to keep going.',
     );
     emit(RunMessage(notice));
@@ -517,16 +594,36 @@ class HarnessEngine {
     required String stepId,
     required Stream<AgentStreamEvent> stream,
     required void Function(AgentToolCallEvent) onToolCall,
-    required void Function(String) onError,
+    required void Function(String, {bool isTimeout}) onError,
     void Function(String reasoningJson)? onReasoning,
     void Function(String? stopReason)? onStopReason,
   }) async {
     AgentMessage? assistant;
     final buf = StringBuffer();
+    final reasoningBuf = StringBuffer();
+    var reasoningField = 'reasoning_content';
+    var hasEmittedReasoningDone = false;
     var lastFlush = DateTime.fromMillisecondsSinceEpoch(0);
+    var lastThinkingEmit = DateTime.fromMillisecondsSinceEpoch(0);
     var chain = Future<void>.value();
     final done = Completer<void>();
     _streamDone = done;
+    Timer? watchdog;
+
+    void resetWatchdog() {
+      watchdog?.cancel();
+      if (stepInactivityTimeout <= Duration.zero) return;
+      watchdog = Timer(stepInactivityTimeout, () async {
+        if (done.isCompleted || _cancelled) return;
+        await _sub?.cancel();
+        _sub = null;
+        onError(
+          'Model stream timed out after ${stepInactivityTimeout.inSeconds}s of inactivity.',
+          isTimeout: true,
+        );
+        if (!done.isCompleted) done.complete();
+      });
+    }
 
     Future<void> flush({bool force = false}) async {
       final a = assistant;
@@ -537,13 +634,25 @@ class HarnessEngine {
       await repository.updateMessage(a);
     }
 
+    resetWatchdog();
     _sub = stream.listen(
       (event) {
+        resetWatchdog();
         chain = chain.then((_) async {
           if (_cancelled) return;
           switch (event) {
             case AgentTextDeltaEvent(:final delta):
               if (delta.isEmpty) return;
+              if (reasoningBuf.isNotEmpty && !hasEmittedReasoningDone) {
+                hasEmittedReasoningDone = true;
+                emit(
+                  RunThinking(
+                    stepId: stepId,
+                    text: reasoningBuf.toString(),
+                    isStreaming: false,
+                  ),
+                );
+              }
               buf.write(delta);
               if (assistant == null) {
                 assistant = await repository.saveMessage(
@@ -552,6 +661,12 @@ class HarnessEngine {
                   role: AgentMessageRole.assistant,
                   content: buf.toString(),
                   stepId: stepId,
+                  reasoningJson: reasoningBuf.isNotEmpty
+                      ? jsonEncode({
+                          'field': reasoningField,
+                          'text': reasoningBuf.toString(),
+                        })
+                      : null,
                 );
                 lastFlush = DateTime.now();
               } else {
@@ -559,12 +674,42 @@ class HarnessEngine {
                 await flush();
               }
               emit(RunMessage(assistant!));
+            case AgentReasoningDeltaEvent(:final field, :final delta):
+              if (delta.isEmpty) return;
+              reasoningField = field;
+              reasoningBuf.write(delta);
+              final now = DateTime.now();
+              if (now.difference(lastThinkingEmit) >= flushInterval) {
+                lastThinkingEmit = now;
+                emit(
+                  RunThinking(
+                    stepId: stepId,
+                    text: reasoningBuf.toString(),
+                    isStreaming: true,
+                  ),
+                );
+              }
             case AgentToolCallEvent():
               onToolCall(event);
             case AgentUsageEvent():
               await _applyUsage(conversationId, event, emit);
             case AgentReasoningEvent(:final field, :final text):
-              onReasoning?.call(jsonEncode({'field': field, 'text': text}));
+              reasoningField = field;
+              if (text.isNotEmpty) {
+                reasoningBuf
+                  ..clear()
+                  ..write(text);
+              }
+              hasEmittedReasoningDone = true;
+              final encoded = jsonEncode({'field': field, 'text': text});
+              onReasoning?.call(encoded);
+              emit(
+                RunThinking(
+                  stepId: stepId,
+                  text: text,
+                  isStreaming: false,
+                ),
+              );
             case AgentErrorEvent(:final message):
               onError(message);
             case AgentDoneEvent(:final stopReason):
@@ -576,10 +721,12 @@ class HarnessEngine {
         });
       },
       onError: (Object e) {
+        watchdog?.cancel();
         onError(e.toString());
         if (!done.isCompleted) done.complete();
       },
       onDone: () {
+        watchdog?.cancel();
         chain.whenComplete(() {
           if (!done.isCompleted) done.complete();
         });
@@ -587,8 +734,29 @@ class HarnessEngine {
       cancelOnError: true,
     );
     await done.future;
+    watchdog?.cancel();
     await chain.catchError((_) {});
     _streamDone = null;
+    if (reasoningBuf.isNotEmpty) {
+      final finalReasoningJson = jsonEncode({
+        'field': reasoningField,
+        'text': reasoningBuf.toString(),
+      });
+      onReasoning?.call(finalReasoningJson);
+      if (!hasEmittedReasoningDone) {
+        emit(
+          RunThinking(
+            stepId: stepId,
+            text: reasoningBuf.toString(),
+            isStreaming: false,
+          ),
+        );
+      }
+      if (assistant != null) {
+        assistant = assistant!.copyWith(reasoningJson: finalReasoningJson);
+        emit(RunMessage(assistant!));
+      }
+    }
     await flush(force: true);
     return buf.toString();
   }
@@ -615,9 +783,9 @@ class HarnessEngine {
     emit(RunConversation(updated));
   }
 
-  /// Handles every tool call of one model response. Returns true when at
-  /// least one call waits for the user's approval.
-  Future<bool> _handleBatch(
+  /// Handles every tool call of one model response. Returns `awaiting` and
+  /// all produced tool outputs (used by [LoopGuard]).
+  Future<({bool awaiting, List<String> outputs})> _handleBatch(
     AgentEndpoint endpoint,
     String conversationId,
     void Function(RunEvent) emit, {
@@ -628,6 +796,7 @@ class HarnessEngine {
   }) async {
     final isLocal = endpoint.kind == AgentBackendKind.localOnDevice;
     var awaiting = false;
+    final outputs = <String>[];
     for (var i = 0; i < calls.length; i++) {
       var call = calls[i];
       if (isLocal && call.name == ToolRouter.metaToolName) {
@@ -647,46 +816,7 @@ class HarnessEngine {
       final target = args['node']?.toString() ?? args['bucket']?.toString();
 
       if (_cancelled) {
-        await _runTool(
-          endpoint,
-          conversationId,
-          emit,
-          stepId: stepId,
-          reasoningJson: reasoningJson,
-          callId: callId,
-          name: call.name,
-          input: call.input,
-          target: target,
-          tool: null,
-          presetOutput: 'Cancelled by the user.',
-        );
-        continue;
-      }
-
-      final tool = catalog.where((t) => t.name == call.name).firstOrNull;
-      if (tool == null) {
-        final noMatch = call.name == ToolRouter.noMatchName;
-        await _runTool(
-          endpoint,
-          conversationId,
-          emit,
-          stepId: stepId,
-          reasoningJson: reasoningJson,
-          callId: callId,
-          name: noMatch ? ToolRouter.metaToolName : call.name,
-          input: call.input,
-          target: target,
-          tool: null,
-          presetOutput: noMatch
-              ? 'No matching tool found. ${_decodeArgs(call.input)['hint'] ?? ''}'
-              : 'Error: Tool "${call.name}" is not enabled on this assistant.',
-        );
-        continue;
-      }
-
-      final decision = await tools.decide(endpoint, tool, args);
-      switch (decision) {
-        case EffectiveToolDecision.deny:
+        outputs.add(
           await _runTool(
             endpoint,
             conversationId,
@@ -698,7 +828,52 @@ class HarnessEngine {
             input: call.input,
             target: target,
             tool: null,
-            presetOutput: 'Permission denied by Noklyr policy (DENY).',
+            presetOutput: 'Cancelled by the user.',
+          ),
+        );
+        continue;
+      }
+
+      final tool = catalog.where((t) => t.name == call.name).firstOrNull;
+      if (tool == null) {
+        final noMatch = call.name == ToolRouter.noMatchName;
+        outputs.add(
+          await _runTool(
+            endpoint,
+            conversationId,
+            emit,
+            stepId: stepId,
+            reasoningJson: reasoningJson,
+            callId: callId,
+            name: noMatch ? ToolRouter.metaToolName : call.name,
+            input: call.input,
+            target: target,
+            tool: null,
+            presetOutput: noMatch
+                ? 'No matching tool found. ${_decodeArgs(call.input)['hint'] ?? ''}'
+                : 'Error: Tool "${call.name}" is not enabled on this assistant.',
+          ),
+        );
+        continue;
+      }
+
+      final decision = await tools.decide(endpoint, tool, args);
+      switch (decision) {
+        case EffectiveToolDecision.deny:
+          outputs.add(
+            await _runTool(
+              endpoint,
+              conversationId,
+              emit,
+              stepId: stepId,
+              reasoningJson: reasoningJson,
+              callId: callId,
+              name: call.name,
+              input: call.input,
+              target: target,
+              tool: null,
+              presetOutput: 'Permission denied by Noklyr policy (DENY).',
+            ),
           );
         case EffectiveToolDecision.confirm:
           final card = await repository.saveMessage(
@@ -718,27 +893,30 @@ class HarnessEngine {
           emit(RunMessage(card));
           awaiting = true;
         case EffectiveToolDecision.allow:
-          await _runTool(
-            endpoint,
-            conversationId,
-            emit,
-            stepId: stepId,
-            reasoningJson: reasoningJson,
-            callId: callId,
-            name: call.name,
-            input: call.input,
-            target: target,
-            tool: tool,
+          emit(RunStatus('Running ${call.name}...'));
+          outputs.add(
+            await _runTool(
+              endpoint,
+              conversationId,
+              emit,
+              stepId: stepId,
+              reasoningJson: reasoningJson,
+              callId: callId,
+              name: call.name,
+              input: call.input,
+              target: target,
+              tool: tool,
+            ),
           );
       }
     }
-    return awaiting;
+    return (awaiting: awaiting, outputs: outputs);
   }
 
   /// Saves the tool row, runs [tool] (unless [presetOutput]) and stores the
   /// output. The row exists before the tool runs, so a crash leaves a row
   /// without output that the transcript answers as "interrupted".
-  Future<void> _runTool(
+  Future<String> _runTool(
     AgentEndpoint endpoint,
     String conversationId,
     void Function(RunEvent) emit, {
@@ -766,7 +944,7 @@ class HarnessEngine {
       stepId: stepId,
     );
     emit(RunMessage(row));
-    if (presetOutput != null || tool == null) return;
+    if (presetOutput != null || tool == null) return presetOutput ?? '';
     String output;
     void Function()? registeredCancel;
     try {
@@ -834,6 +1012,7 @@ class HarnessEngine {
     row = row.copyWith(toolOutput: output);
     await repository.updateMessage(row);
     emit(RunMessage(row));
+    return output;
   }
 
   static Map<String, dynamic> _decodeArgs(String raw) {

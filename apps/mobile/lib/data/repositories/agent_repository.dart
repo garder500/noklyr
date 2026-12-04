@@ -37,7 +37,7 @@ class AgentRepository {
     String? systemPrompt,
     AgentExecutionMode executionMode = AgentExecutionMode.policy,
     ToolCallingMode toolCallingMode = ToolCallingMode.code,
-    int maxSteps = 8,
+    int maxSteps = 0,
     int? contextWindow,
     bool autoCompactEnabled = true,
     int autoCompactThresholdPercent = 80,
