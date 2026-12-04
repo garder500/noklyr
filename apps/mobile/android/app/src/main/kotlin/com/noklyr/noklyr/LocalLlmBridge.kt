@@ -61,11 +61,36 @@ class LocalLlmBridge(private val context: Context) {
                 existing?.close()
             } catch (_: Exception) {
             }
-            val options = LlmInference.LlmInferenceOptions.builder()
-                .setModelPath(path)
-                .setMaxTokens(1024)
-                .build()
-            val created = LlmInference.createFromOptions(context, options)
+            val preferGpu = path.contains("gpu", ignoreCase = true) ||
+                path.contains("int4", ignoreCase = true)
+            val created = if (preferGpu) {
+                try {
+                    LlmInference.createFromOptions(
+                        context,
+                        LlmInference.LlmInferenceOptions.builder()
+                            .setModelPath(path)
+                            .setMaxTokens(1024)
+                            .setPreferredBackend(LlmInference.Backend.GPU)
+                            .build(),
+                    )
+                } catch (_: Exception) {
+                    LlmInference.createFromOptions(
+                        context,
+                        LlmInference.LlmInferenceOptions.builder()
+                            .setModelPath(path)
+                            .setMaxTokens(1024)
+                            .build(),
+                    )
+                }
+            } else {
+                LlmInference.createFromOptions(
+                    context,
+                    LlmInference.LlmInferenceOptions.builder()
+                        .setModelPath(path)
+                        .setMaxTokens(1024)
+                        .build(),
+                )
+            }
             llmInference = created
             cachedPath = path
             return created

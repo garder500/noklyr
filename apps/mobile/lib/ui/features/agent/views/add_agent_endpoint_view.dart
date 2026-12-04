@@ -72,18 +72,18 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       requiresHfToken: true,
     ),
     _LocalModelCatalogItem(
-      name: 'Qwen 2.5 0.5B (Fast)',
-      fileName: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
-      sizeHint: '~500 MB · No token',
+      name: 'Qwen 2.5 0.5B Q8 (Fast)',
+      fileName: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
+      sizeHint: '~500 MB · INT8 · No token',
       url:
-          'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
+          'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     ),
     _LocalModelCatalogItem(
-      name: 'Qwen 2.5 1.5B (Smart)',
-      fileName: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
-      sizeHint: '~1.5 GB · No token',
+      name: 'Qwen 2.5 1.5B Q8 (Smart)',
+      fileName: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
+      sizeHint: '~1.5 GB · INT8 · No token',
       url:
-          'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
+          'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
     ),
   ];
 

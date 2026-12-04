@@ -558,15 +558,19 @@ class _AgentViewState extends State<AgentView> {
                                               ),
                                             ),
                                             const SizedBox(width: 10),
-                                            Text(
-                                              endpoint.kind ==
-                                                      AgentBackendKind
-                                                          .localOnDevice
-                                                  ? '${endpoint.label} · Loading model & thinking...'
-                                                  : '${endpoint.label} · Thinking...',
-                                              style: NoklyrTheme.monoStyle(
-                                                context,
-                                                fontSize: 11,
+                                            Expanded(
+                                              child: Text(
+                                                endpoint.kind ==
+                                                        AgentBackendKind
+                                                            .localOnDevice
+                                                    ? '${endpoint.label} · Loading / thinking...'
+                                                    : '${endpoint.label} · Thinking...',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: NoklyrTheme.monoStyle(
+                                                  context,
+                                                  fontSize: 11,
+                                                ),
                                               ),
                                             ),
                                           ],
