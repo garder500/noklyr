@@ -1,9 +1,28 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+class _LocalModelCatalogItem {
+  const _LocalModelCatalogItem({
+    required this.name,
+    required this.fileName,
+    required this.sizeHint,
+    required this.url,
+  });
+
+  final String name;
+  final String fileName;
+  final String sizeHint;
+  final String url;
+}
 
 /// Screen to add an AI Assistant / Agent endpoint (Anthropic Claude, OpenAI-compatible, or Gateway WS)
 /// with local harness tools (SSH, S3, Memory), External MCP servers, and Execution Mode.
@@ -33,10 +52,123 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   bool _enableS3 = true;
   bool _enableMemory = true;
   final Set<String> _selectedMcpIds = {};
+  static const _localCatalog = <_LocalModelCatalogItem>[
+    _LocalModelCatalogItem(
+      name: 'Qwen 2.5 0.5B (Fast)',
+      fileName: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
+      sizeHint: '~500 MB',
+      url:
+          'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
+    ),
+    _LocalModelCatalogItem(
+      name: 'Qwen 2.5 1.5B (Smart)',
+      fileName: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
+      sizeHint: '~1.5 GB',
+      url:
+          'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_f32_ekv1280.task',
+    ),
+  ];
+
   List<String> _fetchedModels = const [];
   bool _fetchingModels = false;
   String? _fetchModelsError;
   bool _saving = false;
+
+  String? _downloadingModelName;
+  double _downloadProgress = 0;
+  String _downloadStatus = '';
+  Map<String, String> _installedLocalModels = const {};
+
+  Future<Directory> _modelsDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(docs.path, 'models'));
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    return dir;
+  }
+
+  Future<void> _refreshInstalledLocalModels() async {
+    try {
+      final dir = await _modelsDir();
+      final map = <String, String>{};
+      for (final entity in dir.listSync()) {
+        if (entity is File && entity.lengthSync() > 1024 * 1024) {
+          map[p.basename(entity.path)] = entity.path;
+        }
+      }
+      if (mounted) setState(() => _installedLocalModels = map);
+    } catch (_) {}
+  }
+
+  Future<void> _downloadLocalModel(_LocalModelCatalogItem item) async {
+    if (_downloadingModelName != null) return;
+    setState(() {
+      _downloadingModelName = item.fileName;
+      _downloadProgress = 0;
+      _downloadStatus = 'Starting download...';
+      _fetchModelsError = null;
+    });
+
+    final client = http.Client();
+    IOSink? sink;
+    File? tempFile;
+    try {
+      final dir = await _modelsDir();
+      final targetFile = File(p.join(dir.path, item.fileName));
+      tempFile = File('${targetFile.path}.part');
+
+      final req = http.Request('GET', Uri.parse(item.url));
+      final resp = await client.send(req);
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        throw Exception('HTTP ${resp.statusCode} downloading model');
+      }
+      final total = resp.contentLength ?? 0;
+      var received = 0;
+      sink = tempFile.openWrite();
+
+      await for (final chunk in resp.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (mounted) {
+          final mb = (received / (1024 * 1024)).toStringAsFixed(1);
+          final totalMb =
+              total > 0 ? (total / (1024 * 1024)).toStringAsFixed(0) : '?';
+          setState(() {
+            _downloadProgress = total > 0 ? (received / total).clamp(0, 1) : 0;
+            _downloadStatus = '$mb / $totalMb MB';
+          });
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      if (targetFile.existsSync()) targetFile.deleteSync();
+      tempFile.renameSync(targetFile.path);
+
+      await _refreshInstalledLocalModels();
+      if (mounted) {
+        setState(() {
+          _urlCtrl.text = targetFile.path;
+          _modelCtrl.text = item.name;
+          _labelCtrl.text = item.name;
+          _downloadingModelName = null;
+          _downloadStatus = '';
+        });
+      }
+    } catch (e) {
+      try {
+        await sink?.close();
+        if (tempFile != null && tempFile.existsSync()) tempFile.deleteSync();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _downloadingModelName = null;
+          _fetchModelsError = 'Download failed: $e';
+        });
+      }
+    } finally {
+      client.close();
+    }
+  }
 
   Future<void> _fetchModels() async {
     final url = _urlCtrl.text.trim();
@@ -69,6 +201,7 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   void initState() {
     super.initState();
     _applyPreset('deepseek');
+    _refreshInstalledLocalModels();
   }
 
   @override
@@ -106,9 +239,12 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
           _modelCtrl.text = 'deepseek/deepseek-chat';
         case 'local_gemma':
           _kind = AgentBackendKind.localOnDevice;
-          _labelCtrl.text = 'Gemma (On-Device)';
-          _urlCtrl.text = '/storage/emulated/0/Download/gemma-2b-it-gpu-int4.task';
-          _modelCtrl.text = 'gemma-local';
+          _labelCtrl.text = 'Local On-Device LLM';
+          final firstInstalled = _installedLocalModels.values.firstOrNull;
+          _urlCtrl.text = firstInstalled ?? '';
+          _modelCtrl.text = firstInstalled != null
+              ? p.basename(firstInstalled)
+              : 'qwen-local';
           _apiKeyCtrl.text = '';
         case 'zeroclaw':
           _kind = AgentBackendKind.remoteGateway;
@@ -122,8 +258,16 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   Future<void> _pickLocalModelFile() async {
     final picked = await FilePicker.pickFiles();
     if (picked.isEmpty || picked.first.path == null) return;
+    final src = File(picked.first.path!);
+    final dir = await _modelsDir();
+    final dst = File(p.join(dir.path, picked.first.name));
+    if (src.path != dst.path) {
+      await src.copy(dst.path);
+    }
+    await _refreshInstalledLocalModels();
+    if (!mounted) return;
     setState(() {
-      _urlCtrl.text = picked.first.path!;
+      _urlCtrl.text = dst.path;
       _modelCtrl.text = picked.first.name;
       if (_labelCtrl.text.trim().isEmpty) {
         _labelCtrl.text = 'Local · ${picked.first.name}';
@@ -299,18 +443,133 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     ),
                     const SizedBox(height: 12),
                     if (_kind == AgentBackendKind.localOnDevice) ...[
+                      Text(
+                        '1-TAP DOWNLOAD (OFFLINE · NO TOKEN)',
+                        style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final item in _localCatalog) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _urlCtrl.text ==
+                                      _installedLocalModels[item.fileName]
+                                  ? const Color(0xFF4ADE80)
+                                  : cs.outline,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.name,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: cs.onSurface,
+                                          ),
+                                        ),
+                                        Text(
+                                          item.sizeHint,
+                                          style: NoklyrTheme.monoStyle(
+                                            context,
+                                            fontSize: 10,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (_installedLocalModels
+                                      .containsKey(item.fileName))
+                                    FilledButton(
+                                      onPressed: () {
+                                        setState(() {
+                                          _urlCtrl.text =
+                                              _installedLocalModels[
+                                                  item.fileName]!;
+                                          _modelCtrl.text = item.name;
+                                          _labelCtrl.text = item.name;
+                                        });
+                                      },
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        minimumSize: Size.zero,
+                                      ),
+                                      child: const Text('Use ✓'),
+                                    )
+                                  else
+                                    OutlinedButton(
+                                      onPressed: _downloadingModelName != null
+                                          ? null
+                                          : () => _downloadLocalModel(item),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        minimumSize: Size.zero,
+                                      ),
+                                      child: Text(
+                                        _downloadingModelName == item.fileName
+                                            ? '...'
+                                            : 'Download',
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (_downloadingModelName == item.fileName) ...[
+                                const SizedBox(height: 8),
+                                LinearProgressIndicator(
+                                  value: _downloadProgress > 0
+                                      ? _downloadProgress
+                                      : null,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _downloadStatus,
+                                  style: NoklyrTheme.monoStyle(
+                                    context,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 6),
                       Row(
                         children: [
                           Expanded(
                             child: TextFormField(
                               controller: _urlCtrl,
-                              style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
-                                  .copyWith(color: cs.onSurface),
+                              style:
+                                  NoklyrTheme.monoStyle(context, fontSize: 11)
+                                      .copyWith(color: cs.onSurface),
                               decoration: const InputDecoration(
-                                labelText: 'Local Model Path (.task / .litertlm / aicore)',
+                                labelText: 'Or Local .task File Path',
                               ),
                               validator: (v) =>
-                                  (v == null || v.trim().isEmpty) ? 'Required' : null,
+                                  (v == null || v.trim().isEmpty)
+                                      ? 'Download or pick a .task model'
+                                      : null,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -319,11 +578,6 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                             child: const Text('Pick File'),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Runs 100% offline via Google AI Edge (MediaPipe tasks-genai) on GPU/CPU — pick any Gemma/Qwen .task file on your phone.',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
                       ),
                     ] else ...[
                       TextFormField(
