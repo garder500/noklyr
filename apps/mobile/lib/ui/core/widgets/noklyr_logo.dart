@@ -237,7 +237,7 @@ class _NoklyrSplashGateState extends State<NoklyrSplashGate>
           builder: (context, _) {
             return Opacity(
               opacity: 1.0 - _overlayFadeAnim.value,
-              child: ColoredBox(
+              child: Material(
                 color: bg,
                 child: Center(
                   child: Column(
