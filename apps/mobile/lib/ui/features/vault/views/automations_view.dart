@@ -91,12 +91,16 @@ class AutomationsView extends StatelessWidget {
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     initialValue: selectedNodeId,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Target Node'),
                     items: nodesViewModel.allNodes
                         .map(
                           (n) => DropdownMenuItem(
                             value: n.id,
-                            child: Text(n.label),
+                            child: Text(
+                              n.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         )
                         .toList(),

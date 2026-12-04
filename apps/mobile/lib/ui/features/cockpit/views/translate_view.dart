@@ -86,12 +86,22 @@ class _TranslateViewState extends State<TranslateView> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _sourceLang,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'From',
                     isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
                   ),
                   items: ['Auto', ..._languages]
-                      .map((l) => DropdownMenuItem(value: l, child: Text(l)))
+                      .map(
+                        (l) => DropdownMenuItem(
+                          value: l,
+                          child: Text(l, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) {
                     if (v != null) setState(() => _sourceLang = v);
@@ -100,6 +110,7 @@ class _TranslateViewState extends State<TranslateView> {
               ),
               IconButton(
                 tooltip: 'Swap languages',
+                visualDensity: VisualDensity.compact,
                 onPressed: _sourceLang == 'Auto'
                     ? null
                     : () {
@@ -109,17 +120,27 @@ class _TranslateViewState extends State<TranslateView> {
                           _targetLang = tmp;
                         });
                       },
-                icon: const Icon(Icons.swap_horiz),
+                icon: const Icon(Icons.swap_horiz, size: 20),
               ),
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _targetLang,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'To',
                     isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
                   ),
                   items: _languages
-                      .map((l) => DropdownMenuItem(value: l, child: Text(l)))
+                      .map(
+                        (l) => DropdownMenuItem(
+                          value: l,
+                          child: Text(l, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) {
                     if (v != null) setState(() => _targetLang = v);

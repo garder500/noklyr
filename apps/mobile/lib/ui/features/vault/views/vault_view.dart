@@ -51,6 +51,7 @@ class VaultView extends StatelessWidget {
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: algorithm,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Algorithm'),
                   items: const [
                     DropdownMenuItem(value: 'Ed25519', child: Text('Ed25519')),

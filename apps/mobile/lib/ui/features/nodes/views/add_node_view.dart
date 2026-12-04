@@ -307,6 +307,7 @@ class _AddNodeViewState extends State<AddNodeView> {
                     else
                       DropdownButtonFormField<String>(
                         initialValue: _selectedKeyId ?? keys.first.id,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Vault SSH Key',
                         ),
@@ -314,7 +315,10 @@ class _AddNodeViewState extends State<AddNodeView> {
                             .map(
                               (k) => DropdownMenuItem(
                                 value: k.id,
-                                child: Text('${k.label} (${k.algorithm})'),
+                                child: Text(
+                                  '${k.label} (${k.algorithm})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             )
                             .toList(),
