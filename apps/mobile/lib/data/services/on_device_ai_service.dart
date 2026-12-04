@@ -31,7 +31,10 @@ class OnDeviceAiService {
     }
   }
 
-  /// Translates [text] to [targetLanguage] using AICore first, with cloud LLM fallback.
+  /// Translates [text] to [targetLanguage] using:
+  /// 1. Android AICore (Gemini Nano) when provisioned on device,
+  /// 2. ML Kit On-Device Neural Translation (offline, works on all Android devices),
+  /// 3. User's configured AI Assistant LLM as fallback.
   Future<({String output, String engine})> translate({
     required String text,
     required String targetLanguage,
@@ -41,20 +44,42 @@ class OnDeviceAiService {
         'Translate the following text from $sourceLanguage to $targetLanguage. '
         'Output ONLY the translation, nothing else.\n\n$text';
 
-    // 1. Try Samsung S24 / Android AICore (Gemini Nano on-device)
+    // 1. Try Android AICore (Gemini Nano on-device)
     final local = await _tryAiCore(prompt);
     if (local != null && local.isNotEmpty) {
-      return (output: local, engine: 'AICore (On-Device)');
+      return (output: local, engine: 'AICore (Gemini Nano)');
     }
 
-    // 2. Fallback to configured Anthropic or OpenAI-compatible assistant
+    // 2. Try ML Kit On-Device Neural Translation (works on S24 Exynos & all Android)
+    String? mlKitError;
+    if (Platform.isAndroid) {
+      try {
+        final mlKit = await _channel.invokeMethod<String>(
+          'translate',
+          {
+            'text': text,
+            'sourceLanguage': sourceLanguage,
+            'targetLanguage': targetLanguage,
+          },
+        );
+        if (mlKit != null && mlKit.trim().isNotEmpty) {
+          return (output: mlKit.trim(), engine: 'ML Kit (On-Device)');
+        }
+      } catch (e) {
+        mlKitError = e.toString();
+      }
+    }
+
+    // 3. Fallback to configured OpenAI/Anthropic-compatible assistant
     final cloud = await _runFallbackLlm(prompt);
     if (cloud != null && cloud.isNotEmpty) {
       return (output: cloud, engine: 'Assistant LLM');
     }
 
     throw Exception(
-      'AICore unavailable on this device and no Claude/OpenAI assistant is configured in Agent.',
+      mlKitError != null
+          ? 'On-device translation failed ($mlKitError) and no AI assistant is configured in Agent.'
+          : 'On-device AI unavailable and no AI assistant is configured in Agent.',
     );
   }
 
