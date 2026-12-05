@@ -64,6 +64,12 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity() {
     companion object {
+        /** Pending launches belong to the PROCESS, not to one activity view: a
+         *  recreated activity (rotation, engine restart) must not lose the
+         *  intent that started the app. */
+        internal var pendingAssistLaunch: Map<String, Any?>? = null
+        internal var pendingSharePayload: Map<String, Any?>? = null
+
         private const val REQ_AUDIO_PERMISSION = 4101
         private const val REQ_CAMERA_CAPTURE = 4102
         private const val REQ_CAMERA_PERMISSION = 4103
@@ -74,6 +80,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_SAF_FOLDER = 4108
         private const val REQ_CONTACTS_PERMISSION = 4109
         private const val REQ_DEVICE_LOCATION_PERMISSION = 4110
+        private const val REQ_HOTSPOT_PERMISSION = 4111
 
         const val ACTION_NOKLYR_ASSIST = "com.noklyr.app.ACTION_ASSIST"
         const val ACTION_NOKLYR_WAKE = "com.noklyr.app.ACTION_WAKE"
@@ -91,12 +98,18 @@ class MainActivity : FlutterActivity() {
     private val deviceHarnessChannelName = "com.noklyr.app/device_harness"
     private val wakeWordChannelName = "com.noklyr.app/wake_word"
     private val shareIntakeChannelName = "com.noklyr.app/share_intake"
+    private val gameNetP2pChannelName = "com.noklyr.app/game_net_p2p"
+    private val gameNetHotspotChannelName = "com.noklyr.app/game_net_hotspot"
+    private val gameNetMulticastChannelName = "com.noklyr.app/game_net_multicast"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
     private lateinit var mlKitBridge: MlKitNativeBridge
     private lateinit var localLlmBridge: LocalLlmBridge
     private lateinit var deviceHarnessBridge: DeviceHarnessBridge
+    private lateinit var gameNetP2pBridge: GameNetP2pBridge
+    private lateinit var gameNetHotspotBridge: GameNetHotspotBridge
+    private lateinit var gameNetMulticastBridge: GameNetMulticastBridge
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -121,12 +134,11 @@ class MainActivity : FlutterActivity() {
     private var pendingSafResult: MethodChannel.Result? = null
     private var pendingContactsResult: MethodChannel.Result? = null
     private var pendingDeviceLocationResult: MethodChannel.Result? = null
+    private var pendingHotspotPermissionResult: MethodChannel.Result? = null
     private var wakeWordChannel: MethodChannel? = null
     private var pendingWakeEnableResult: MethodChannel.Result? = null
-    private var pendingAssistLaunch: Map<String, Any?>? = null
     private var pausedWakeWordForVoice = false
     private var shareIntakeChannel: MethodChannel? = null
-    private var pendingSharePayload: Map<String, Any?>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,24 +167,16 @@ class MainActivity : FlutterActivity() {
             "source" to source,
             "command" to command,
             "autoListen" to autoListen,
+            "nonce" to System.currentTimeMillis(),
         )
         pendingAssistLaunch = payload
         wakeWordChannel?.let { ch ->
             mainHandler.post {
-                ch.invokeMethod(
-                    "onAssistTriggered",
-                    payload,
-                    object : MethodChannel.Result {
-                        override fun success(result: Any?) {
-                            if (pendingAssistLaunch == payload) {
-                                pendingAssistLaunch = null
-                            }
-                        }
-
-                        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) = Unit
-                        override fun notImplemented() = Unit
-                    },
-                )
+                // Fire-and-forget: the pending payload must survive until Dart
+                // explicitly consumes it. Clearing it here loses the cold-start
+                // trigger, because the Flutter listener is not attached yet and
+                // the message is dropped.
+                ch.invokeMethod("onAssistTriggered", payload)
             }
         }
     }
@@ -560,6 +564,54 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        gameNetP2pBridge = GameNetP2pBridge(applicationContext, scope)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, gameNetP2pChannelName)
+            .setMethodCallHandler { call, result ->
+                gameNetP2pBridge.handle(call, result)
+            }
+
+        gameNetHotspotBridge = GameNetHotspotBridge(applicationContext, scope)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, gameNetHotspotChannelName)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "requestPermissions") {
+                    val needed = mutableListOf<String>()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.NEARBY_WIFI_DEVICES,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        needed.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+                    }
+                    if (ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    }
+                    if (needed.isEmpty()) {
+                        result.success(mapOf("granted" to true))
+                    } else {
+                        pendingHotspotPermissionResult?.success(mapOf("granted" to false))
+                        pendingHotspotPermissionResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            needed.toTypedArray(),
+                            REQ_HOTSPOT_PERMISSION,
+                        )
+                    }
+                } else {
+                    gameNetHotspotBridge.handle(call, result)
+                }
+            }
+
+        gameNetMulticastBridge = GameNetMulticastBridge(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, gameNetMulticastChannelName)
+            .setMethodCallHandler { call, result ->
+                gameNetMulticastBridge.handle(call, result)
+            }
+
         val wakeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, wakeWordChannelName)
         wakeWordChannel = wakeChannel
         wakeChannel.setMethodCallHandler { call, result ->
@@ -602,13 +654,30 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "consumePendingLaunch" -> {
-                    val payload = pendingAssistLaunch
+                    // Never clear here: at cold start an early reader (a second
+                    // isolate, a rebuilt shell) would swallow the launch and the
+                    // UI would stay on Cockpit. Dart clears explicitly once the
+                    // event has actually been handled.
+                    result.success(pendingAssistLaunch)
+                }
+
+                "clearPendingLaunch" -> {
                     pendingAssistLaunch = null
-                    result.success(payload)
+                    result.success(true)
                 }
 
                 else -> result.notImplemented()
             }
+        }
+
+        // Cold start: the assist intent is handled in onCreate, before this
+        // channel exists, so nothing ever delivered it to Dart. Hand the
+        // pending launch over now that Dart can receive it (the payload is
+        // cleared so Dart's own consumePendingLaunch does not replay it).
+        pendingAssistLaunch?.let { payload ->
+            // Deliver, but keep the slot: Dart dedupes by nonce and clears
+            // explicitly once handled (an early reader must not swallow it).
+            wakeChannel.invokeMethod("onAssistTriggered", payload)
         }
 
         val shareCh = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, shareIntakeChannelName)
@@ -623,6 +692,12 @@ class MainActivity : FlutterActivity() {
 
                 else -> result.notImplemented()
             }
+        }
+
+        // Same cold-start race for a share received while the app was dead.
+        pendingSharePayload?.let { payload ->
+            pendingSharePayload = null
+            shareCh.invokeMethod("onShareReceived", payload)
         }
 
         val agentBgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, agentBgChannelName)
@@ -1587,6 +1662,22 @@ class MainActivity : FlutterActivity() {
                     ) == PackageManager.PERMISSION_GRANTED
                 pendingDeviceLocationResult?.success(mapOf("granted" to locOk))
                 pendingDeviceLocationResult = null
+            }
+
+            REQ_HOTSPOT_PERMISSION -> {
+                val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.NEARBY_WIFI_DEVICES,
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                    ) == PackageManager.PERMISSION_GRANTED
+                }
+                pendingHotspotPermissionResult?.success(mapOf("granted" to ok))
+                pendingHotspotPermissionResult = null
             }
         }
     }

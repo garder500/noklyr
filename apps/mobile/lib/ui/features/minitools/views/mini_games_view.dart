@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/minigames/mini_game_generator_service.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -14,10 +15,12 @@ class MiniGamesView extends StatefulWidget {
     super.key,
     required this.repository,
     required this.agentViewModel,
+    this.nodesRepository,
   });
 
   final MiniGamesRepository repository;
   final AgentViewModel agentViewModel;
+  final NodesRepository? nodesRepository;
 
   @override
   State<MiniGamesView> createState() => _MiniGamesViewState();
@@ -223,6 +226,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
           game: game,
           repository: widget.repository,
           agentViewModel: widget.agentViewModel,
+          nodesRepository: widget.nodesRepository,
         ),
       ),
     );

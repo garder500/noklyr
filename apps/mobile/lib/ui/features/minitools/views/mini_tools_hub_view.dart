@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -21,6 +22,7 @@ class MiniToolsHubView extends StatelessWidget {
     required this.dynamicToolsRepository,
     this.miniGamesRepository,
     this.agentViewModel,
+    this.nodesRepository,
   });
 
   final OnDeviceAiService onDeviceAi;
@@ -28,6 +30,7 @@ class MiniToolsHubView extends StatelessWidget {
   final DynamicToolsRepository dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
   final AgentViewModel? agentViewModel;
+  final NodesRepository? nodesRepository;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +110,7 @@ class MiniToolsHubView extends StatelessWidget {
               builder: (_) => MiniGamesView(
                 repository: miniGamesRepository!,
                 agentViewModel: agentViewModel!,
+                nodesRepository: nodesRepository,
               ),
             ),
           ),

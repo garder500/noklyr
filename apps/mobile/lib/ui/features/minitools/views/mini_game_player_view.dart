@@ -1,16 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/minigames/mini_game_ai_bridge.dart';
+import 'package:noklyr/data/services/game_net/game_net_mdns_binding.dart';
+import 'package:noklyr/data/services/game_net/game_net_session.dart';
+import 'package:noklyr/data/services/game_net/game_net_shim.dart';
+import 'package:noklyr/data/services/game_net/game_net_transport.dart';
+import 'package:noklyr/data/services/game_net/game_web_host.dart';
 import 'package:noklyr/data/minigames/mini_game_generator_service.dart';
 import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:noklyr/ui/features/minitools/views/game_net_sheet.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 /// Sandboxed mobile-first HTML5 / Canvas / JS player with:
@@ -24,11 +32,13 @@ class MiniGamePlayerView extends StatefulWidget {
     required this.game,
     required this.repository,
     required this.agentViewModel,
+    this.nodesRepository,
   });
 
   final MiniGame game;
   final MiniGamesRepository repository;
   final AgentViewModel agentViewModel;
+  final NodesRepository? nodesRepository;
 
   static String? extractHtmlFromLlmOutput(String raw) =>
       MiniGameValidator.extractHtml(raw);
@@ -43,6 +53,14 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
   late MiniGame _game;
   late final WebViewController _webCtrl;
   late final MiniGameAiBridge _aiBridge;
+  late final GameNetSession _net;
+  StreamSubscription<GameNetMessageReceived>? _netSub;
+  GameNetRole? _netRole;
+  String? _lastNetError;
+
+  /// Nom publié aux autres joueurs : pas encore de profil utilisateur, et
+  /// « Vous » s'affichait tel quel chez les invités (illisible).
+  static const _netPlayerName = 'Hôte';
 
   bool _initialized = false;
   bool _disposed = false;
@@ -73,7 +91,79 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
         onMessageReceived: (msg) async {
           await _handleAiBridgeMessage(msg.message);
         },
+      )
+      ..addJavaScriptChannel(
+        'NoklyrNetBridge',
+        onMessageReceived: (msg) async {
+          await _handleNetBridgeMessage(msg.message);
+        },
       );
+
+    // Le shim statique n'a pas accès au contrôleur : on lui en donne un.
+    GameNetShim.runner = (session, script) => _webCtrl.runJavaScript(script);
+    _net = GameNetSession(
+      webPageBuilder: (token) => GameWebHost(
+        game: _game,
+        token: token,
+        brightness: WidgetsBinding.instance.platformDispatcher.platformBrightness,
+      ).handle,
+      relayPageBuilder: (roomId, guestToken) => GameWebHost(
+        game: _game,
+        token: guestToken,
+        brightness: WidgetsBinding.instance.platformDispatcher.platformBrightness,
+        wsPath: '/v1/rooms/$roomId/ws?t={t}',
+      ).buildPage(),
+      // Best effort : sans mDNS la partie démarre en IP (voir GameNetSession).
+      mdnsFactory: (port, token) async {
+        final binding = GameNetMdnsBinding();
+        await binding.start(port: port, token: token);
+        return binding;
+      },
+    )..addListener(_onNetChanged);
+    _netSub = _net.messages.listen((m) {
+      if (_disposed) return;
+      GameNetShim.pushMessage(_netSessionId, m.payload, m.fromPeerId);
+    });
+  }
+
+  String get _netSessionId => 'game-${identityHashCode(_webCtrl)}';
+
+  Future<void> _handleNetBridgeMessage(String raw) async {
+    if (_disposed) return;
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      if (data['t'] == 'send' && data['payload'] is Map) {
+        await _net.send(
+          Map<String, dynamic>.from(data['payload'] as Map),
+        );
+      }
+    } catch (failure) {
+      debugPrint('[game_net] message de jeu illisible: $failure');
+    }
+  }
+
+  void _onNetChanged() {
+    if (_disposed) return;
+    final role = _net.role;
+    if (role != _netRole) {
+      _netRole = role;
+      // Activée ou terminée : on recharge pour injecter (ou retirer) le shim.
+      if (mounted) _loadHtml();
+    }
+    if (_net.isActive) {
+      GameNetShim.pushPlayers(_netSessionId, _net.players, _netPlayerName);
+    }
+    final failure = _net.error;
+    if (failure != null && failure != _lastNetError) {
+      _lastNetError = failure;
+      GameNetShim.pushClosed(_netSessionId, failure);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(failure)),
+        );
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -89,6 +179,9 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
   @override
   void dispose() {
     _disposed = true;
+    _netSub?.cancel();
+    _net.removeListener(_onNetChanged);
+    _net.dispose();
     _aiBridge.removeListener(_onAiBridgeChanged);
     _aiBridge.dispose();
     super.dispose();
@@ -175,7 +268,25 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
       brightness: Theme.of(context).brightness,
       aiBridge: _aiBridge,
     );
-    _webCtrl.loadHtmlString(injected);
+    final shim = _net.isActive
+        ? GameNetShim.injection(
+            isHost: _net.role == GameNetRole.host,
+            playerName: _netPlayerName,
+          )
+        : '';
+    _webCtrl.loadHtmlString(_injectNetShim(injected, shim));
+  }
+
+  /// Insère le shim AVANT le script du jeu (dans `head`), pour que
+  /// `window.NoklyrMultiplayer` existe quand le jeu s'initialise.
+  static String _injectNetShim(String html, String script) {
+    if (script.isEmpty) return html;
+    final head = html.toLowerCase().indexOf('<head>');
+    if (head >= 0) {
+      final cut = head + '<head>'.length;
+      return html.substring(0, cut) + script + html.substring(cut);
+    }
+    return script + html;
   }
 
   Future<void> _confirmResetHighScore() async {
@@ -430,6 +541,23 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Multijoueur',
+            onPressed: () => GameNetSheet.show(
+              context,
+              session: _net,
+              game: _game,
+              playerName: _netPlayerName,
+              nodesRepository: widget.nodesRepository,
+            ).then((_) {
+              if (!_disposed && mounted) setState(() {});
+            }),
+            icon: Icon(
+              _net.isActive ? Icons.groups : Icons.groups_outlined,
+              size: 19,
+              color: cs.onSurface,
+            ),
+          ),
           IconButton(
             tooltip: 'Remix IA',
             onPressed: _remixing ? null : _showRemixDialog,

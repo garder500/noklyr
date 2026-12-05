@@ -1,0 +1,187 @@
+name: Relay Release
+
+# Publie les binaires Linux statiques de `noklyr-relay` (x86_64 et aarch64),
+# `install-relay.sh`, `noklyr-relay.service` et `RELAY_SHA256SUMS` sur une
+# release GitHub, compilés sur des runners natifs Ubuntu x64 et ARM64.
+#
+# Déclenchement :
+#   - push d'un tag `relay-v*` (ex. relay-v0.1.0)
+#   - workflow_dispatch avec le champ `tag` rempli
+
+on:
+  push:
+    tags:
+      - "relay-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag à publier (relay-vX.Y.Z). Vide = compilation des artefacts seulement."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+  CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+
+concurrency:
+  group: relay-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            asset: noklyr-relay-linux-x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            asset: noklyr-relay-linux-aarch64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Installer musl-tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends musl-tools
+
+      - name: Toolchain Rust stable (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+          key: relay-${{ matrix.target }}
+
+      - name: Compiler
+        working-directory: server
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cargo build --release --package noklyr-relay --target "$TARGET"
+
+      - name: Préparer le binaire
+        working-directory: server
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          bin="target/${TARGET}/release/noklyr-relay"
+          file "$bin"
+          cp "$bin" "$ASSET"
+          ls -lh "$ASSET"
+
+      - name: Publier l'artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: server/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    name: Release GitHub
+    needs: build
+    if: |
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '') ||
+      startsWith(github.ref, 'refs/tags/relay-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Récupérer les binaires
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Ajouter l'installateur et l'unité systemd
+        run: |
+          set -euo pipefail
+          cp server/noklyr-relay/deploy/install.sh dist/install-relay.sh
+          cp server/noklyr-relay/deploy/noklyr-relay.service dist/noklyr-relay.service
+          ls -l dist
+
+      - name: Générer RELAY_SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          rm -f RELAY_SHA256SUMS
+          sha256sum noklyr-relay-* | sort -k2 > RELAY_SHA256SUMS
+          count=$(wc -l < RELAY_SHA256SUMS)
+          if [ "$count" -ne 2 ]; then
+            echo "::error::attendu 2 binaires, obtenu $count"
+            cat RELAY_SHA256SUMS
+            exit 1
+          fi
+          cat RELAY_SHA256SUMS
+
+      - name: Résoudre le tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          case "$tag" in
+            relay-v*) ;;
+            *)
+              echo "::error::tag '$tag' invalide : attendu relay-v*"
+              exit 1
+              ;;
+          esac
+          {
+            echo "name=$tag"
+            echo "version=${tag#relay-}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publier la release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: Noklyr Relay ${{ steps.tag.outputs.version }}
+          body: |
+            ## Installation (serveur Linux public)
+
+            Mode port direct 8099 (installé automatiquement par l'app Noklyr via SSH) :
+
+            ```sh
+            curl -fsSL https://github.com/garder500/noklyr/releases/latest/download/install-relay.sh | sudo bash -s -- --from-release --bind 0.0.0.0:8099 --public-url http://MON_SERVEUR:8099
+            ```
+
+            Sommes de contrôle : `RELAY_SHA256SUMS`.
+          files: |
+            dist/noklyr-relay-linux-x86_64
+            dist/noklyr-relay-linux-aarch64
+            dist/install-relay.sh
+            dist/noklyr-relay.service
+            dist/RELAY_SHA256SUMS
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          draft: false
+          prerelease: false

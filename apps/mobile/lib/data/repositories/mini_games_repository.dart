@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:noklyr/data/minigames/starter_multiplayer_game.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:uuid/uuid.dart';
@@ -11,22 +12,41 @@ class MiniGamesRepository {
   static const _uuid = Uuid();
 
   Future<void> ensureStarterGames() async {
+    // Seed idempotent PAR TITRE exact : une seule lecture de la table, puis un
+    // insert uniquement par starter absent. Conséquence assumée (pas d'état
+    // « déjà semé » en base) : un starter supprimé ou renommé par l'utilisateur
+    // est vu comme manquant et peut revenir une fois ; en revanche un titre
+    // existant n'est jamais dupliqué, et une base Snake + 2048 ne reçoit que
+    // les starters manquants.
     final existing = await _db.select(_db.miniGamesTable).get();
-    if (existing.isNotEmpty) return;
+    final titles = existing.map((row) => row.title.trim()).toSet();
 
-    await createGame(
-      title: 'Obsidian Snake',
-      description: 'Classic monochrome arcade snake with swipe & D-pad controls.',
-      category: 'game',
-      htmlCode: _starterSnakeHtml,
-      createdBy: 'Starter',
+    Future<void> seed(String title, String description, String htmlCode) async {
+      if (titles.contains(title)) return;
+      await createGame(
+        title: title,
+        description: description,
+        category: 'game',
+        htmlCode: htmlCode,
+        createdBy: 'Starter',
+      );
+      titles.add(title);
+    }
+
+    await seed(
+      'Obsidian Snake',
+      'Classic monochrome arcade snake with swipe & D-pad controls.',
+      _starterSnakeHtml,
     );
-    await createGame(
-      title: 'Obsidian 2048',
-      description: 'Minimalist swipe puzzle — merge tiles to reach 2048.',
-      category: 'game',
-      htmlCode: _starter2048Html,
-      createdBy: 'Starter',
+    await seed(
+      'Obsidian 2048',
+      'Minimalist swipe puzzle — merge tiles to reach 2048.',
+      _starter2048Html,
+    );
+    await seed(
+      'Duel de réaction',
+      'Solo ou réseau local : tapez dès le GO, le meilleur temps gagne.',
+      starterMultiplayerGameHtml,
     );
   }
 

@@ -1,14 +1,15 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
+import 'package:noklyr/ui/features/cockpit/views/panel_editor_sheet.dart';
 import 'package:noklyr/ui/features/cockpit/views/panel_widgets.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
 import 'package:noklyr/ui/features/minitools/views/mini_tools_hub_view.dart';
@@ -22,6 +23,7 @@ class CockpitView extends StatefulWidget {
   const CockpitView({
     super.key,
     required this.viewModel,
+    this.nodesRepository,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
     this.agentViewModel,
@@ -29,6 +31,7 @@ class CockpitView extends StatefulWidget {
   });
 
   final CockpitViewModel viewModel;
+  final NodesRepository? nodesRepository;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
   final AgentViewModel? agentViewModel;
@@ -50,71 +53,158 @@ class _CockpitViewState extends State<CockpitView> {
     _mlKit = widget.mlKitToolsService ?? MlKitToolsService();
   }
 
-  Future<void> _showCreateProjectDialog(BuildContext context) async {
-    final nameCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
+  Future<void> _showProjectDialog({NoklyrProject? project}) async {
+    final isRename = project != null;
+    final nameCtrl = TextEditingController(text: project?.name ?? '');
+    final descCtrl = TextEditingController(text: project?.description ?? '');
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Project'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Project name',
-                hintText: 'Noklyr SaaS',
-              ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final canSubmit = nameCtrl.text.trim().isNotEmpty;
+          return AlertDialog(
+            title: Text(isRename ? 'Renommer le projet' : 'Nouveau projet'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => setDialogState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du projet',
+                    hintText: 'Noklyr SaaS',
+                  ),
+                ),
+                // Le renommage ne touche que le nom : la description reste
+                // celle saisie à la création.
+                if (!isRename) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Description (facultatif)',
+                      hintText: 'Infra prod, MRR Stripe, CI GitHub',
+                    ),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: descCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Description (optional)',
-                hintText: 'Prod infra, Stripe MRR, GitHub CI',
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              await viewModel.createProject(
-                name: nameCtrl.text.trim(),
-                description: descCtrl.text.trim(),
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Create'),
-          ),
-        ],
+              FilledButton(
+                onPressed: !canSubmit
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        if (name.isEmpty) return;
+                        if (isRename) {
+                          await viewModel.renameProject(project.id, name);
+                        } else {
+                          await viewModel.createProject(
+                            name: name,
+                            description: descCtrl.text.trim(),
+                          );
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+                child: Text(isRename ? 'Renommer' : 'Créer'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Future<void> _addStarterChartPanel() async {
-    await viewModel.createPanel(
-      title: 'Weekly Revenue',
-      subtitle: 'Sample · Ask Agent to bind live Stripe/API data',
-      kind: DashboardPanelKind.lineChart,
-      payloadJson: jsonEncode({
-        'unit': '€',
-        'points': [
-          {'label': 'Mon', 'value': 420},
-          {'label': 'Tue', 'value': 590},
-          {'label': 'Wed', 'value': 510},
-          {'label': 'Thu', 'value': 740},
-          {'label': 'Fri', 'value': 890},
-          {'label': 'Sat', 'value': 960},
+  /// Appui long sur une puce projet : renommer ou supprimer.
+  Future<void> _showProjectActions(NoklyrProject project) async {
+    final action = await showNoklyrSheet<String>(
+      context: context,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: Text(
+              project.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NoklyrTheme.monoStyle(
+                ctx,
+                fontSize: 11,
+              ).copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.drive_file_rename_outline, size: 20),
+            title: const Text('Renommer'),
+            onTap: () => Navigator.of(ctx).pop('rename'),
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.delete_outline, size: 20),
+            title: const Text('Supprimer'),
+            onTap: () => Navigator.of(ctx).pop('delete'),
+          ),
         ],
-      }),
+      ),
+    );
+
+    if (!mounted) return;
+    if (action == 'rename') {
+      await _showProjectDialog(project: project);
+    } else if (action == 'delete') {
+      await _confirmDeleteProject(project);
+    }
+  }
+
+  Future<void> _confirmDeleteProject(NoklyrProject project) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer le projet ?'),
+        content: Text(
+          '« ${project.name} » et ses panneaux seront supprimés.\n\n'
+          'Les assistants rattachés à ce projet ne sont pas supprimés : '
+          'ils sont simplement détachés du projet.',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await viewModel.deleteProject(project.id);
+    }
+  }
+
+  /// Create a panel from scratch, or edit every field of an existing one
+  /// (kind, payload, live source) through a single sheet.
+  Future<void> _openPanelEditor({DashboardPanel? panel}) async {
+    final draft = await showPanelEditorSheet(context, initial: panel);
+    if (draft == null) return;
+    await viewModel.savePanelDraft(
+      id: panel?.id,
+      title: draft.title,
+      subtitle: draft.subtitle,
+      kind: draft.kind,
+      payloadJson: draft.payloadJson,
+      dataSourceJson: draft.dataSourceJson,
     );
   }
 
@@ -150,7 +240,7 @@ class _CockpitViewState extends State<CockpitView> {
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: FilledButton(
-                    onPressed: () => _showCreateProjectDialog(context),
+                    onPressed: () => _showProjectDialog(),
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
@@ -158,7 +248,7 @@ class _CockpitViewState extends State<CockpitView> {
                       ),
                       minimumSize: Size.zero,
                     ),
-                    child: const Text('+ Project'),
+                    child: const Text('+ Projet'),
                   ),
                 ),
             ],
@@ -179,7 +269,7 @@ class _CockpitViewState extends State<CockpitView> {
                       ),
                       ButtonSegment(
                         value: _CockpitSection.miniTools,
-                        label: Text('Mini-Tools', maxLines: 1),
+                        label: Text('Mini-outils', maxLines: 1),
                       ),
                     ],
                     selected: {_section},
@@ -198,6 +288,7 @@ class _CockpitViewState extends State<CockpitView> {
                         dynamicToolsRepository: widget.dynamicToolsRepository!,
                         miniGamesRepository: widget.miniGamesRepository,
                         agentViewModel: widget.agentViewModel,
+                        nodesRepository: widget.nodesRepository,
                       )
                     : viewModel.isLoading
                     ? const Center(
@@ -214,7 +305,7 @@ class _CockpitViewState extends State<CockpitView> {
                               children: [
                                 ChoiceChip(
                                   label: Text(
-                                    'All',
+                                    'Tous',
                                     style:
                                         NoklyrTheme.monoStyle(
                                           context,
@@ -234,26 +325,31 @@ class _CockpitViewState extends State<CockpitView> {
                                 ),
                                 for (final proj in projects) ...[
                                   const SizedBox(width: 8),
-                                  ChoiceChip(
-                                    label: Text(
-                                      proj.name,
-                                      style:
-                                          NoklyrTheme.monoStyle(
-                                            context,
-                                            fontSize: 11,
-                                          ).copyWith(
-                                            color:
-                                                viewModel.selectedProjectId ==
-                                                    proj.id
-                                                ? cs.onPrimary
-                                                : cs.onSurfaceVariant,
-                                          ),
+                                  GestureDetector(
+                                    onLongPress: () =>
+                                        _showProjectActions(proj),
+                                    child: ChoiceChip(
+                                      label: Text(
+                                        proj.name,
+                                        style:
+                                            NoklyrTheme.monoStyle(
+                                              context,
+                                              fontSize: 11,
+                                            ).copyWith(
+                                              color:
+                                                  viewModel.selectedProjectId ==
+                                                      proj.id
+                                                  ? cs.onPrimary
+                                                  : cs.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      selected:
+                                          viewModel.selectedProjectId ==
+                                          proj.id,
+                                      selectedColor: cs.primary,
+                                      onSelected: (_) =>
+                                          viewModel.selectProject(proj.id),
                                     ),
-                                    selected:
-                                        viewModel.selectedProjectId == proj.id,
-                                    selectedColor: cs.primary,
-                                    onSelected: (_) =>
-                                        viewModel.selectProject(proj.id),
                                   ),
                                 ],
                               ],
@@ -300,7 +396,7 @@ class _CockpitViewState extends State<CockpitView> {
                           Row(
                             children: [
                               Text(
-                                'AI PANELS & CHARTS (${panels.length})',
+                                'PANNEAUX & GRAPHIQUES (${panels.length})',
                                 style: NoklyrTheme.monoStyle(
                                   context,
                                   fontSize: 10,
@@ -308,7 +404,7 @@ class _CockpitViewState extends State<CockpitView> {
                               ),
                               const Spacer(),
                               OutlinedButton(
-                                onPressed: _addStarterChartPanel,
+                                onPressed: () => _openPanelEditor(),
                                 style: OutlinedButton.styleFrom(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
@@ -317,7 +413,7 @@ class _CockpitViewState extends State<CockpitView> {
                                   minimumSize: Size.zero,
                                 ),
                                 child: Text(
-                                  '+ Sample Chart',
+                                  '+ Nouveau',
                                   style: NoklyrTheme.monoStyle(
                                     context,
                                     fontSize: 10,
@@ -331,17 +427,35 @@ class _CockpitViewState extends State<CockpitView> {
                           if (panels.isEmpty)
                             NoklyrEmptyState(
                               icon: Icons.insights_outlined,
-                              badge: 'GENERATIVE UI',
-                              title: 'No Cockpit panels yet',
-                              subtitle: 'Ask your AI Assistant in the Agent tab to build KPI cards, line/bar charts, or status tables for your projects, or tap + Sample Chart.',
-                              actionLabel: '+ Sample Chart',
-                              onAction: _addStarterChartPanel,
+                              badge: 'UI GÉNÉRATIVE',
+                              title: 'Aucun panneau pour l\'instant',
+                              subtitle:
+                                  'Crée un panneau (KPI, courbe, états de '
+                                  'services, champs, texte) et branche-le sur '
+                                  'une URL JSON — ou demande-le à l\'assistant '
+                                  'dans l\'onglet Agent.',
+                              actionLabel: '+ Nouveau panneau',
+                              onAction: () => _openPanelEditor(),
                             )
                           else
                             for (final panel in panels) ...[
                               DashboardPanelCard(
                                 panel: panel,
                                 onDelete: () => viewModel.deletePanel(panel.id),
+                                isLive:
+                                    CockpitViewModel.sourceOf(panel) != null,
+                                isRefreshing: viewModel.isPanelRefreshing(
+                                  panel.id,
+                                ),
+                                lastRefreshed: viewModel.lastRefreshFor(
+                                  panel.id,
+                                ),
+                                error: viewModel.panelErrorFor(panel.id),
+                                onRefresh:
+                                    CockpitViewModel.sourceOf(panel) == null
+                                    ? null
+                                    : () => viewModel.refreshPanel(panel.id),
+                                onEdit: () => _openPanelEditor(panel: panel),
                               ),
                               const SizedBox(height: 10),
                             ],

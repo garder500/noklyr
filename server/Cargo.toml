@@ -1,0 +1,3 @@
+[workspace]
+resolver = "3"
+members = ["noklyr-mcp", "noklyr-companion", "noklyr-relay"]

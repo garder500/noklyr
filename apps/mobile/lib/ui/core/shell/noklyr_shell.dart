@@ -11,6 +11,7 @@ import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
+import 'package:noklyr/ui/features/agent/views/assistant_overlay.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/views/cockpit_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
@@ -67,15 +68,23 @@ class NoklyrShell extends StatefulWidget {
 
 class _NoklyrShellState extends State<NoklyrShell> {
   int _selectedIndex = 0;
+  bool _assistantOpen = false;
 
   @override
   void initState() {
     super.initState();
     widget.wakeWordService?.pendingTrigger.addListener(_onAssistTrigger);
     widget.shareIntakeService?.pendingShare.addListener(_onShareReceived);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.wakeWordService?.checkPendingLaunch();
-      widget.shareIntakeService?.checkPendingShare();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Cold start: the pending payload may have been pushed before the shell
+      // (and AgentView) subscribed, so a listener alone would miss it forever.
+      // The explicit re-check below also covers a value set before subscription.
+      await widget.wakeWordService?.checkPendingLaunch();
+      if (!mounted) return;
+      _onAssistTrigger();
+      await widget.shareIntakeService?.checkPendingShare();
+      if (!mounted) return;
+      _onShareReceived();
     });
   }
 
@@ -101,18 +110,47 @@ class _NoklyrShellState extends State<NoklyrShell> {
 
   void _onAssistTrigger() {
     if (!mounted) return;
-    if (widget.wakeWordService?.pendingTrigger.value != null &&
-        _selectedIndex != 3) {
-      setState(() => _selectedIndex = 3);
-    }
+    // Claim the event: the overlay owns the microphone for this trigger, so
+    // AgentView must not start a second recognizer behind the sheet.
+    final event = widget.wakeWordService?.takePendingTrigger();
+    if (event == null) return;
+    final command = event.command.trim();
+    _openAssistant(command.isEmpty ? null : command);
   }
 
   void _onShareReceived() {
     if (!mounted) return;
-    if (widget.shareIntakeService?.pendingShare.value != null &&
-        _selectedIndex != 3) {
-      setState(() => _selectedIndex = 3);
+    final service = widget.shareIntakeService;
+    final payload = service?.pendingShare.value;
+    if (payload == null || payload.isEmpty) return;
+    final text = payload.composedText.trim();
+    if (payload.files.isNotEmpty || text.isEmpty) {
+      // Attachments stay with AgentView, which owns the composer.
+      if (_selectedIndex != 3) setState(() => _selectedIndex = 3);
+      return;
     }
+    service?.takePendingShare();
+    _openAssistant(text);
+  }
+
+  /// Opens the assistant sheet, then reveals the Agent tab as the fallback:
+  /// the full thread, history and composer stay one tap away.
+  Future<void> _openAssistant(String? prompt) async {
+    if (!mounted || _assistantOpen) return;
+    _assistantOpen = true;
+    try {
+      await showAssistantOverlay(
+        context,
+        viewModel: widget.agentViewModel,
+        wakeWordService: widget.wakeWordService,
+        mlKitToolsService: widget.mlKitToolsService,
+        initialPrompt: prompt,
+      );
+    } finally {
+      _assistantOpen = false;
+    }
+    if (!mounted) return;
+    setState(() => _selectedIndex = 3);
   }
 
   @override
@@ -123,6 +161,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
     final pages = <Widget>[
       CockpitView(
         viewModel: widget.cockpitViewModel,
+        nodesRepository: widget.nodesRepository,
         dynamicToolsRepository: widget.dynamicToolsRepository,
         miniGamesRepository: widget.miniGamesRepository,
         agentViewModel: widget.agentViewModel,
