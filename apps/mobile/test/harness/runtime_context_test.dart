@@ -392,7 +392,9 @@ void main() {
           .drain<void>();
 
       final classicSuffix = models.capturedSuffixes.last!;
-      expect(classicSuffix, startsWith('## Runtime Context'));
+      // AppDocs.composeSuffix() prefixe desormais le vocabulaire de l'app :
+      // le runtime context reste present, simplement plus en tete.
+      expect(classicSuffix, contains('## Runtime Context'));
       expect(classicSuffix, isNot(contains('[CODE MODE]')));
 
       // 3) Local on-device -> runtimeContext NOT called, suffix stays null.
@@ -412,7 +414,9 @@ void main() {
           .drain<void>();
 
       expect(runtimeCalls, callsBeforeLocal);
-      expect(models.capturedSuffixes.last, isNull);
+      // L'intention du test est « pas de runtime context pour un modele local » :
+      // le vocabulaire AppDocs, lui, accompagne desormais tous les modes.
+      expect(models.capturedSuffixes.last, isNot(contains('## Runtime Context')));
     });
   });
 }

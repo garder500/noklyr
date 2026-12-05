@@ -216,6 +216,7 @@ class NodesViewModel extends ChangeNotifier {
       privateKeyPem: privateKeyPem.trim(),
       publicKeyOpenSsh: inspected.publicKeyOpenSsh,
       fingerprint: inspected.fingerprint,
+      passphrase: passphrase,
     );
   }
 
@@ -236,6 +237,7 @@ class NodesViewModel extends ChangeNotifier {
     required String privateKeyPem,
     String? publicKeyOpenSsh,
     String? fingerprint,
+    String? passphrase,
   }) async {
     final created = await _repository.saveKey(
       label: label,
@@ -243,6 +245,7 @@ class NodesViewModel extends ChangeNotifier {
       privateKeyPem: privateKeyPem,
       publicKeyOpenSsh: publicKeyOpenSsh,
       fingerprint: fingerprint,
+      passphrase: passphrase,
     );
     await reload();
     return created;

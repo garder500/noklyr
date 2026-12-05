@@ -5,11 +5,9 @@ import 'package:uuid/uuid.dart';
 
 /// Single source of truth for Business/Infra Projects and AI-generated Cockpit Panels.
 class CockpitRepository {
-  CockpitRepository({
-    required NoklyrDatabase database,
-    Uuid? uuid,
-  })  : _db = database,
-        _uuid = uuid ?? const Uuid();
+  CockpitRepository({required NoklyrDatabase database, Uuid? uuid})
+    : _db = database,
+      _uuid = uuid ?? const Uuid();
 
   final NoklyrDatabase _db;
   final Uuid _uuid;
@@ -19,9 +17,9 @@ class CockpitRepository {
   // ---------------------------------------------------------------------------
 
   Future<List<NoklyrProject>> listProjects() async {
-    final rows = await (_db.select(_db.projectsTable)
-          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
-        .get();
+    final rows = await (_db.select(
+      _db.projectsTable,
+    )..orderBy([(t) => OrderingTerm.asc(t.createdAt)])).get();
     return rows
         .map(
           (r) => NoklyrProject(
@@ -41,10 +39,14 @@ class CockpitRepository {
     final project = NoklyrProject(
       id: _uuid.v4(),
       name: name.trim(),
-      description: description?.trim().isEmpty == true ? null : description?.trim(),
+      description: description?.trim().isEmpty == true
+          ? null
+          : description?.trim(),
       createdAt: DateTime.now(),
     );
-    await _db.into(_db.projectsTable).insert(
+    await _db
+        .into(_db.projectsTable)
+        .insert(
           ProjectsTableCompanion.insert(
             id: project.id,
             name: project.name,
@@ -55,10 +57,23 @@ class CockpitRepository {
     return project;
   }
 
+  Future<void> renameProject(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    await (_db.update(_db.projectsTable)..where((t) => t.id.equals(id))).write(
+      ProjectsTableCompanion(name: Value(trimmed)),
+    );
+  }
+
+  /// Deletes a project with its panels. Assistants that belonged to it are
+  /// kept but detached (`projectId` reset to NULL) so none is orphaned.
   Future<void> deleteProject(String id) async {
-    await (_db.delete(_db.dashboardPanelsTable)
+    await (_db.update(_db.agentEndpointsTable)
           ..where((t) => t.projectId.equals(id)))
-        .go();
+        .write(const AgentEndpointsTableCompanion(projectId: Value(null)));
+    await (_db.delete(
+      _db.dashboardPanelsTable,
+    )..where((t) => t.projectId.equals(id))).go();
     await (_db.delete(_db.projectsTable)..where((t) => t.id.equals(id))).go();
   }
 
@@ -98,7 +113,9 @@ class CockpitRepository {
       createdAt: now,
     );
 
-    await _db.into(_db.dashboardPanelsTable).insertOnConflictUpdate(
+    await _db
+        .into(_db.dashboardPanelsTable)
+        .insertOnConflictUpdate(
           DashboardPanelsTableCompanion(
             id: Value(panel.id),
             projectId: Value(panel.projectId),
@@ -114,20 +131,45 @@ class CockpitRepository {
     return panel;
   }
 
+  /// Stores a payload fetched from the panel's live source. Keeps the binding
+  /// intact so the next refresh still knows where the data comes from.
+  Future<void> updatePanelPayload(String id, String payloadJson) async {
+    await (_db.update(
+      _db.dashboardPanelsTable,
+    )..where((t) => t.id.equals(id))).write(
+      DashboardPanelsTableCompanion(
+        payloadJson: Value(payloadJson),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  Future<void> updatePanelSource(String id, String? dataSourceJson) async {
+    await (_db.update(
+      _db.dashboardPanelsTable,
+    )..where((t) => t.id.equals(id))).write(
+      DashboardPanelsTableCompanion(
+        dataSourceJson: Value(dataSourceJson),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
   Future<void> deletePanel(String id) async {
-    await (_db.delete(_db.dashboardPanelsTable)..where((t) => t.id.equals(id)))
-        .go();
+    await (_db.delete(
+      _db.dashboardPanelsTable,
+    )..where((t) => t.id.equals(id))).go();
   }
 
   DashboardPanel _mapPanel(DashboardPanelsTableData row) => DashboardPanel(
-        id: row.id,
-        projectId: row.projectId,
-        title: row.title,
-        subtitle: row.subtitle,
-        kind: DashboardPanelKind.fromName(row.kind),
-        payloadJson: row.payloadJson,
-        dataSourceJson: row.dataSourceJson,
-        updatedAt: row.updatedAt,
-        createdAt: row.createdAt,
-      );
+    id: row.id,
+    projectId: row.projectId,
+    title: row.title,
+    subtitle: row.subtitle,
+    kind: DashboardPanelKind.fromName(row.kind),
+    payloadJson: row.payloadJson,
+    dataSourceJson: row.dataSourceJson,
+    updatedAt: row.updatedAt,
+    createdAt: row.createdAt,
+  );
 }

@@ -4,8 +4,10 @@ import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
+import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
@@ -43,75 +45,146 @@ class VaultView extends StatelessWidget {
   Future<void> _showImportKeyDialog(BuildContext context) async {
     final labelCtrl = TextEditingController();
     final pemCtrl = TextEditingController();
-    String algorithm = 'Ed25519';
+    final passCtrl = TextEditingController();
+    String? detectedAlgorithm;
+    String? dialogError;
+    var busy = false;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('Import SSH Private Key'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: labelCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Key label',
-                    hintText: 'id_ed25519_noklyr',
+        builder: (ctx, setModalState) {
+          // The algorithm is no longer a cosmetic dropdown: it is derived from
+          // the key itself once a complete PEM block is present.
+          void detect() {
+            final pem = pemCtrl.text.trim();
+            if (!pem.contains('-----END ')) {
+              if (detectedAlgorithm != null) {
+                setModalState(() => detectedAlgorithm = null);
+              }
+              return;
+            }
+            try {
+              final inspected = SshKeyGenerator.inspectPem(
+                pem,
+                passphrase:
+                    passCtrl.text.trim().isEmpty ? null : passCtrl.text.trim(),
+              );
+              setModalState(
+                () => detectedAlgorithm =
+                    '${inspected.algorithm} · ${inspected.fingerprint}',
+              );
+            } catch (_) {
+              setModalState(() => detectedAlgorithm = null);
+            }
+          }
+
+          Future<void> save() async {
+            final label = labelCtrl.text.trim();
+            final pem = pemCtrl.text.trim();
+            if (label.isEmpty || pem.isEmpty) {
+              setModalState(
+                () => dialogError =
+                    'Renseignez un nom de clé et une clé privée PEM.',
+              );
+              return;
+            }
+            setModalState(() {
+              busy = true;
+              dialogError = null;
+            });
+            try {
+              await nodesViewModel.importPrivateKey(
+                label: label,
+                privateKeyPem: pem,
+                passphrase:
+                    passCtrl.text.trim().isEmpty ? null : passCtrl.text.trim(),
+              );
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setModalState(() {
+                busy = false;
+                dialogError = 'Import impossible : $e';
+              });
+            }
+          }
+
+          return AlertDialog(
+            title: const Text('Importer une clé SSH privée'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: labelCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nom de la clé',
+                      hintText: 'id_ed25519_noklyr',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: algorithm,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Algorithm'),
-                  items: const [
-                    DropdownMenuItem(value: 'Ed25519', child: Text('Ed25519')),
-                    DropdownMenuItem(value: 'RSA', child: Text('RSA')),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    onChanged: (_) => detect(),
+                    decoration: const InputDecoration(
+                      labelText: 'Passphrase (si la clé est protégée)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: pemCtrl,
+                    maxLines: 6,
+                    onChanged: (_) => detect(),
+                    style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                    decoration: const InputDecoration(
+                      labelText: 'Clé privée (OpenSSH / PEM)',
+                      hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    detectedAlgorithm == null
+                        ? 'Algorithme détecté automatiquement à l’import '
+                            '(Ed25519 / RSA / ECDSA).'
+                        : 'Algorithme détecté : $detectedAlgorithm',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      dialogError!,
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                    ),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => algorithm = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: pemCtrl,
-                  maxLines: 5,
-                  style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
-                  decoration: const InputDecoration(
-                    labelText: 'Private Key (OpenSSH / PEM)',
-                    hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (labelCtrl.text.trim().isEmpty ||
-                    pemCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                await nodesViewModel.addKey(
-                  label: labelCtrl.text.trim(),
-                  algorithm: algorithm,
-                  privateKeyPem: pemCtrl.text.trim(),
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Save to Vault'),
-            ),
-          ],
-        ),
+            actions: [
+              OutlinedButton(
+                onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: busy ? null : save,
+                child: Text(busy ? 'Import…' : 'Importer'),
+              ),
+            ],
+          );
+        },
       ),
     );
+
+    labelCtrl.dispose();
+    pemCtrl.dispose();
+    passCtrl.dispose();
   }
 
   Future<void> _showPairMcpDialog(BuildContext context) async {
@@ -143,17 +216,25 @@ class VaultView extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final mlKit = MlKitToolsService();
-                    try {
+                  onPressed: () => runGuarded(
+                    ctx,
+                    () async {
+                      final mlKit = MlKitToolsService();
                       final photo = await mlKit.capturePhoto();
                       if (photo == null) return;
                       final codes = await mlKit.scanBarcodeFromFile(photo);
-                      if (codes.isNotEmpty) {
-                        uriCtrl.text = codes.first.rawValue.trim();
+                      final raw = codes.isEmpty
+                          ? ''
+                          : codes.first.rawValue.trim();
+                      if (raw.isEmpty) {
+                        throw const FormatException(
+                          'Aucun QR code lisible sur la photo.',
+                        );
                       }
-                    } catch (_) {}
-                  },
+                      uriCtrl.text = raw;
+                    },
+                    errorPrefix: 'Scan QR impossible',
+                  ),
                   icon: const Icon(Icons.qr_code_scanner, size: 16),
                   label: const Text('Scan QR (ML Kit)'),
                 ),
@@ -550,39 +631,39 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
   }
 
   Future<void> _pickSafFolder() async {
-    try {
-      final next = await _service.pickSafFolder();
-      if (!mounted) return;
-      setState(() => _status = next);
-    } catch (_) {}
+    final next = await _service.pickSafFolder();
+    if (!mounted) return;
+    setState(() => _status = next);
   }
 
   Future<void> _removeSafFolder(String uri) async {
-    try {
-      final next = await _service.removeSafFolder(uri);
-      if (!mounted) return;
-      setState(() => _status = next);
-    } catch (_) {}
+    final next = await _service.removeSafFolder(uri);
+    if (!mounted) return;
+    setState(() => _status = next);
   }
 
   Future<void> _requestDomainPermission(DeviceHarnessDomain domain) async {
-    try {
-      switch (domain) {
-        case DeviceHarnessDomain.files:
-          await _pickSafFolder();
-          return;
-        case DeviceHarnessDomain.calendar:
-          await _service.requestCalendarPermissions();
-        case DeviceHarnessDomain.contacts:
-          await _service.requestContactsPermissions();
-        case DeviceHarnessDomain.location:
-          await _service.requestLocationPermission();
-        case DeviceHarnessDomain.audit:
-        case DeviceHarnessDomain.system:
-        case DeviceHarnessDomain.vision:
-          break;
-      }
-    } catch (_) {}
+    await runGuarded(
+      context,
+      () async {
+        switch (domain) {
+          case DeviceHarnessDomain.files:
+            await _pickSafFolder();
+            return;
+          case DeviceHarnessDomain.calendar:
+            await _service.requestCalendarPermissions();
+          case DeviceHarnessDomain.contacts:
+            await _service.requestContactsPermissions();
+          case DeviceHarnessDomain.location:
+            await _service.requestLocationPermission();
+          case DeviceHarnessDomain.audit:
+          case DeviceHarnessDomain.system:
+          case DeviceHarnessDomain.vision:
+            break;
+        }
+      },
+      errorPrefix: 'Demande de permission « ${domain.label} » impossible',
+    );
     await _refresh();
   }
 
@@ -593,31 +674,41 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
       return;
     }
     final nextEnabled = !status.isUserEnabled(domain);
-    try {
-      final next = await _service.setDomainEnabled(domain, nextEnabled);
-      if (!mounted) return;
-      setState(() => _status = next);
-    } catch (_) {}
+    await runGuarded(
+      context,
+      () async {
+        final next = await _service.setDomainEnabled(domain, nextEnabled);
+        if (!mounted) return;
+        setState(() => _status = next);
+      },
+      errorPrefix: 'Activation « ${domain.label} » impossible',
+    );
   }
 
   Future<void> _openAssistantSettings() async {
-    try {
-      await _service.openDefaultAssistantSettings();
-    } catch (_) {}
+    await runGuarded(
+      context,
+      () => _service.openDefaultAssistantSettings(),
+      errorPrefix: 'Ouverture des réglages d’assistant impossible',
+    );
   }
 
   Future<void> _toggleWakeWord() async {
-    try {
-      final next = await _wakeService.setEnabled(!_wakeConfig.enabled);
-      if (!mounted) return;
-      setState(() => _wakeConfig = next);
-    } catch (_) {}
+    await runGuarded(
+      context,
+      () async {
+        final next = await _wakeService.setEnabled(!_wakeConfig.enabled);
+        if (!mounted) return;
+        setState(() => _wakeConfig = next);
+      },
+      errorPrefix: 'Activation du mot-clé d’éveil impossible',
+    );
   }
 
   Future<void> _editWakePhrase() async {
     final ctrl = TextEditingController(text: _wakeConfig.phrase);
     try {
-      final saved = await showDialog<String>(
+      final saved = await showNoklyrDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Mot-clé d’éveil (« Hey … »)'),
@@ -713,7 +804,11 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
               NoklyrStatusPill(
                 label: '+ Ajouter un dossier',
                 tone: NoklyrTone.accent,
-                onTap: _pickSafFolder,
+                onTap: () => runGuarded(
+                  context,
+                  _pickSafFolder,
+                  errorPrefix: 'Ajout du dossier impossible',
+                ),
               ),
             ],
           ),
@@ -743,7 +838,11 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
                           : '${folder.label} (RO)',
                       style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
                     ),
-                    onDeleted: () => _removeSafFolder(folder.uri),
+                    onDeleted: () => runGuarded(
+                      context,
+                      () => _removeSafFolder(folder.uri),
+                      errorPrefix: 'Retrait du dossier impossible',
+                    ),
                   ),
               ],
             ),

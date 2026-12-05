@@ -3,12 +3,37 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
+/// Turns `external_mcp_servers_table` back into its pre-v21 shape.
+///
+/// Every legacy simulation below starts from a freshly created (v21) database
+/// and then walks the schema back to an older version. The v20->v21 upgrade
+/// adds the OAuth columns, so a simulation that leaves them in place would hit
+/// `SqliteException(1): duplicate column name` inside `onUpgrade`.
+Future<void> _dropOauthColumns(NoklyrDatabase db) async {
+  for (final column in const [
+    'oauth_client_id',
+    'oauth_client_secret',
+    'oauth_token_endpoint',
+    'oauth_resource',
+    'oauth_scopes',
+    'oauth_access_token',
+    'oauth_refresh_token',
+    'oauth_expires_at',
+    'oauth_connected_at',
+  ]) {
+    await db.customStatement(
+      'ALTER TABLE external_mcp_servers_table DROP COLUMN $column',
+    );
+  }
+}
+
 void main() {
-  test('v12 -> v17 adds v13..v17 columns on agent & ssh tables, keeps data', () async {
+  test('v12 -> v18 adds v13..v18 columns on agent & ssh tables, keeps data', () async {
     final dir = Directory.systemTemp.createTempSync('noklyr_mig');
     final file = File('${dir.path}/db.sqlite');
 
@@ -36,9 +61,14 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN extra_headers_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN provider_order_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
+    await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
+    await _dropOauthColumns(db);
     await db.customStatement('PRAGMA user_version = 12');
     await db.close();
 
@@ -85,6 +115,16 @@ void main() {
     expect(e3.autoCompactThresholdPercent, 25);
     expect(e3.responseStyle, ResponseStyle.detailed);
     expect(e3.compactionModel, 'deepseek-chat');
+
+    // v18: SSH key passphrase column exists on a migrated (not fresh) DB.
+    final nodesRepo2 = NodesRepository(database: db);
+    final migratedKey = await nodesRepo2.saveKey(
+      label: 'encrypted',
+      algorithm: 'ed25519',
+      privateKeyPem: '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----',
+      passphrase: 'noklyr-test',
+    );
+    expect((await nodesRepo2.getKey(migratedKey.id))!.passphrase, 'noklyr-test');
     await db.close();
     dir.deleteSync(recursive: true);
   });
@@ -102,9 +142,14 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN extra_headers_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN provider_order_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
+    await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
+    await _dropOauthColumns(db);
     await db.customStatement('PRAGMA user_version = 13');
     await db.close();
 
@@ -135,9 +180,14 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN auto_compact_threshold_percent');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN extra_headers_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN provider_order_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
+    await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
+    await _dropOauthColumns(db);
     await db.customStatement('PRAGMA user_version = 14');
     await db.close();
 
@@ -169,9 +219,14 @@ void main() {
       label: 'E15', baseUrl: 'https://x', kind: AgentBackendKind.anthropic);
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN response_style');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN compaction_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN extra_headers_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN provider_order_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
+    await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
+    await _dropOauthColumns(db);
     await db.customStatement('PRAGMA user_version = 15');
     await db.close();
 
@@ -226,6 +281,11 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN access_mode');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_host_node_id');
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
+    await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN extra_headers_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN provider_order_json');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
+    await _dropOauthColumns(db);
     await db.customStatement('PRAGMA user_version = 16');
     await db.close();
 
@@ -249,6 +309,51 @@ void main() {
     final updatedNode = (await nodesRepo2.listNodes()).single;
     expect(updatedNode.accessMode, SshAccessMode.reverseTunnel);
     expect(updatedNode.tunnelRemotePort, 2222);
+
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v19 -> v20 adds project_id on agent_endpoints_table, keeps assistants, nullable default', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v19');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    var repo = AgentRepository(database: db);
+    final ep = await repo.createEndpoint(
+      label: 'E19',
+      baseUrl: 'https://x',
+      kind: AgentBackendKind.openAiCompatible,
+    );
+    final conv = await repo.createConversation(endpointId: ep.id, title: 't');
+    await repo.saveMessage(
+      endpointId: ep.id,
+      conversationId: conv.id,
+      role: AgentMessageRole.user,
+      content: 'bonjour',
+    );
+
+    // Simulate a v19 vault: the project_id column did not exist yet.
+    await db.customStatement(
+      'ALTER TABLE agent_endpoints_table DROP COLUMN project_id',
+    );
+    await _dropOauthColumns(db);
+    await db.customStatement('PRAGMA user_version = 19');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    repo = AgentRepository(database: db);
+    final loaded = (await repo.listEndpoints()).single;
+    expect(loaded.id, ep.id);
+    expect(loaded.label, 'E19');
+    expect(loaded.projectId, isNull);
+    expect((await repo.listMessages(conv.id)).single.content, 'bonjour');
+
+    // The migrated column is writable and readable through the repository.
+    final projects = CockpitRepository(database: db);
+    final project = await projects.createProject(name: 'Projet v20');
+    await repo.updateEndpoint(loaded.copyWith(projectId: project.id));
+    expect((await repo.listEndpoints()).single.projectId, project.id);
 
     await db.close();
     dir.deleteSync(recursive: true);

@@ -10,11 +10,14 @@ import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/app_docs.dart';
 import 'package:noklyr/data/services/business_api_service.dart';
 import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
+import 'package:noklyr/data/services/mcp_oauth_session.dart';
 import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/data/services/panel_source_service.dart';
 import 'package:noklyr/data/services/s3_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
@@ -23,11 +26,7 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 
 /// Effective decision for executing a tool in the mobile Agent Harness.
-enum EffectiveToolDecision {
-  allow,
-  confirm,
-  deny,
-}
+enum EffectiveToolDecision { allow, confirm, deny }
 
 /// Builds deterministic tool catalogs (for Prompt Cache stability), evaluates
 /// 3-mode execution policies (`Policy` / `Ask` / `Auto`), and executes built-in
@@ -53,19 +52,27 @@ class LocalToolsRegistry {
     ExternalMcpClient? mcpClient,
     WebToolsService? webToolsService,
     DeviceHarnessService? deviceHarnessService,
-  })  : _notificationService = notificationService ?? NotificationService(enabled: false),
-        _sshService = sshService ?? const SshService(),
-        _s3Service = s3Service ?? S3Service(),
-        _businessApi = businessApiService ?? BusinessApiService(),
-        _mcpClient = mcpClient ?? ExternalMcpClient(),
-        _webTools = webToolsService ?? WebToolsService(),
-        _deviceHarness = deviceHarnessService ?? DeviceHarnessService();
+  }) : _notificationService =
+           notificationService ?? NotificationService(enabled: false),
+       _sshService = sshService ?? const SshService(),
+       _s3Service = s3Service ?? S3Service(),
+       _businessApi = businessApiService ?? BusinessApiService(),
+       _mcpClient =
+           mcpClient ??
+           ExternalMcpClient(
+             oauth: McpOAuthSession(repository: agentRepository),
+           ),
+       _webTools = webToolsService ?? WebToolsService(),
+       _deviceHarness = deviceHarnessService ?? DeviceHarnessService();
 
   final NodesRepository nodesRepository;
   final StorageRepository storageRepository;
   final AgentRepository agentRepository;
   final AutomationsRepository? automationsRepository;
   final CockpitRepository? cockpitRepository;
+
+  /// Pulls live panel payloads for Cockpit tools.
+  final PanelSourceService _panelSources = PanelSourceService();
   final ApiConnectorsRepository? apiConnectorsRepository;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
@@ -137,8 +144,7 @@ class LocalToolsRegistry {
         tools.add(
           HarnessToolDefinition(
             name: dt.name,
-            description:
-                '[Dynamic ${dt.runtime.label} Tool] ${dt.description}',
+            description: '[Dynamic ${dt.runtime.label} Tool] ${dt.description}',
             inputSchema: schema,
             source: HarnessToolSource.dynamicScript,
           ),
@@ -149,7 +155,10 @@ class LocalToolsRegistry {
     // MCP servers are enabled GLOBALLY (server.enabled), for every assistant.
     {
       final allServers = await agentRepository.listExternalMcpServers();
-      final disabled = [for (final s in allServers) if (!s.enabled) s.label];
+      final disabled = [
+        for (final s in allServers)
+          if (!s.enabled) s.label,
+      ];
       if (disabled.isNotEmpty) {
         mcpIssues.add(
           'MCP server(s) ${disabled.join(', ')} are disabled (enable them in the MCP servers list).',
@@ -181,8 +190,10 @@ class LocalToolsRegistry {
             mcpIssues.add('${server.label}: $e');
           }
         }
-        final safePrefix =
-            server.label.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+        final safePrefix = server.label.toLowerCase().replaceAll(
+          RegExp(r'[^a-z0-9]+'),
+          '_',
+        );
         try {
           final rawList = jsonDecode(server.cachedToolsJson);
           if (rawList is List) {
@@ -233,10 +244,10 @@ class LocalToolsRegistry {
       AgentExecutionMode.ask => EffectiveToolDecision.confirm,
       AgentExecutionMode.auto => EffectiveToolDecision.allow,
       AgentExecutionMode.policy => switch (granular) {
-          ToolPolicy.auto => EffectiveToolDecision.allow,
-          ToolPolicy.confirm => EffectiveToolDecision.confirm,
-          ToolPolicy.deny => EffectiveToolDecision.deny,
-        },
+        ToolPolicy.auto => EffectiveToolDecision.allow,
+        ToolPolicy.confirm => EffectiveToolDecision.confirm,
+        ToolPolicy.deny => EffectiveToolDecision.deny,
+      },
     };
   }
 
@@ -285,7 +296,8 @@ class LocalToolsRegistry {
         return server?.defaultPolicy ?? ToolPolicy.confirm;
       case HarnessToolSource.localSsh:
         if (tool.name == 'noklyr_list_nodes') return ToolPolicy.auto;
-        if (tool.name == 'noklyr_add_node' || tool.name == 'noklyr_add_snippet') {
+        if (tool.name == 'noklyr_add_node' ||
+            tool.name == 'noklyr_add_snippet') {
           return ToolPolicy.confirm;
         }
         final node = await _findNode(arguments['node']?.toString() ?? '');
@@ -298,15 +310,16 @@ class LocalToolsRegistry {
       case HarnessToolSource.localS3:
         if (tool.name == 'noklyr_list_buckets') return ToolPolicy.auto;
         if (tool.name == 'noklyr_add_s3_bucket') return ToolPolicy.confirm;
-        final profile =
-            await _findBucket(arguments['bucket']?.toString() ?? '');
+        final profile = await _findBucket(
+          arguments['bucket']?.toString() ?? '',
+        );
         if (profile == null) return ToolPolicy.auto;
         return switch (tool.name) {
           'noklyr_s3_list' => profile.mcpListPolicy,
-          'noklyr_s3_read_text' || 'noklyr_s3_presign_url' =>
-            profile.mcpGetPolicy,
-          'noklyr_s3_write_text' || 'noklyr_s3_patch_text' =>
-            profile.mcpPutPolicy,
+          'noklyr_s3_read_text' ||
+          'noklyr_s3_presign_url' => profile.mcpGetPolicy,
+          'noklyr_s3_write_text' ||
+          'noklyr_s3_patch_text' => profile.mcpPutPolicy,
           'noklyr_s3_delete' => profile.mcpDeletePolicy,
           _ => ToolPolicy.confirm,
         };
@@ -336,10 +349,25 @@ class LocalToolsRegistry {
       final result = await switch (tool.name) {
         'noklyr_list_nodes' => _execListNodes(),
         'noklyr_add_node' => _execAddNode(args),
+        'noklyr_accept_host_key' => _execAcceptHostKey(args),
+        'noklyr_update_node' => _execUpdateNode(args),
+        'noklyr_delete_node' => _execDeleteNode(args),
+        'noklyr_delete_snippet' => _execDeleteSnippet(args),
+        'noklyr_save_key' => _execSaveKey(args),
+        'noklyr_delete_key' => _execDeleteKey(args),
+        'noklyr_create_assistant' => _execCreateAssistant(args),
+        'noklyr_update_assistant' => _execUpdateAssistant(args),
+        'noklyr_delete_assistant' => _execDeleteAssistant(args),
+        'noklyr_rename_project' => _execRenameProject(args),
+        'noklyr_delete_project' => _execDeleteProject(args),
+        'noklyr_update_s3_bucket' => _execUpdateS3Bucket(args),
+        'noklyr_delete_s3_bucket' => _execDeleteS3Bucket(args),
+        'noklyr_update_external_mcp' => _execUpdateExternalMcp(args),
+        'noklyr_delete_external_mcp' => _execDeleteExternalMcp(args),
         'noklyr_add_snippet' => _execAddSnippet(args),
         'noklyr_ssh_probe_metrics' => _execSshProbe(args),
-        'noklyr_ssh_exec_readonly' || 'noklyr_ssh_exec' =>
-          _execSshCommand(args),
+        'noklyr_ssh_exec_readonly' ||
+        'noklyr_ssh_exec' => _execSshCommand(args),
         'noklyr_run_snippet' => _execRunSnippet(args),
         'noklyr_list_buckets' => _execListBuckets(),
         'noklyr_add_s3_bucket' => _execAddS3Bucket(args),
@@ -353,15 +381,20 @@ class LocalToolsRegistry {
         'noklyr_memory_get' => _execMemoryGet(args),
         'noklyr_memory_set' => _execMemorySet(args),
         'noklyr_schedule_reminder' => _execScheduleReminder(args),
-        'noklyr_schedule_background_check' =>
-          _execScheduleBackgroundCheck(args),
+        'noklyr_schedule_background_check' => _execScheduleBackgroundCheck(
+          args,
+        ),
         'noklyr_list_automations' => _execListAutomations(),
         'noklyr_delete_automation' => _execDeleteAutomation(args),
         'noklyr_create_project' => _execCreateProject(args),
         'noklyr_list_projects' => _execListProjects(),
         'noklyr_create_panel' => _execCreatePanel(args),
+        'noklyr_update_panel' => _execUpdatePanel(args),
         'noklyr_list_panels' => _execListPanels(),
         'noklyr_delete_panel' => _execDeletePanel(args),
+        'noklyr_set_panel_source' => _execSetPanelSource(args),
+        'noklyr_refresh_panel' => _execRefreshPanel(args),
+        'search_docs' => _execSearchDocs(args),
         'noklyr_add_external_mcp' => _execAddExternalMcp(args),
         'noklyr_add_api_connector' => _execAddApiConnector(args),
         'noklyr_github_list_repos' => _execGithubListRepos(args),
@@ -398,7 +431,9 @@ class LocalToolsRegistry {
         'device_open_action' => _execDeviceOpenAction(args),
         'device_vision_ocr' => _execDeviceVisionOcr(args),
         'device_vision_scan_qr' => _execDeviceVisionScanQr(args),
-        'device_vision_extract_entities' => _execDeviceVisionExtractEntities(args),
+        'device_vision_extract_entities' => _execDeviceVisionExtractEntities(
+          args,
+        ),
         'device_vision_generate_qr' => _execDeviceVisionGenerateQr(args),
         'invoke_script' => _execInvokeScript(args),
         'noklyr_create_tool' => _execCreateDynamicTool(args),
@@ -407,9 +442,10 @@ class LocalToolsRegistry {
         'noklyr_create_minigame' => _execCreateMiniGame(args),
         'noklyr_update_minigame' => _execUpdateMiniGame(args),
         'noklyr_delete_minigame' => _execDeleteMiniGame(args),
-        _ => tool.source == HarnessToolSource.dynamicScript
-            ? _execSavedDynamicTool(tool.name, args)
-            : Future.value('Error: Unknown tool ${tool.name}'),
+        _ =>
+          tool.source == HarnessToolSource.dynamicScript
+              ? _execSavedDynamicTool(tool.name, args)
+              : Future.value('Error: Unknown tool ${tool.name}'),
       };
       await onAppStateChanged?.call();
       return result;
@@ -481,20 +517,99 @@ class LocalToolsRegistry {
     });
   }
 
+  /// Persist the host key observed on a successful connection, exactly like the
+  /// interactive terminal does. Without this, the agent path would never pin a
+  /// host key and later MITM checks would be blind.
+  Future<void> _adoptHostKey(SshNode node, String? fingerprint) async {
+    if (fingerprint == null ||
+        fingerprint.isEmpty ||
+        fingerprint == node.hostKeyFingerprint) {
+      return;
+    }
+    await nodesRepository.updateNode(
+      node.copyWith(hostKeyFingerprint: fingerprint),
+    );
+  }
+
+  /// First contact: the key is unknown, so nothing is trusted yet.
+  String _hostKeyFirstSeen(HostKeyFirstSeenException e, SshNode node) =>
+      jsonEncode({
+        'error': 'host_key_unverified',
+        'node': node.label,
+        'node_id': node.id,
+        'host': e.host,
+        'key_type': e.keyType,
+        'actual_fingerprint': e.fingerprint,
+        'is_jump_host': e.isJumpHost,
+        'accept_with': 'noklyr_accept_host_key',
+        'message':
+            'Clé d\'hôte jamais vue pour ${node.label}. Demande à '
+            'l\'utilisateur s\'il l\'accepte, puis appelle '
+            'noklyr_accept_host_key.',
+      });
+
+  /// Machine-readable refusal so the chat (and the model) can offer to trust the
+  /// presented key with `noklyr_accept_host_key` instead of guessing.
+  String _hostKeyRefusal(HostKeyMismatchException e, SshNode node) =>
+      jsonEncode({
+        'error': 'host_key_mismatch',
+        'node': node.label,
+        'node_id': node.id,
+        'host': e.host,
+        'expected_fingerprint': e.expectedFingerprint,
+        'actual_fingerprint': e.actualFingerprint,
+        'is_jump_host': e.isJumpHost,
+        'accept_with': 'noklyr_accept_host_key',
+        'message':
+            'La clé d\'hôte de ${node.label} a changé. Vérifie avec '
+            'l\'utilisateur, puis appelle noklyr_accept_host_key.',
+      });
+
   Future<String> _execSshCommand(Map<String, dynamic> args) async {
     final node = await _findNode(args['node']?.toString() ?? '');
     if (node == null) return 'Error: SSH node not found.';
     final command = args['command']?.toString() ?? '';
     if (command.isEmpty) return 'Error: command is required.';
     final ctx = await nodesRepository.resolveConnectionContext(node);
-    final res = await _sshService.execOneShot(
-      ctx.node,
-      command,
-      key: ctx.key,
-      jumpNode: ctx.jumpNode,
-      jumpKey: ctx.jumpKey,
+    try {
+      final res = await _sshService.execOneShot(
+        ctx.node,
+        command,
+        key: ctx.key,
+        jumpNode: ctx.jumpNode,
+        jumpKey: ctx.jumpKey,
+      );
+      await _adoptHostKey(ctx.node, res.verifiedFingerprint);
+      return 'exit=${res.exitCode} (${res.durationMs}ms)\n${res.combinedOutput}';
+    } on HostKeyFirstSeenException catch (e) {
+      return _hostKeyFirstSeen(e, ctx.node);
+    } on HostKeyMismatchException catch (e) {
+      return _hostKeyRefusal(e, ctx.node);
+    }
+  }
+
+  /// Trust the key currently presented by a node (the "Accepter" of the chat).
+  Future<String> _execAcceptHostKey(Map<String, dynamic> args) async {
+    final ref = _argString(args, 'node') ?? '';
+    final nodeId = await _resolveNodeRef(ref);
+    if (nodeId == null) {
+      return 'Error: unknown node "$ref". Nothing accepted.';
+    }
+    final node = await nodesRepository.getNode(nodeId);
+    if (node == null) return 'Error: node $nodeId not found.';
+    final fingerprint = _argString(args, 'fingerprint') ?? '';
+    if (fingerprint.isEmpty) {
+      return 'Error: fingerprint is required (use the actual_fingerprint of the '
+          'failure). Nothing accepted.';
+    }
+    await nodesRepository.updateNode(
+      node.copyWith(hostKeyFingerprint: fingerprint),
     );
-    return 'exit=${res.exitCode} (${res.durationMs}ms)\n${res.combinedOutput}';
+    return jsonEncode({
+      'accepted': fingerprint,
+      'node': node.label,
+      'node_id': node.id,
+    });
   }
 
   Future<String> _execRunSnippet(Map<String, dynamic> args) async {
@@ -502,18 +617,26 @@ class LocalToolsRegistry {
     if (node == null) return 'Error: SSH node not found.';
     final name = args['snippet_name']?.toString().toLowerCase() ?? '';
     final snippets = await nodesRepository.listSnippetsForNode(node.id);
-    final snippet =
-        snippets.where((s) => s.name.toLowerCase() == name).firstOrNull;
+    final snippet = snippets
+        .where((s) => s.name.toLowerCase() == name)
+        .firstOrNull;
     if (snippet == null) return 'Error: Snippet "$name" not found.';
     final ctx = await nodesRepository.resolveConnectionContext(node);
-    final res = await _sshService.execOneShot(
-      ctx.node,
-      snippet.command,
-      key: ctx.key,
-      jumpNode: ctx.jumpNode,
-      jumpKey: ctx.jumpKey,
-    );
-    return 'exit=${res.exitCode}\n${res.combinedOutput}';
+    try {
+      final res = await _sshService.execOneShot(
+        ctx.node,
+        snippet.command,
+        key: ctx.key,
+        jumpNode: ctx.jumpNode,
+        jumpKey: ctx.jumpKey,
+      );
+      await _adoptHostKey(ctx.node, res.verifiedFingerprint);
+      return 'exit=${res.exitCode}\n${res.combinedOutput}';
+    } on HostKeyFirstSeenException catch (e) {
+      return _hostKeyFirstSeen(e, ctx.node);
+    } on HostKeyMismatchException catch (e) {
+      return _hostKeyRefusal(e, ctx.node);
+    }
   }
 
   Future<String> _execListBuckets() async {
@@ -649,12 +772,14 @@ class LocalToolsRegistry {
     final message = args['message']?.toString().trim() ?? title;
     final inMinutes = int.tryParse(args['in_minutes']?.toString() ?? '');
     final atIso = args['at_iso']?.toString();
-    final repeatMinutes =
-        int.tryParse(args['repeat_minutes']?.toString() ?? '');
+    final repeatMinutes = int.tryParse(
+      args['repeat_minutes']?.toString() ?? '',
+    );
 
     DateTime scheduledAt;
     if (atIso != null && atIso.isNotEmpty) {
-      scheduledAt = DateTime.tryParse(atIso) ??
+      scheduledAt =
+          DateTime.tryParse(atIso) ??
           DateTime.now().add(Duration(minutes: inMinutes ?? 15));
     } else {
       scheduledAt = DateTime.now().add(Duration(minutes: inMinutes ?? 15));
@@ -663,8 +788,9 @@ class LocalToolsRegistry {
     final task = await repo.createTask(
       title: title,
       kind: AutomationKind.reminder,
-      intervalMinutes:
-          (repeatMinutes != null && repeatMinutes > 0) ? repeatMinutes : null,
+      intervalMinutes: (repeatMinutes != null && repeatMinutes > 0)
+          ? repeatMinutes
+          : null,
       nextRunAt: scheduledAt,
       commandOrPrompt: message,
     );
@@ -784,7 +910,9 @@ class LocalToolsRegistry {
     final projects = await repo.listProjects();
     return jsonEncode(
       projects
-          .map((p) => {'id': p.id, 'name': p.name, 'description': p.description})
+          .map(
+            (p) => {'id': p.id, 'name': p.name, 'description': p.description},
+          )
           .toList(),
     );
   }
@@ -809,6 +937,15 @@ class LocalToolsRegistry {
           ?.id;
     }
 
+    final sourceUrl = args['source_url']?.toString().trim();
+    final dataSourceJson = (sourceUrl == null || sourceUrl.isEmpty)
+        ? null
+        : PanelDataSource.encode(
+            url: sourceUrl,
+            path: args['source_path']?.toString(),
+            refreshSeconds: int.tryParse('${args['refresh_seconds']}') ?? 60,
+          );
+
     final panel = await repo.savePanel(
       id: args['id']?.toString(),
       projectId: projectId,
@@ -816,11 +953,23 @@ class LocalToolsRegistry {
       subtitle: args['subtitle']?.toString(),
       kind: kind,
       payloadJson: payloadJson,
+      dataSourceJson: dataSourceJson,
     );
+    // A panel created with a source opens on live data, not on an empty shell.
+    final pulled = dataSourceJson == null
+        ? null
+        : await _pullPanelPayload(
+            (await repo.listPanels())
+                    .where((p) => p.id == panel.id)
+                    .firstOrNull ??
+                panel,
+          );
     return jsonEncode({
       'id': panel.id,
       'title': panel.title,
       'kind': panel.kind.name,
+      'source': ?dataSourceJson,
+      'payload': ?pulled,
     });
   }
 
@@ -835,7 +984,9 @@ class LocalToolsRegistry {
               'id': p.id,
               'project_id': p.projectId,
               'title': p.title,
+              'subtitle': p.subtitle,
               'kind': p.kind.name,
+              'data_source': p.dataSourceJson,
             },
           )
           .toList(),
@@ -853,6 +1004,149 @@ class LocalToolsRegistry {
     if (match == null) return 'Error: Panel "$ref" not found.';
     await repo.deletePanel(match.id);
     return 'Deleted panel "${match.title}".';
+  }
+
+  Future<String> _execSearchDocs(Map<String, dynamic> args) async {
+    return AppDocs.search(args['query']?.toString() ?? '');
+  }
+
+  Future<DashboardPanel?> _findPanel(Map<String, dynamic> args) async {
+    final repo = cockpitRepository;
+    if (repo == null) return null;
+    final ref = args['id_or_title']?.toString().trim().toLowerCase() ?? '';
+    if (ref.isEmpty) return null;
+    final panels = await repo.listPanels();
+    return panels
+        .where((p) => p.id == ref || p.title.toLowerCase() == ref)
+        .firstOrNull;
+  }
+
+  /// Fetches a bound source and stores the payload. Returns null on failure so
+  /// the caller decides how to report it.
+  Future<String?> _pullPanelPayload(DashboardPanel panel) async {
+    final repo = cockpitRepository;
+    final source = PanelDataSource.parse(panel.dataSourceJson);
+    if (repo == null || source == null) return null;
+    try {
+      final payload = await _panelSources.fetchPayload(source);
+      await repo.updatePanelPayload(panel.id, payload);
+      return payload;
+    } on PanelSourceException catch (error) {
+      return 'Error: ${error.message}';
+    } catch (error) {
+      return 'Error: source injoignable ($error)';
+    }
+  }
+
+  Future<String> _execSetPanelSource(Map<String, dynamic> args) async {
+    final repo = cockpitRepository;
+    if (repo == null) return 'Error: Cockpit repository unavailable.';
+    final panel = await _findPanel(args);
+    if (panel == null) {
+      return 'Error: Panel "${args['id_or_title']}" introuvable.';
+    }
+    final url = args['source_url']?.toString().trim();
+    if (url == null || url.isEmpty) {
+      await repo.updatePanelSource(panel.id, null);
+      return jsonEncode({'id': panel.id, 'source': null});
+    }
+    final seconds = int.tryParse('${args['refresh_seconds']}') ?? 60;
+    final json = PanelDataSource.encode(
+      url: url,
+      path: args['source_path']?.toString(),
+      refreshSeconds: seconds,
+    );
+    await repo.updatePanelSource(panel.id, json);
+    // Fetch once so the agent can report the real values immediately.
+    final updated = (await repo.listPanels())
+        .where((p) => p.id == panel.id)
+        .firstOrNull;
+    final pulled = updated == null ? null : await _pullPanelPayload(updated);
+    return jsonEncode({'id': panel.id, 'source': json, 'payload': pulled});
+  }
+
+  Future<String> _execRefreshPanel(Map<String, dynamic> args) async {
+    final panel = await _findPanel(args);
+    if (panel == null) {
+      return 'Error: Panel "${args['id_or_title']}" introuvable.';
+    }
+    if (PanelDataSource.parse(panel.dataSourceJson) == null) {
+      return 'Error: ce panneau n\'a pas de source (utilise '
+          'noklyr_set_panel_source).';
+    }
+    final pulled = await _pullPanelPayload(panel);
+    return jsonEncode({'id': panel.id, 'payload': pulled});
+  }
+
+  /// Edits only the fields supplied; every other property keeps its value.
+  Future<String> _execUpdatePanel(Map<String, dynamic> args) async {
+    final repo = cockpitRepository;
+    if (repo == null) return 'Error: Cockpit repository unavailable.';
+    final panel = await _findPanel(args);
+    if (panel == null) {
+      return 'Error: Panel "${args['id_or_title']}" not found.';
+    }
+
+    final rawTitle = args['title']?.toString().trim();
+    final title = rawTitle == null || rawTitle.isEmpty ? panel.title : rawTitle;
+    final subtitle = args.containsKey('subtitle')
+        ? args['subtitle']?.toString().trim()
+        : panel.subtitle;
+
+    var kind = panel.kind;
+    final rawKind = args['kind']?.toString().trim() ?? '';
+    if (rawKind.isNotEmpty) kind = DashboardPanelKind.fromName(rawKind);
+
+    final rawPayload = args['payload'];
+    final payloadJson = rawPayload == null
+        ? panel.payloadJson
+        : rawPayload is String
+        ? rawPayload
+        : jsonEncode(rawPayload);
+
+    final currentSource = PanelDataSource.parse(panel.dataSourceJson);
+    String? dataSourceJson;
+    if (args['clear_source'] == true) {
+      dataSourceJson = null;
+    } else {
+      final url = args['source_url']?.toString().trim();
+      if (url == null) {
+        dataSourceJson = panel.dataSourceJson;
+      } else if (url.isEmpty) {
+        dataSourceJson = null;
+      } else {
+        // A new endpoint keeps only what was passed; reusing the same URL
+        // keeps its path and polling interval unless they are overridden.
+        final sameUrl = currentSource?.url == url;
+        dataSourceJson = PanelDataSource.encode(
+          url: url,
+          path:
+              args['source_path']?.toString() ??
+              (sameUrl ? currentSource?.path : null),
+          refreshSeconds:
+              int.tryParse('${args['refresh_seconds']}') ??
+              (sameUrl ? currentSource?.refreshSeconds : null) ??
+              60,
+        );
+      }
+    }
+
+    await repo.savePanel(
+      id: panel.id,
+      projectId: panel.projectId,
+      title: title,
+      subtitle: subtitle,
+      kind: kind,
+      payloadJson: payloadJson,
+      dataSourceJson: dataSourceJson,
+    );
+    return jsonEncode({
+      'id': panel.id,
+      'title': title,
+      'kind': kind.name,
+      'source': dataSourceJson,
+      'payload': payloadJson,
+    });
   }
 
   Future<ApiConnector?> _findGithubConnector(Map<String, dynamic> args) async {
@@ -939,10 +1233,84 @@ class LocalToolsRegistry {
   // Agent-Native App Configuration Tools (Add Nodes, Snippets, S3, MCP, APIs)
   // ---------------------------------------------------------------------------
 
+  List<String> _parseTags(dynamic raw) => raw is List
+      ? raw.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+      : (raw?.toString() ?? '')
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+
+  /// Resolve an SSH key by id, exact label, or unique partial label. An empty
+  /// reference keeps the historic behaviour (first key in the vault).
+  Future<SshKeyRecord?> _resolveKeyRef(String? ref) async {
+    final keys = await nodesRepository.listKeys();
+    if (keys.isEmpty) return null;
+    final needle = (ref ?? '').trim();
+    if (needle.isEmpty) return keys.first;
+    for (final k in keys) {
+      if (k.id == needle) return k;
+    }
+    final lower = needle.toLowerCase();
+    final exact = keys.where((k) => k.label.toLowerCase() == lower).toList();
+    if (exact.length == 1) return exact.first;
+    final partial = keys
+        .where((k) => k.label.toLowerCase().contains(lower))
+        .toList();
+    return partial.length == 1 ? partial.first : null;
+  }
+
+  /// Resolve a node by id or unique label (jump hosts).
+  Future<String?> _resolveNodeRef(String? ref) async {
+    final needle = (ref ?? '').trim();
+    if (needle.isEmpty) return null;
+    final nodes = await nodesRepository.listNodes();
+    for (final n in nodes) {
+      if (n.id == needle) return n.id;
+    }
+    final lower = needle.toLowerCase();
+    final exact = nodes.where((n) => n.label.toLowerCase() == lower).toList();
+    if (exact.length == 1) return exact.first.id;
+    final partial = nodes
+        .where((n) => n.label.toLowerCase().contains(lower))
+        .toList();
+    return partial.length == 1 ? partial.first.id : null;
+  }
+
+  SshAccessMode _parseAccessMode(String? raw) =>
+      switch ((raw ?? '').trim().toLowerCase()) {
+        'bastion' || 'jump' || 'jump_host' => SshAccessMode.bastion,
+        'tunnel' ||
+        'reverse_tunnel' ||
+        'reversetunnel' => SshAccessMode.reverseTunnel,
+        _ => SshAccessMode.direct,
+      };
+
+  ToolPolicy? _parseToolPolicy(String? raw) =>
+      switch ((raw ?? '').trim().toLowerCase()) {
+        'auto' => ToolPolicy.auto,
+        'confirm' => ToolPolicy.confirm,
+        'deny' => ToolPolicy.deny,
+        _ => null,
+      };
+
+  SshAuthKind _authKindForKey(SshKeyRecord key) =>
+      key.algorithm.toLowerCase().contains('rsa')
+      ? SshAuthKind.rsaKey
+      : SshAuthKind.ed25519Key;
+
+  String? _argString(Map<String, dynamic> args, String key) {
+    final raw = args[key];
+    if (raw == null) return null;
+    return raw.toString().trim();
+  }
+
+  /// Create an SSH node with the same reach as the manual form: key selection,
+  /// password, jump host, access mode, tunnel port and MCP sharing.
   Future<String> _execAddNode(Map<String, dynamic> args) async {
-    String label = args['label']?.toString().trim() ?? '';
-    String host = args['host']?.toString().trim() ?? '';
-    String username = args['username']?.toString().trim() ?? '';
+    String label = _argString(args, 'label') ?? '';
+    String host = _argString(args, 'host') ?? '';
+    String username = _argString(args, 'username') ?? '';
     int port = int.tryParse(args['port']?.toString() ?? '') ?? 22;
 
     final rawCmd = args['ssh_command']?.toString() ?? '';
@@ -960,32 +1328,575 @@ class LocalToolsRegistry {
     if (username.isEmpty) username = 'root';
     if (label.isEmpty) label = host;
 
-    final tagsRaw = args['tags'];
-    final tags = tagsRaw is List
-        ? tagsRaw.map((e) => e.toString()).toList()
-        : (tagsRaw?.toString() ?? '')
-            .split(',')
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
+    final tags = _parseTags(args['tags']);
+    final authRaw = _argString(args, 'auth')?.toLowerCase();
+    final passwordArg = _argString(args, 'password') ?? '';
+    final keyRef = _argString(args, 'key');
+    final key = await _resolveKeyRef(keyRef);
 
-    final keys = await nodesRepository.listKeys();
-    final created = await nodesRepository.createNode(
+    SshAuthKind authKind;
+    String? sshKeyId;
+    String? password;
+    if (authRaw == 'password' ||
+        (authRaw == null && passwordArg.isNotEmpty && key == null)) {
+      if (passwordArg.isEmpty) {
+        return 'Error: auth=password requires a non-empty "password". '
+            'Nothing was created.';
+      }
+      authKind = SshAuthKind.password;
+      password = passwordArg;
+    } else {
+      if (key == null) {
+        return keyRef == null || keyRef.isEmpty
+            ? 'Error: no SSH key in the vault. Import one with '
+                  'noklyr_save_key, or pass "auth":"password" + "password". '
+                  'Nothing was created.'
+            : 'Error: unknown SSH key "$keyRef". Nothing was created.';
+      }
+      authKind = _authKindForKey(key);
+      sshKeyId = key.id;
+    }
+
+    final accessMode = _parseAccessMode(_argString(args, 'access_mode'));
+    final jumpRef = _argString(args, 'jump_host');
+    final jumpHostNodeId = await _resolveNodeRef(jumpRef);
+    if (jumpRef != null && jumpRef.isNotEmpty && jumpHostNodeId == null) {
+      return 'Error: unknown jump host "$jumpRef". Nothing was created.';
+    }
+    if (accessMode == SshAccessMode.bastion && jumpHostNodeId == null) {
+      return 'Error: access_mode=bastion requires "jump_host". '
+          'Nothing was created.';
+    }
+    final tunnelRemotePort = int.tryParse(
+      _argString(args, 'tunnel_remote_port') ?? '',
+    );
+    if (accessMode == SshAccessMode.reverseTunnel &&
+        (tunnelRemotePort == null || tunnelRemotePort <= 0)) {
+      return 'Error: access_mode=tunnel requires "tunnel_remote_port". '
+          'Nothing was created.';
+    }
+
+    final shareRaw = args['share_with_mcp'];
+    final readonlyPolicy = _parseToolPolicy(
+      _argString(args, 'mcp_readonly_policy'),
+    );
+    final execPolicy = _parseToolPolicy(_argString(args, 'mcp_exec_policy'));
+
+    var created = await nodesRepository.createNode(
       label: label,
       host: host,
       port: port,
       username: username,
-      authKind: keys.isNotEmpty ? SshAuthKind.ed25519Key : SshAuthKind.password,
-      sshKeyId: keys.firstOrNull?.id,
+      authKind: authKind,
+      sshKeyId: sshKeyId,
+      password: password,
       tags: tags,
+      accessMode: accessMode,
+      jumpHostNodeId: jumpHostNodeId,
+      tunnelRemotePort: tunnelRemotePort,
     );
+
+    if (shareRaw != null || readonlyPolicy != null || execPolicy != null) {
+      created = created.copyWith(
+        shareWithMcp: shareRaw == null
+            ? created.shareWithMcp
+            : shareRaw.toString().toLowerCase() == 'true',
+        mcpReadonlyPolicy: readonlyPolicy,
+        mcpExecPolicy: execPolicy,
+      );
+      await nodesRepository.updateNode(created);
+    }
 
     return jsonEncode({
       'id': created.id,
       'label': created.label,
       'endpoint': created.endpointDisplay,
+      'auth': created.authKind.name,
+      'key': created.sshKeyId,
+      'access_mode': created.accessMode.name,
+      'jump_host': created.jumpHostNodeId,
+      'tunnel_remote_port': created.tunnelRemotePort,
       'tags': created.tags,
+      'share_with_mcp': created.shareWithMcp,
     });
+  }
+
+  /// Edit an existing node — same fields as the manual edit screen.
+  Future<String> _execUpdateNode(Map<String, dynamic> args) async {
+    final ref =
+        _argString(args, 'node') ??
+        _argString(args, 'id') ??
+        _argString(args, 'label') ??
+        '';
+    final nodeId = await _resolveNodeRef(ref);
+    if (nodeId == null) {
+      return 'Error: unknown node "$ref" (see noklyr_list_nodes). '
+          'Nothing changed.';
+    }
+    final existing = await nodesRepository.getNode(nodeId);
+    if (existing == null) return 'Error: node $nodeId not found.';
+
+    final label = _argString(args, 'label');
+    final host = _argString(args, 'host');
+    final username = _argString(args, 'username');
+    final port = args.containsKey('port')
+        ? int.tryParse(_argString(args, 'port') ?? '') ?? existing.port
+        : existing.port;
+    final tags = args.containsKey('tags')
+        ? _parseTags(args['tags'])
+        : existing.tags;
+
+    var authKind = existing.authKind;
+    String? sshKeyId = existing.sshKeyId;
+    String? password = existing.password;
+
+    final authRaw = _argString(args, 'auth')?.toLowerCase();
+    final passwordArg = _argString(args, 'password');
+    final keyRef = _argString(args, 'key');
+
+    if (authRaw == 'password') {
+      final next = (passwordArg ?? '').isNotEmpty ? passwordArg : password;
+      if ((next ?? '').isEmpty) {
+        return 'Error: auth=password requires a non-empty "password". '
+            'Nothing changed.';
+      }
+      authKind = SshAuthKind.password;
+      sshKeyId = null;
+      password = next;
+    } else if (keyRef != null && keyRef.isNotEmpty) {
+      final key = await _resolveKeyRef(keyRef);
+      if (key == null) {
+        return 'Error: unknown SSH key "$keyRef". Nothing changed.';
+      }
+      authKind = _authKindForKey(key);
+      sshKeyId = key.id;
+      password = null;
+    } else if (passwordArg != null && passwordArg.isNotEmpty) {
+      authKind = SshAuthKind.password;
+      sshKeyId = null;
+      password = passwordArg;
+    }
+
+    final accessMode = args.containsKey('access_mode')
+        ? _parseAccessMode(_argString(args, 'access_mode'))
+        : existing.accessMode;
+
+    String? jumpHostNodeId = existing.jumpHostNodeId;
+    if (args.containsKey('jump_host')) {
+      final jumpRef = _argString(args, 'jump_host');
+      if (jumpRef == null || jumpRef.isEmpty) {
+        jumpHostNodeId = null;
+      } else {
+        jumpHostNodeId = await _resolveNodeRef(jumpRef);
+        if (jumpHostNodeId == null) {
+          return 'Error: unknown jump host "$jumpRef". Nothing changed.';
+        }
+      }
+    }
+
+    int? tunnelRemotePort = existing.tunnelRemotePort;
+    if (args.containsKey('tunnel_remote_port')) {
+      tunnelRemotePort = int.tryParse(
+        _argString(args, 'tunnel_remote_port') ?? '',
+      );
+    }
+
+    final shareRaw = args['share_with_mcp'];
+    final readonlyPolicy = _parseToolPolicy(
+      _argString(args, 'mcp_readonly_policy'),
+    );
+    final execPolicy = _parseToolPolicy(_argString(args, 'mcp_exec_policy'));
+
+    final updated = SshNode(
+      id: existing.id,
+      label: (label == null || label.isEmpty) ? existing.label : label,
+      host: (host == null || host.isEmpty) ? existing.host : host,
+      port: port,
+      username: (username == null || username.isEmpty)
+          ? existing.username
+          : username,
+      authKind: authKind,
+      sshKeyId: sshKeyId,
+      password: password,
+      tags: tags,
+      hostKeyFingerprint: existing.hostKeyFingerprint,
+      shareWithMcp: shareRaw == null
+          ? existing.shareWithMcp
+          : shareRaw.toString().toLowerCase() == 'true',
+      mcpReadonlyPolicy: readonlyPolicy ?? existing.mcpReadonlyPolicy,
+      mcpExecPolicy: execPolicy ?? existing.mcpExecPolicy,
+      accessMode: accessMode,
+      jumpHostNodeId: jumpHostNodeId,
+      tunnelRemotePort: tunnelRemotePort,
+      createdAt: existing.createdAt,
+    );
+    await nodesRepository.updateNode(updated);
+
+    return jsonEncode({
+      'id': updated.id,
+      'label': updated.label,
+      'endpoint': updated.endpointDisplay,
+      'auth': updated.authKind.name,
+      'key': updated.sshKeyId,
+      'access_mode': updated.accessMode.name,
+      'jump_host': updated.jumpHostNodeId,
+      'tunnel_remote_port': updated.tunnelRemotePort,
+      'tags': updated.tags,
+      'share_with_mcp': updated.shareWithMcp,
+    });
+  }
+
+  Future<String> _execDeleteNode(Map<String, dynamic> args) async {
+    final ref =
+        _argString(args, 'node') ??
+        _argString(args, 'id') ??
+        _argString(args, 'label') ??
+        '';
+    final nodeId = await _resolveNodeRef(ref);
+    if (nodeId == null) {
+      return 'Error: unknown node "$ref". Nothing deleted.';
+    }
+    final existing = await nodesRepository.getNode(nodeId);
+    await nodesRepository.deleteNode(nodeId);
+    return jsonEncode({'deleted': nodeId, 'label': existing?.label});
+  }
+
+  Future<String> _execDeleteSnippet(Map<String, dynamic> args) async {
+    final id = _argString(args, 'id') ?? '';
+    if (id.isEmpty) return 'Error: id is required.';
+    await nodesRepository.deleteSnippet(id);
+    return jsonEncode({'deleted': id});
+  }
+
+  /// Import an SSH private key into the vault.
+  Future<String> _execSaveKey(Map<String, dynamic> args) async {
+    final label = _argString(args, 'label') ?? '';
+    final pem = args['private_key_pem']?.toString() ?? '';
+    if (label.isEmpty || pem.isEmpty) {
+      return 'Error: label and private_key_pem are required.';
+    }
+    final algorithm = _argString(args, 'algorithm')?.toLowerCase() ?? '';
+    final resolved = algorithm.isNotEmpty
+        ? algorithm
+        : (pem.contains('RSA ') ? 'rsa' : 'ed25519');
+    final key = await nodesRepository.saveKey(
+      label: label,
+      algorithm: resolved,
+      privateKeyPem: pem,
+      publicKeyOpenSsh: _argString(args, 'public_key'),
+      fingerprint: _argString(args, 'fingerprint'),
+      passphrase: _argString(args, 'passphrase'),
+    );
+    return jsonEncode({
+      'id': key.id,
+      'label': key.label,
+      'algorithm': key.algorithm,
+    });
+  }
+
+  Future<String> _execDeleteKey(Map<String, dynamic> args) async {
+    final ref = _argString(args, 'id') ?? _argString(args, 'label') ?? '';
+    final key = await _resolveKeyRef(ref);
+    if (key == null) {
+      return 'Error: unknown SSH key "$ref". Nothing deleted.';
+    }
+    await nodesRepository.deleteKey(key.id);
+    return jsonEncode({'deleted': key.id, 'label': key.label});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Assistants, projects, buckets and external MCP servers (full parity)
+  // ---------------------------------------------------------------------------
+
+  Future<AgentEndpoint?> _resolveAssistantRef(String? ref) async {
+    final needles = (ref ?? '').trim().toLowerCase();
+    if (needles.isEmpty) return null;
+    final endpoints = await agentRepository.listEndpoints();
+    for (final e in endpoints) {
+      if (e.id == ref) return e;
+    }
+    final exact = endpoints
+        .where((e) => e.label.toLowerCase() == needles)
+        .toList();
+    if (exact.length == 1) return exact.first;
+    final partial = endpoints
+        .where((e) => e.label.toLowerCase().contains(needles))
+        .toList();
+    return partial.length == 1 ? partial.first : null;
+  }
+
+  Future<NoklyrProject?> _resolveProjectRef(String? ref) async {
+    final cockpit = cockpitRepository;
+    if (cockpit == null) return null;
+    final needle = (ref ?? '').trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    final projects = await cockpit.listProjects();
+    for (final p in projects) {
+      if (p.id == ref) return p;
+    }
+    final exact = projects
+        .where((p) => p.name.toLowerCase() == needle)
+        .toList();
+    if (exact.length == 1) return exact.first;
+    final partial = projects
+        .where((p) => p.name.toLowerCase().contains(needle))
+        .toList();
+    return partial.length == 1 ? partial.first : null;
+  }
+
+  Future<S3Profile?> _resolveProfileRef(String? ref) async {
+    final needle = (ref ?? '').trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    final profiles = await storageRepository.listProfiles();
+    for (final p in profiles) {
+      if (p.id == ref) return p;
+    }
+    final exact = profiles
+        .where((p) => p.label.toLowerCase() == needle)
+        .toList();
+    if (exact.length == 1) return exact.first;
+    final partial = profiles
+        .where((p) => p.label.toLowerCase().contains(needle))
+        .toList();
+    return partial.length == 1 ? partial.first : null;
+  }
+
+  Future<ExternalMcpServer?> _resolveMcpRef(String? ref) async {
+    final needle = (ref ?? '').trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    final servers = await agentRepository.listExternalMcpServers();
+    for (final s in servers) {
+      if (s.id == ref) return s;
+    }
+    final exact = servers
+        .where((s) => s.label.toLowerCase() == needle)
+        .toList();
+    if (exact.length == 1) return exact.first;
+    final partial = servers
+        .where((s) => s.label.toLowerCase().contains(needle))
+        .toList();
+    return partial.length == 1 ? partial.first : null;
+  }
+
+  AgentBackendKind? _parseBackendKind(String? raw) =>
+      switch ((raw ?? '').trim().toLowerCase()) {
+        'openai' ||
+        'openai_compatible' ||
+        'openaicompatible' => AgentBackendKind.openAiCompatible,
+        'anthropic' || 'anthropic_compatible' => AgentBackendKind.anthropic,
+        'local' ||
+        'ondevice' ||
+        'local_on_device' => AgentBackendKind.localOnDevice,
+        'ws' ||
+        'gateway' ||
+        'remote' ||
+        'remote_gateway' => AgentBackendKind.remoteGateway,
+        _ => null,
+      };
+
+  Future<String> _execCreateAssistant(Map<String, dynamic> args) async {
+    final label = _argString(args, 'label') ?? '';
+    if (label.isEmpty) return 'Error: label is required. Nothing created.';
+    final kind =
+        _parseBackendKind(_argString(args, 'kind')) ??
+        AgentBackendKind.openAiCompatible;
+    final baseUrl = _argString(args, 'base_url') ?? '';
+    if (baseUrl.isEmpty && kind != AgentBackendKind.localOnDevice) {
+      return 'Error: base_url is required (except for kind=local).';
+    }
+    final projectRef = _argString(args, 'project');
+    String? projectId;
+    if (projectRef != null && projectRef.isNotEmpty) {
+      final project = await _resolveProjectRef(projectRef);
+      if (project == null) {
+        return 'Error: unknown project "$projectRef". Nothing created.';
+      }
+      projectId = project.id;
+    }
+    final headersRaw = args['extra_headers'];
+    final headers = <String, String>{};
+    if (headersRaw is Map) {
+      headersRaw.forEach((k, v) => headers[k.toString()] = v.toString());
+    }
+    final endpoint = await agentRepository.createEndpoint(
+      label: label,
+      baseUrl: baseUrl.isEmpty ? 'local://device' : baseUrl,
+      kind: kind,
+      model: _argString(args, 'model'),
+      apiKey: _argString(args, 'api_key'),
+      systemPrompt: _argString(args, 'system_prompt'),
+      contextWindow: int.tryParse(_argString(args, 'context_window') ?? ''),
+      enableLocalSshTools:
+          args['enable_ssh_tools']?.toString().toLowerCase() != 'false',
+      enableLocalS3Tools:
+          args['enable_s3_tools']?.toString().toLowerCase() != 'false',
+      enableLocalMemoryTools:
+          args['enable_memory_tools']?.toString().toLowerCase() != 'false',
+      extraHeaders: headers,
+      providerOrder: _parseTags(args['provider_order']),
+      projectId: projectId,
+    );
+    return jsonEncode({
+      'id': endpoint.id,
+      'label': endpoint.label,
+      'kind': endpoint.kind.name,
+      'model': endpoint.model,
+      'project': projectId,
+    });
+  }
+
+  Future<String> _execUpdateAssistant(Map<String, dynamic> args) async {
+    final ref = _argString(args, 'assistant') ?? '';
+    final endpoint = await _resolveAssistantRef(ref);
+    if (endpoint == null) {
+      return 'Error: unknown assistant "$ref". Nothing changed.';
+    }
+    final projectRef = _argString(args, 'project');
+    String? projectId = endpoint.projectId;
+    if (projectRef != null && projectRef.isNotEmpty) {
+      final project = await _resolveProjectRef(projectRef);
+      if (project == null) {
+        return 'Error: unknown project "$projectRef". Nothing changed.';
+      }
+      projectId = project.id;
+    }
+    final headersRaw = args['extra_headers'];
+    Map<String, String>? headers;
+    if (headersRaw is Map) {
+      headers = {};
+      headersRaw.forEach((k, v) => headers![k.toString()] = v.toString());
+    }
+    final updated = endpoint.copyWith(
+      label: _argString(args, 'label'),
+      baseUrl: _argString(args, 'base_url'),
+      kind: _parseBackendKind(_argString(args, 'kind')),
+      model: _argString(args, 'model'),
+      apiKey: _argString(args, 'api_key'),
+      systemPrompt: _argString(args, 'system_prompt'),
+      contextWindow: int.tryParse(_argString(args, 'context_window') ?? ''),
+      extraHeaders: headers,
+      providerOrder: args.containsKey('provider_order')
+          ? _parseTags(args['provider_order'])
+          : null,
+      projectId: projectId,
+    );
+    await agentRepository.updateEndpoint(updated);
+    return jsonEncode({
+      'id': updated.id,
+      'label': updated.label,
+      'kind': updated.kind.name,
+      'model': updated.model,
+      'project': updated.projectId,
+    });
+  }
+
+  Future<String> _execDeleteAssistant(Map<String, dynamic> args) async {
+    final ref = _argString(args, 'assistant') ?? '';
+    final endpoint = await _resolveAssistantRef(ref);
+    if (endpoint == null) {
+      return 'Error: unknown assistant "$ref". Nothing deleted.';
+    }
+    await agentRepository.deleteEndpoint(endpoint.id);
+    return jsonEncode({'deleted': endpoint.id, 'label': endpoint.label});
+  }
+
+  Future<String> _execRenameProject(Map<String, dynamic> args) async {
+    final cockpit = cockpitRepository;
+    if (cockpit == null) return 'Error: cockpit unavailable.';
+    final project = await _resolveProjectRef(_argString(args, 'project') ?? '');
+    if (project == null) {
+      return 'Error: unknown project. Nothing renamed.';
+    }
+    final name = _argString(args, 'name') ?? '';
+    if (name.isEmpty) return 'Error: name is required. Nothing renamed.';
+    await cockpit.renameProject(project.id, name);
+    return jsonEncode({'id': project.id, 'name': name});
+  }
+
+  Future<String> _execDeleteProject(Map<String, dynamic> args) async {
+    final cockpit = cockpitRepository;
+    if (cockpit == null) return 'Error: cockpit unavailable.';
+    final project = await _resolveProjectRef(_argString(args, 'project') ?? '');
+    if (project == null) {
+      return 'Error: unknown project. Nothing deleted.';
+    }
+    await cockpit.deleteProject(project.id);
+    return jsonEncode({'deleted': project.id, 'name': project.name});
+  }
+
+  Future<String> _execUpdateS3Bucket(Map<String, dynamic> args) async {
+    final profile = await _resolveProfileRef(_argString(args, 'bucket') ?? '');
+    if (profile == null) {
+      return 'Error: unknown bucket profile. Nothing changed.';
+    }
+    final shareRaw = args['share_with_mcp'];
+    final updated = profile.copyWith(
+      label: _argString(args, 'label'),
+      endpoint: _argString(args, 'endpoint'),
+      region: _argString(args, 'region'),
+      bucket: _argString(args, 'bucket_name'),
+      accessKeyId: _argString(args, 'access_key_id'),
+      secretAccessKey: _argString(args, 'secret_access_key'),
+      pathStyle: args.containsKey('path_style')
+          ? args['path_style'].toString().toLowerCase() == 'true'
+          : null,
+      shareWithMcp: shareRaw == null
+          ? null
+          : shareRaw.toString().toLowerCase() == 'true',
+      mcpListPolicy: _parseToolPolicy(_argString(args, 'mcp_list_policy')),
+      mcpGetPolicy: _parseToolPolicy(_argString(args, 'mcp_get_policy')),
+      mcpPutPolicy: _parseToolPolicy(_argString(args, 'mcp_put_policy')),
+      mcpDeletePolicy: _parseToolPolicy(_argString(args, 'mcp_delete_policy')),
+    );
+    await storageRepository.updateProfile(updated);
+    return jsonEncode({
+      'id': updated.id,
+      'label': updated.label,
+      'bucket': updated.bucket,
+      'region': updated.region,
+    });
+  }
+
+  Future<String> _execDeleteS3Bucket(Map<String, dynamic> args) async {
+    final profile = await _resolveProfileRef(_argString(args, 'bucket') ?? '');
+    if (profile == null) {
+      return 'Error: unknown bucket profile. Nothing deleted.';
+    }
+    await storageRepository.deleteProfile(profile.id);
+    return jsonEncode({'deleted': profile.id, 'label': profile.label});
+  }
+
+  Future<String> _execUpdateExternalMcp(Map<String, dynamic> args) async {
+    final server = await _resolveMcpRef(_argString(args, 'server') ?? '');
+    if (server == null) {
+      return 'Error: unknown MCP server. Nothing changed.';
+    }
+    final enabledRaw = args['enabled'];
+    final updated = server.copyWith(
+      label: _argString(args, 'label'),
+      url: _argString(args, 'url'),
+      authHeader: _argString(args, 'auth_header'),
+      defaultPolicy: _parseToolPolicy(_argString(args, 'default_policy')),
+      enabled: enabledRaw == null
+          ? null
+          : enabledRaw.toString().toLowerCase() == 'true',
+    );
+    await agentRepository.updateExternalMcpServer(updated);
+    return jsonEncode({
+      'id': updated.id,
+      'label': updated.label,
+      'url': updated.url,
+      'enabled': updated.enabled,
+    });
+  }
+
+  Future<String> _execDeleteExternalMcp(Map<String, dynamic> args) async {
+    final server = await _resolveMcpRef(_argString(args, 'server') ?? '');
+    if (server == null) {
+      return 'Error: unknown MCP server. Nothing deleted.';
+    }
+    await agentRepository.deleteExternalMcpServer(server.id);
+    return jsonEncode({'deleted': server.id, 'label': server.label});
   }
 
   Future<String> _execAddSnippet(Map<String, dynamic> args) async {
@@ -1134,8 +2045,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_ssh_probe_metrics',
-      description:
-          'Fetch agentless uptime, load average, RAM, and root disk usage from an SSH node.',
+      description: 'Fetch agentless uptime, load average, RAM, and root disk usage from an SSH node.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1147,13 +2057,15 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_ssh_exec_readonly',
-      description:
-          'Run a read-only inspection shell command on an SSH node (e.g. df -h, docker ps, journalctl).',
+      description: 'Run a read-only inspection shell command on an SSH node (e.g. df -h, docker ps, journalctl).',
       inputSchema: {
         'type': 'object',
         'properties': {
           'node': {'type': 'string', 'description': 'Node label or ID'},
-          'command': {'type': 'string', 'description': 'Read-only shell command'},
+          'command': {
+            'type': 'string',
+            'description': 'Read-only shell command',
+          },
         },
         'required': ['node', 'command'],
       },
@@ -1167,7 +2079,10 @@ class LocalToolsRegistry {
         'type': 'object',
         'properties': {
           'node': {'type': 'string', 'description': 'Node label or ID'},
-          'command': {'type': 'string', 'description': 'Shell command to execute'},
+          'command': {
+            'type': 'string',
+            'description': 'Shell command to execute',
+          },
         },
         'required': ['node', 'command'],
       },
@@ -1201,7 +2116,10 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
-          'bucket': {'type': 'string', 'description': 'Bucket label, name, or ID'},
+          'bucket': {
+            'type': 'string',
+            'description': 'Bucket label, name, or ID',
+          },
           'prefix': {'type': 'string', 'description': 'Optional folder prefix'},
         },
         'required': ['bucket'],
@@ -1237,14 +2155,16 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_s3_patch_text',
-      description:
-          'Apply a surgical search/replace patch to an existing text/YAML/JSON file in an S3 bucket.',
+      description: 'Apply a surgical search/replace patch to an existing text/YAML/JSON file in an S3 bucket.',
       inputSchema: {
         'type': 'object',
         'properties': {
           'bucket': {'type': 'string'},
           'key': {'type': 'string'},
-          'search': {'type': 'string', 'description': 'Exact substring to replace'},
+          'search': {
+            'type': 'string',
+            'description': 'Exact substring to replace',
+          },
           'replace': {'type': 'string', 'description': 'Replacement text'},
         },
         'required': ['bucket', 'key', 'search', 'replace'],
@@ -1283,8 +2203,7 @@ class LocalToolsRegistry {
   static const _memoryToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_memory_list',
-      description:
-          'List persistent notes saved in the local encrypted Noklyr Vault memory.',
+      description: 'List persistent notes saved in the local encrypted Noklyr Vault memory.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localMemory,
     ),
@@ -1302,8 +2221,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_memory_set',
-      description:
-          'Save a persistent note (user preferences, infra topology, runbooks) in encrypted local memory.',
+      description: 'Save a persistent note (user preferences, infra topology, runbooks) in encrypted local memory.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1319,8 +2237,7 @@ class LocalToolsRegistry {
   static const _automationToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_schedule_reminder',
-      description:
-          'Schedule a local Android notification reminder (one-shot or recurring).',
+      description: 'Schedule a local Android notification reminder (one-shot or recurring).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1345,8 +2262,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_schedule_background_check',
-      description:
-          'Create a periodic background loop task (SSH health check or scheduled AI prompt) that runs via Android WorkManager and sends local notifications.',
+      description: 'Create a periodic background loop task (SSH health check or scheduled AI prompt) that runs via Android WorkManager and sends local notifications.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1385,7 +2301,8 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_delete_automation',
-      description: 'Cancel and delete a reminder or background loop by ID or title.',
+      description:
+          'Cancel and delete a reminder or background loop by ID or title.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1400,7 +2317,8 @@ class LocalToolsRegistry {
   static const _cockpitToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_create_project',
-      description: 'Create a business/infra Project workspace in Noklyr Cockpit.',
+      description:
+          'Create a business/infra Project workspace in Noklyr Cockpit.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1419,8 +2337,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_create_panel',
-      description:
-          'Create or update a native dashboard panel (kpi, lineChart, barChart, or table) directly in Noklyr Cockpit.',
+      description: 'Create a native dashboard panel in Noklyr Cockpit. The payload may be omitted: a panel can start empty and be filled by its live source.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1430,15 +2347,109 @@ class LocalToolsRegistry {
           'subtitle': {'type': 'string'},
           'kind': {
             'type': 'string',
-            'enum': ['kpi', 'lineChart', 'barChart', 'table'],
+            'enum': [
+              'kpi',
+              'lineChart',
+              'barChart',
+              'table',
+              'statusList',
+              'keyValue',
+              'markdown',
+            ],
           },
           'payload': {
             'type': 'object',
-            'description':
-                'KPI: {value, delta, note}; Chart: {unit, points:[{label,value}]}; Table: {columns:[], rows:[[]]}',
+            'description': 'KPI: {value, delta, note}; Chart: {unit, points:[{label,value}]}; Table: {columns:[], rows:[[]]}; statusList: {items:[{label,status,detail}]}; keyValue: {items:[{label,value}]}; markdown: {text}',
+          },
+          'source_url': {
+            'type': 'string',
+            'description': 'Optional live source. JSON endpoint polled to refresh the panel instead of keeping a static payload.',
+          },
+          'source_path': {
+            'type': 'string',
+            'description': 'Optional dot path into the JSON response (e.g. data.metrics, items.0).',
+          },
+          'refresh_seconds': {
+            'type': 'integer',
+            'description': 'Polling interval for source_url (minimum 15).',
           },
         },
-        'required': ['title', 'kind', 'payload'],
+        'required': ['title', 'kind'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_panel',
+      description: 'Edit an existing dashboard panel by ID or title. Only the fields passed are changed; omitted fields keep their current value.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'title': {'type': 'string'},
+          'subtitle': {'type': 'string'},
+          'kind': {
+            'type': 'string',
+            'enum': [
+              'kpi',
+              'lineChart',
+              'barChart',
+              'table',
+              'statusList',
+              'keyValue',
+              'markdown',
+            ],
+          },
+          'payload': {
+            'type': 'object',
+            'description': 'Replaces the whole payload (same shapes as noklyr_create_panel).',
+          },
+          'source_url': {
+            'type': 'string',
+            'description': 'Rebinds the panel to this JSON endpoint. Omit to keep the current source.',
+          },
+          'source_path': {
+            'type': 'string',
+            'description':
+                'Dot path into the JSON response when source_url is given.',
+          },
+          'refresh_seconds': {
+            'type': 'integer',
+            'description': 'Polling interval for source_url (minimum 15).',
+          },
+          'clear_source': {
+            'type': 'boolean',
+            'description':
+                'Set true to unbind the live source and keep the last payload.',
+          },
+        },
+        'required': ['id_or_title'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_set_panel_source',
+      description: 'Bind an existing dashboard panel to a live JSON endpoint, or clear that binding by omitting source_url.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'source_url': {'type': 'string'},
+          'source_path': {'type': 'string'},
+          'refresh_seconds': {'type': 'integer'},
+        },
+        'required': ['id_or_title'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_refresh_panel',
+      description: 'Fetch the live source of a dashboard panel right now and store the new payload.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+        },
+        'required': ['id_or_title'],
       },
       source: HarnessToolSource.localCockpit,
     ),
@@ -1465,7 +2476,8 @@ class LocalToolsRegistry {
   static const _businessApiToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_github_list_repos',
-      description: 'List GitHub repositories accessible with the saved GitHub PAT.',
+      description:
+          'List GitHub repositories accessible with the saved GitHub PAT.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localBusinessApi,
     ),
@@ -1501,8 +2513,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_github_patch_file',
-      description:
-          'Apply a surgical search/replace patch to a file in a GitHub repository and commit it.',
+      description: 'Apply a surgical search/replace patch to a file in a GitHub repository and commit it.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1531,13 +2542,18 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_business_api_fetch',
-      description:
-          'Query a configured Business API connector (Stripe, PayPal, Custom REST JSON) to ingest live data for Cockpit panels.',
+      description: 'Query a configured Business API connector (Stripe, PayPal, Custom REST JSON) to ingest live data for Cockpit panels.',
       inputSchema: {
         'type': 'object',
         'properties': {
-          'connector': {'type': 'string', 'description': 'Connector label or ID'},
-          'path': {'type': 'string', 'description': 'Endpoint path e.g. /balance'},
+          'connector': {
+            'type': 'string',
+            'description': 'Connector label or ID',
+          },
+          'path': {
+            'type': 'string',
+            'description': 'Endpoint path e.g. /balance',
+          },
           'method': {
             'type': 'string',
             'enum': ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
@@ -1552,9 +2568,27 @@ class LocalToolsRegistry {
 
   static const _appManagementToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
+      name: 'search_docs',
+      description: 'Search the built-in Noklyr documentation: what the app can do, the exact payload of each Cockpit panel kind, the Game API used by Mini-Tools, SSH nodes, storage, automations. Call this BEFORE guessing when the user mentions a feature name you do not recognise.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'query': {
+            'type': 'string',
+            'description': 'A feature name or question, e.g. "Game API", "panneau status", "clé d\'hôte".',
+          },
+        },
+        'required': ['query'],
+      },
+      source: HarnessToolSource.localDevice,
+    ),
+    HarnessToolDefinition(
       name: 'noklyr_add_node',
       description:
-          'Add a new SSH server node directly into Noklyr Vault (supports raw ssh_command quick-import or explicit host/user/port).',
+          'Create an SSH server node with full parity with the app form: '
+          'quick-import (ssh_command) or explicit host/user/port, credential '
+          '(vault key by label/id, or password), jump host, access mode '
+          '(direct/bastion/tunnel) and MCP sharing.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1564,7 +2598,44 @@ class LocalToolsRegistry {
           'username': {'type': 'string'},
           'ssh_command': {
             'type': 'string',
-            'description': 'Optional quick import e.g. ssh deploy@100.64.0.12 -p 2222',
+            'description':
+                'Optional quick import e.g. ssh deploy@100.64.0.12 -p 2222',
+          },
+          'auth': {
+            'type': 'string',
+            'enum': ['key', 'password'],
+            'description':
+                'Credential kind. Defaults to key when the vault has '
+                'a key, otherwise password (which then requires "password").',
+          },
+          'key': {
+            'type': 'string',
+            'description': 'Vault key label or id. Defaults to the first key.',
+          },
+          'password': {
+            'type': 'string',
+            'description': 'Password for auth=password.',
+          },
+          'access_mode': {
+            'type': 'string',
+            'enum': ['direct', 'bastion', 'tunnel'],
+            'description':
+                'bastion requires jump_host; tunnel requires '
+                'tunnel_remote_port.',
+          },
+          'jump_host': {
+            'type': 'string',
+            'description': 'Existing node label or id used as jump host.',
+          },
+          'tunnel_remote_port': {'type': 'integer'},
+          'share_with_mcp': {'type': 'boolean'},
+          'mcp_readonly_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+          'mcp_exec_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
           },
           'tags': {'type': 'string', 'description': 'Comma-separated tags'},
         },
@@ -1572,8 +2643,313 @@ class LocalToolsRegistry {
       source: HarnessToolSource.localSsh,
     ),
     HarnessToolDefinition(
+      name: 'noklyr_accept_host_key',
+      description:
+          'Trust the SSH host key currently presented by a node (the app\'s '
+          '"Accepter" for an unknown/changed fingerprint). Use the '
+          'actual_fingerprint returned by a host_key_mismatch failure, then '
+          'retry the command.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'node': {'type': 'string', 'description': 'Node label or id.'},
+          'fingerprint': {
+            'type': 'string',
+            'description':
+                'Fingerprint to pin, e.g. SHA256:… (actual_fingerprint).',
+          },
+        },
+        'required': ['node', 'fingerprint'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_node',
+      description:
+          'Edit an existing SSH node (label, host, port, user, tags, credential, '
+          'jump host, access mode, tunnel port, MCP sharing). Omitted fields are '
+          'left untouched; send an empty jump_host to clear it.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'node': {
+            'type': 'string',
+            'description': 'Node label or id (see noklyr_list_nodes).',
+          },
+          'label': {'type': 'string'},
+          'host': {'type': 'string'},
+          'port': {'type': 'integer'},
+          'username': {'type': 'string'},
+          'tags': {'type': 'string'},
+          'auth': {
+            'type': 'string',
+            'enum': ['key', 'password'],
+          },
+          'key': {'type': 'string'},
+          'password': {'type': 'string'},
+          'access_mode': {
+            'type': 'string',
+            'enum': ['direct', 'bastion', 'tunnel'],
+          },
+          'jump_host': {'type': 'string'},
+          'tunnel_remote_port': {'type': 'integer'},
+          'share_with_mcp': {'type': 'boolean'},
+          'mcp_readonly_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+          'mcp_exec_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+        },
+        'required': ['node'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_node',
+      description: 'Delete an SSH node by label or id.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'node': {'type': 'string', 'description': 'Node label or id.'},
+        },
+        'required': ['node'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_snippet',
+      description: 'Delete an SSH quick snippet by id.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+        },
+        'required': ['id'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_save_key',
+      description:
+          'Import an SSH private key into the vault (same as adding a key in '
+          'the app).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'label': {'type': 'string'},
+          'private_key_pem': {'type': 'string'},
+          'algorithm': {
+            'type': 'string',
+            'description':
+                'ed25519 or rsa. Inferred from the PEM when omitted.',
+          },
+          'public_key': {'type': 'string'},
+          'fingerprint': {'type': 'string'},
+          'passphrase': {'type': 'string'},
+        },
+        'required': ['label', 'private_key_pem'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_key',
+      description: 'Delete an SSH key from the vault by label or id.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+          'label': {'type': 'string'},
+        },
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_create_assistant',
+      description:
+          'Create an assistant (agent endpoint) with the same fields as the app '
+          'form: provider kind, URL, model, API key, system prompt, project, '
+          'extra headers and provider order.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'label': {'type': 'string'},
+          'kind': {
+            'type': 'string',
+            'enum': ['openai', 'anthropic', 'local', 'ws'],
+          },
+          'base_url': {'type': 'string'},
+          'model': {'type': 'string'},
+          'api_key': {'type': 'string'},
+          'system_prompt': {'type': 'string'},
+          'context_window': {'type': 'integer'},
+          'project': {'type': 'string', 'description': 'Project name or id.'},
+          'provider_order': {
+            'type': 'string',
+            'description': 'Comma-separated.',
+          },
+          'extra_headers': {'type': 'object'},
+          'enable_ssh_tools': {'type': 'boolean'},
+          'enable_s3_tools': {'type': 'boolean'},
+          'enable_memory_tools': {'type': 'boolean'},
+        },
+        'required': ['label', 'base_url'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_assistant',
+      description:
+          'Edit an existing assistant. Omitted fields are left untouched.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'assistant': {'type': 'string', 'description': 'Label or id.'},
+          'label': {'type': 'string'},
+          'kind': {
+            'type': 'string',
+            'enum': ['openai', 'anthropic', 'local', 'ws'],
+          },
+          'base_url': {'type': 'string'},
+          'model': {'type': 'string'},
+          'api_key': {'type': 'string'},
+          'system_prompt': {'type': 'string'},
+          'context_window': {'type': 'integer'},
+          'project': {'type': 'string'},
+          'provider_order': {'type': 'string'},
+          'extra_headers': {'type': 'object'},
+        },
+        'required': ['assistant'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_assistant',
+      description: 'Delete an assistant by label or id.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'assistant': {'type': 'string'},
+        },
+        'required': ['assistant'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_rename_project',
+      description: 'Rename a project.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'project': {'type': 'string', 'description': 'Current name or id.'},
+          'name': {'type': 'string'},
+        },
+        'required': ['project', 'name'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_project',
+      description: 'Delete a project. Its assistants and panels are detached, not deleted.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'project': {'type': 'string'},
+        },
+        'required': ['project'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_s3_bucket',
+      description:
+          'Edit an S3 bucket profile (label, endpoint, region, '
+          'bucket, credentials, path style, MCP sharing).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'bucket': {'type': 'string', 'description': 'Profile label or id.'},
+          'label': {'type': 'string'},
+          'endpoint': {'type': 'string'},
+          'region': {'type': 'string'},
+          'bucket_name': {'type': 'string'},
+          'access_key_id': {'type': 'string'},
+          'secret_access_key': {'type': 'string'},
+          'path_style': {'type': 'boolean'},
+          'share_with_mcp': {'type': 'boolean'},
+          'mcp_list_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+          'mcp_get_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+          'mcp_put_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+          'mcp_delete_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+        },
+        'required': ['bucket'],
+      },
+      source: HarnessToolSource.localS3,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_s3_bucket',
+      description: 'Delete an S3 bucket profile.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'bucket': {'type': 'string'},
+        },
+        'required': ['bucket'],
+      },
+      source: HarnessToolSource.localS3,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_external_mcp',
+      description:
+          'Edit an external MCP server (label, url, auth header, '
+          'default policy, enabled).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'server': {'type': 'string', 'description': 'Label or id.'},
+          'label': {'type': 'string'},
+          'url': {'type': 'string'},
+          'auth_header': {'type': 'string'},
+          'default_policy': {
+            'type': 'string',
+            'enum': ['auto', 'confirm', 'deny'],
+          },
+          'enabled': {'type': 'boolean'},
+        },
+        'required': ['server'],
+      },
+      source: HarnessToolSource.externalMcp,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_external_mcp',
+      description: 'Delete an external MCP server.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'server': {'type': 'string'},
+        },
+        'required': ['server'],
+      },
+      source: HarnessToolSource.externalMcp,
+    ),
+    HarnessToolDefinition(
       name: 'noklyr_add_snippet',
-      description: 'Create a global or node-specific SSH quick snippet in Noklyr.',
+      description:
+          'Create a global or node-specific SSH quick snippet in Noklyr.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1610,8 +2986,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_add_external_mcp',
-      description:
-          'Add an external Streamable HTTP MCP server to Noklyr, discover its tools, and attach it to your assistants.',
+      description: 'Add an external Streamable HTTP MCP server to Noklyr, discover its tools, and attach it to your assistants.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1629,8 +3004,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_add_api_connector',
-      description:
-          'Add a GitHub, Stripe, PayPal, or Custom REST API connector into Noklyr Vault.',
+      description: 'Add a GitHub, Stripe, PayPal, or Custom REST API connector into Noklyr Vault.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1737,15 +3111,13 @@ class LocalToolsRegistry {
     final runtime = DynamicToolRuntime.fromName(
       args['runtime']?.toString() ?? 'js',
     );
-    final policy = ToolPolicy.fromName(
-      args['policy']?.toString() ?? 'confirm',
-    );
+    final policy = ToolPolicy.fromName(args['policy']?.toString() ?? 'confirm');
     final rawSchema = args['input_schema'];
     final schemaJson = rawSchema is Map
         ? jsonEncode(rawSchema)
         : (rawSchema is String && rawSchema.trim().isNotEmpty
-            ? rawSchema.trim()
-            : '{"type":"object","properties":{}}');
+              ? rawSchema.trim()
+              : '{"type":"object","properties":{}}');
 
     String? nodeId;
     final nodeRef = args['node']?.toString().trim();
@@ -1756,7 +3128,9 @@ class LocalToolsRegistry {
 
     final created = await repo.upsertTool(
       name: name,
-      description: description.isEmpty ? 'Dynamic ${runtime.label} tool' : description,
+      description: description.isEmpty
+          ? 'Dynamic ${runtime.label} tool'
+          : description,
       runtime: runtime,
       nodeId: nodeId,
       script: script,
@@ -1804,8 +3178,7 @@ class LocalToolsRegistry {
   static const _webAndScriptToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'web_search',
-      description:
-          'Search the web directly (uses Vault SearXNG/Brave/Tavily if configured, else zero-config DuckDuckGo). Returns titles, URLs, and snippets.',
+      description: 'Search the web directly (uses Vault SearXNG/Brave/Tavily if configured, else zero-config DuckDuckGo). Returns titles, URLs, and snippets.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1818,15 +3191,15 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'web_scrape',
-      description:
-          'Fetch and extract readable Markdown/text from a URL. Automatically falls back to headless Android WebView for JS/SPA pages, or force with render_js=true.',
+      description: 'Fetch and extract readable Markdown/text from a URL. Automatically falls back to headless Android WebView for JS/SPA pages, or force with render_js=true.',
       inputSchema: {
         'type': 'object',
         'properties': {
           'url': {'type': 'string'},
           'render_js': {
             'type': 'boolean',
-            'description': 'Force headless WebView JS rendering for SPA/JS pages',
+            'description':
+                'Force headless WebView JS rendering for SPA/JS pages',
           },
           'selector': {
             'type': 'string',
@@ -1834,7 +3207,8 @@ class LocalToolsRegistry {
           },
           'wait_ms': {
             'type': 'integer',
-            'description': 'Optional wait time in ms after page load (default 1200)',
+            'description':
+                'Optional wait time in ms after page load (default 1200)',
           },
         },
         'required': ['url'],
@@ -1843,14 +3217,19 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'local_translate',
-      description:
-          'Translate text locally on-device using ML Kit neural translation (free, offline, zero LLM tokens).',
+      description: 'Translate text locally on-device using ML Kit neural translation (free, offline, zero LLM tokens).',
       inputSchema: {
         'type': 'object',
         'properties': {
           'text': {'type': 'string'},
-          'target_language': {'type': 'string', 'description': 'e.g. English, French, Spanish'},
-          'source_language': {'type': 'string', 'description': 'Auto or language name'},
+          'target_language': {
+            'type': 'string',
+            'description': 'e.g. English, French, Spanish',
+          },
+          'source_language': {
+            'type': 'string',
+            'description': 'Auto or language name',
+          },
         },
         'required': ['text', 'target_language'],
       },
@@ -1858,8 +3237,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'invoke_script',
-      description:
-          'Execute a dynamic one-shot script: runtime="js" (local V8/WebView sandbox with fetch/JSON/async), runtime="sh" (local Android /system/bin/sh sandbox), or runtime="ssh" (ephemeral Bash/Python on an SSH node).',
+      description: 'Execute a dynamic one-shot script: runtime="js" (local V8/WebView sandbox with fetch/JSON/async), runtime="sh" (local Android /system/bin/sh sandbox), or runtime="ssh" (ephemeral Bash/Python on an SSH node).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1887,8 +3265,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_create_tool',
-      description:
-          'Persist a reusable dynamic script (js, sh, or ssh) in the encrypted Vault as a first-class Agent tool for all future conversations.',
+      description: 'Persist a reusable dynamic script (js, sh, or ssh) in the encrypted Vault as a first-class Agent tool for all future conversations.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -1965,7 +3342,10 @@ class LocalToolsRegistry {
     if (path.isEmpty) return 'Error: path is required.';
     final res = await _deviceHarness.readTextFile(
       path: path,
-      maxChars: ((args['max_chars'] as num?)?.toInt() ?? 16000).clamp(256, 64000),
+      maxChars: ((args['max_chars'] as num?)?.toInt() ?? 16000).clamp(
+        256,
+        64000,
+      ),
     );
     return jsonEncode(res);
   }
@@ -1989,11 +3369,13 @@ class LocalToolsRegistry {
 
   Future<String> _execDeviceCalendarEvents(Map<String, dynamic> args) async {
     final now = DateTime.now();
-    final startMs = DeviceHarnessService.parseIsoToEpochMs(
+    final startMs =
+        DeviceHarnessService.parseIsoToEpochMs(
           args['start_iso'] ?? args['start_ms'],
         ) ??
         now.millisecondsSinceEpoch;
-    final endMs = DeviceHarnessService.parseIsoToEpochMs(
+    final endMs =
+        DeviceHarnessService.parseIsoToEpochMs(
           args['end_iso'] ?? args['end_ms'],
         ) ??
         now.add(const Duration(days: 7)).millisecondsSinceEpoch;
@@ -2017,7 +3399,8 @@ class LocalToolsRegistry {
       return 'Error: valid start_iso (ISO-8601) or start_ms is required.';
     }
     final durationMin = (args['duration_minutes'] as num?)?.toInt() ?? 60;
-    final endMs = DeviceHarnessService.parseIsoToEpochMs(
+    final endMs =
+        DeviceHarnessService.parseIsoToEpochMs(
           args['end_iso'] ?? args['end_ms'],
         ) ??
         (startMs + durationMin * 60 * 1000);
@@ -2078,8 +3461,10 @@ class LocalToolsRegistry {
       busyEvents: busy,
       minDurationMinutes:
           ((args['min_duration_minutes'] as num?)?.toInt() ?? 30).clamp(5, 720),
-      dayStartHour:
-          ((args['day_start_hour'] as num?)?.toInt() ?? 8).clamp(0, 23),
+      dayStartHour: ((args['day_start_hour'] as num?)?.toInt() ?? 8).clamp(
+        0,
+        23,
+      ),
       dayEndHour: ((args['day_end_hour'] as num?)?.toInt() ?? 20).clamp(1, 24),
       limit: ((args['limit'] as num?)?.toInt() ?? 20).clamp(1, 50),
     );
@@ -2164,12 +3549,20 @@ class LocalToolsRegistry {
   Future<String> _execDeviceSetAlarm(Map<String, dynamic> args) async {
     final hour = (args['hour'] as num?)?.toInt();
     final minutes = (args['minutes'] as num?)?.toInt();
-    if (hour == null || hour < 0 || hour > 23 || minutes == null || minutes < 0 || minutes > 59) {
+    if (hour == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minutes == null ||
+        minutes < 0 ||
+        minutes > 59) {
       return 'Error: valid hour (0-23) and minutes (0-59) are required.';
     }
     final rawDays = args['days'];
     final days = rawDays is List
-        ? [for (final d in rawDays) if (d is num) d.toInt()]
+        ? [
+            for (final d in rawDays)
+              if (d is num) d.toInt(),
+          ]
         : null;
     final res = await _deviceHarness.setAlarm(
       hour: hour,
@@ -2199,7 +3592,10 @@ class LocalToolsRegistry {
   Future<String> _execDeviceSetVolume(Map<String, dynamic> args) async {
     final stream = args['stream']?.toString().trim().toLowerCase() ?? 'media';
     final percent = ((args['percent'] as num?)?.toInt() ?? 50).clamp(0, 100);
-    final res = await _deviceHarness.setVolume(stream: stream, percent: percent);
+    final res = await _deviceHarness.setVolume(
+      stream: stream,
+      percent: percent,
+    );
     return jsonEncode(res);
   }
 
@@ -2303,22 +3699,19 @@ class LocalToolsRegistry {
   static const _deviceToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'device_audit_overview',
-      description:
-          'Audit this Android phone locally: OS & security patch level, battery, RAM, storage quota + authorized SAF folders, active Wi-Fi/Cellular/VPN network transports, and granted Noklyr permissions.',
+      description: 'Audit this Android phone locally: OS & security patch level, battery, RAM, storage quota + authorized SAF folders, active Wi-Fi/Cellular/VPN network transports, and granted Noklyr permissions.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localDevice,
     ),
     HarnessToolDefinition(
       name: 'device_files_roots',
-      description:
-          'List user-authorized SAF storage directories (with label, uri, writable flag) available for reading and writing files.',
+      description: 'List user-authorized SAF storage directories (with label, uri, writable flag) available for reading and writing files.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localDevice,
     ),
     HarnessToolDefinition(
       name: 'device_files_list',
-      description:
-          'List authorized SAF roots (path="") or files and subdirectories inside an authorized SAF directory (e.g. "Documents" or "Download/notes").',
+      description: 'List authorized SAF roots (path="") or files and subdirectories inside an authorized SAF directory (e.g. "Documents" or "Download/notes").',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2330,8 +3723,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_files_search',
-      description:
-          'Search files across authorized SAF folders by filename substring, extension (e.g. "pdf", "md", "log"), or minimum size in bytes.',
+      description: 'Search files across authorized SAF folders by filename substring, extension (e.g. "pdf", "md", "log"), or minimum size in bytes.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2346,7 +3738,8 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_files_read_text',
-      description: 'Read a text/config/log file inside an authorized SAF folder.',
+      description:
+          'Read a text/config/log file inside an authorized SAF folder.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2359,8 +3752,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_files_write_text',
-      description:
-          'Create, overwrite, or append text into a file inside phone user storage (requires approval).',
+      description: 'Create, overwrite, or append text into a file inside phone user storage (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2380,8 +3772,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_calendar_events',
-      description:
-          'List Android calendar events between start_iso and end_iso (defaults to next 7 days).',
+      description: 'List Android calendar events between start_iso and end_iso (defaults to next 7 days).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2394,8 +3785,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_calendar_create_event',
-      description:
-          'Create an event directly in the user Android Calendar via CalendarContract (requires approval). Accepts ISO-8601 start_iso (e.g. "2026-12-05T14:00:00") and optional duration_minutes or end_iso.',
+      description: 'Create an event directly in the user Android Calendar via CalendarContract (requires approval). Accepts ISO-8601 start_iso (e.g. "2026-12-05T14:00:00") and optional duration_minutes or end_iso.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2415,8 +3805,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_calendar_search',
-      description:
-          'Search Android calendar events by keyword in title, description, or location over a date range (defaults -30d to +90d).',
+      description: 'Search Android calendar events by keyword in title, description, or location over a date range (defaults -30d to +90d).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2430,8 +3819,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_calendar_free_slots',
-      description:
-          'Compute free availability slots between start_iso and end_iso inside daily hours (day_start_hour..day_end_hour) avoiding busy events.',
+      description: 'Compute free availability slots between start_iso and end_iso inside daily hours (day_start_hour..day_end_hour) avoiding busy events.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2447,8 +3835,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_calendar_update_event',
-      description:
-          'Update an existing Android Calendar event by event_id (requires approval).',
+      description: 'Update an existing Android Calendar event by event_id (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2478,8 +3865,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_contacts_search',
-      description:
-          'Search phone contacts via ContactsContract by name, phone number, email, organization, or note.',
+      description: 'Search phone contacts via ContactsContract by name, phone number, email, organization, or note.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2491,8 +3877,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_contacts_upsert',
-      description:
-          'Create a new phone contact or append phone/email/note details to an existing contact_id (requires approval).',
+      description: 'Create a new phone contact or append phone/email/note details to an existing contact_id (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2508,22 +3893,19 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_location_current',
-      description:
-          'Read the current foreground GPS/network phone location plus reverse-geocoded street address, city, postal code, and country.',
+      description: 'Read the current foreground GPS/network phone location plus reverse-geocoded street address, city, postal code, and country.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localDevice,
     ),
     HarnessToolDefinition(
       name: 'device_clipboard_read',
-      description:
-          'Read the current text in the Android clipboard (works when Noklyr is in the foreground).',
+      description: 'Read the current text in the Android clipboard (works when Noklyr is in the foreground).',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localDevice,
     ),
     HarnessToolDefinition(
       name: 'device_clipboard_write',
-      description:
-          'Copy text into the Android clipboard (requires approval).',
+      description: 'Copy text into the Android clipboard (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2535,8 +3917,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_set_alarm',
-      description:
-          'Configure an Android Clock alarm at hour (0-23) and minutes (0-59) via AlarmClock intent (requires approval).',
+      description: 'Configure an Android Clock alarm at hour (0-23) and minutes (0-59) via AlarmClock intent (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2554,8 +3935,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_set_timer',
-      description:
-          'Start an Android Clock countdown timer for seconds > 0 (requires approval).',
+      description: 'Start an Android Clock countdown timer for seconds > 0 (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2568,8 +3948,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_set_flashlight',
-      description:
-          'Turn the phone back camera flashlight / torch on or off (requires approval).',
+      description: 'Turn the phone back camera flashlight / torch on or off (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2581,8 +3960,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_set_volume',
-      description:
-          'Set an Android audio stream volume (media, ring, alarm, notification) to percent 0-100 (requires approval).',
+      description: 'Set an Android audio stream volume (media, ring, alarm, notification) to percent 0-100 (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2598,8 +3976,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_open_action',
-      description:
-          'Open a user-facing Android system action intent (requires approval): maps ("geo:0,0?q="), dial, sms draft, email draft, whatsapp message link, or http(s) url.',
+      description: 'Open a user-facing Android system action intent (requires approval): maps ("geo:0,0?q="), dial, sms draft, email draft, whatsapp message link, or http(s) url.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2617,8 +3994,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_vision_ocr',
-      description:
-          'Extract text on-device using ML Kit OCR from an image inside an authorized SAF folder or app cache (scripts: latin, japanese, chinese, korean).',
+      description: 'Extract text on-device using ML Kit OCR from an image inside an authorized SAF folder or app cache (scripts: latin, japanese, chinese, korean).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2634,8 +4010,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_vision_scan_qr',
-      description:
-          'Scan QR codes and barcodes on-device from an image inside an authorized SAF folder or app cache.',
+      description: 'Scan QR codes and barcodes on-device from an image inside an authorized SAF folder or app cache.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2647,8 +4022,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_vision_extract_entities',
-      description:
-          'Extract structured entities (dates/times, URLs, emails, phone numbers, addresses, IBANs, money) on-device using ML Kit NLP.',
+      description: 'Extract structured entities (dates/times, URLs, emails, phone numbers, addresses, IBANs, money) on-device using ML Kit NLP.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2660,8 +4034,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'device_vision_generate_qr',
-      description:
-          'Generate a QR code PNG locally and save it to output_path (SAF path) or app cache (requires approval).',
+      description: 'Generate a QR code PNG locally and save it to output_path (SAF path) or app cache (requires approval).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -2782,8 +4155,7 @@ class LocalToolsRegistry {
   static const _miniGameToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_list_minigames',
-      description:
-          'List all HTML5 Mini-Games and interactive Mini-Apps saved in Mini-Tools.',
+      description: 'List all HTML5 Mini-Games and interactive Mini-Apps saved in Mini-Tools.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localCockpit,
     ),
@@ -2808,7 +4180,8 @@ class LocalToolsRegistry {
           },
           'html_code': {
             'type': 'string',
-            'description': 'Complete offline HTML5 document starting with <!doctype html>',
+            'description':
+                'Complete offline HTML5 document starting with <!doctype html>',
           },
         },
         'required': ['title', 'html_code'],

@@ -18,12 +18,14 @@ class TurnActivityView extends StatefulWidget {
     required this.assistantName,
     this.footerMeta,
     required this.onApprovalDecision,
+    this.onAcceptHostKey,
   });
 
   final AssistantTurnTimelineItem turn;
   final String assistantName;
   final String? footerMeta;
   final void Function(AgentMessage approval, bool approved) onApprovalDecision;
+  final void Function(String node, String fingerprint)? onAcceptHostKey;
 
   @override
   State<TurnActivityView> createState() => _TurnActivityViewState();
@@ -108,7 +110,11 @@ class _TurnActivityViewState extends State<TurnActivityView> {
     if (msg.toolName == CodeModeCatalog.searchToolName) {
       return SearchToolsPill(key: ValueKey(msg.id), message: msg);
     }
-    return CollapsibleToolInspector(key: ValueKey(msg.id), message: msg);
+    return CollapsibleToolInspector(
+      key: ValueKey(msg.id),
+      message: msg,
+      onAcceptHostKey: widget.onAcceptHostKey,
+    );
   }
 
   @override

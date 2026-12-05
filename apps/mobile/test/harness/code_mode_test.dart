@@ -883,7 +883,7 @@ data: [DONE]
       expect(toolRow.toolOutput, contains('max_tokens'));
     });
 
-    test('Classic mode delegates full catalog with null systemPromptSuffix', () async {
+    test('Classic mode delegates full catalog with the AppDocs suffix', () async {
       final classicEp = ep.copyWith(toolCallingMode: ToolCallingMode.classic);
       final inner = _MockToolHost(
         tools: tools,
@@ -916,7 +916,9 @@ data: [DONE]
         RunOutcome.completed,
       );
       expect(models.passedTools.first.length, tools.length);
-      expect(models.passedSuffixes.first, isNull);
+      // Le catalogue est complet, et le suffixe AppDocs accompagne desormais
+      // chaque tour y compris en mode classique (vocabulaire de l'app).
+      expect(models.passedSuffixes.first, contains('search_docs'));
       expect(inner.executed.single.$1, 'noklyr_list_nodes');
     });
   });

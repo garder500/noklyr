@@ -98,7 +98,10 @@ class _QrHubViewState extends State<QrHubView> {
 
   Future<void> _generateQr() async {
     final text = _genCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      setState(() => _error = 'Saisissez d’abord un texte ou une URL à encoder.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;

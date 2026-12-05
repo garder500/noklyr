@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 
@@ -23,6 +24,7 @@ class AutomationsView extends StatelessWidget {
     AutomationKind kind = AutomationKind.reminder;
     String? selectedNodeId = nodesViewModel.allNodes.firstOrNull?.id;
     NotifyCondition notifyCond = NotifyCondition.onFailure;
+    String? dialogError;
 
     await showDialog<void>(
       context: context,
@@ -85,30 +87,46 @@ class AutomationsView extends StatelessWidget {
                         child: OutlinedButton.icon(
                           onPressed: () async {
                             final mlKit = MlKitToolsService();
-                            try {
-                              final spoken =
-                                  await mlKit.listenOnce(locale: 'fr-FR');
-                              if (spoken.isEmpty) return;
-                              bodyCtrl.text = spoken;
-                              if (titleCtrl.text.trim().isEmpty) {
-                                titleCtrl.text = spoken.length > 36
-                                    ? '${spoken.substring(0, 36)}...'
-                                    : spoken;
-                              }
-                              final entities =
-                                  await mlKit.extractEntities(spoken);
-                              final dt = entities
-                                  .where((e) => e.timestampMs != null)
-                                  .firstOrNull;
-                              if (dt?.timestampMs != null) {
-                                final diff = DateTime.fromMillisecondsSinceEpoch(
-                                  dt!.timestampMs!,
-                                ).difference(DateTime.now()).inMinutes;
-                                if (diff > 0) {
-                                  minutesCtrl.text = '$diff';
+                            await runGuarded(
+                              ctx,
+                              () async {
+                                final spoken =
+                                    await mlKit.listenOnce(locale: 'fr-FR');
+                                if (spoken.trim().isEmpty) {
+                                  if (!ctx.mounted) return;
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Aucune parole détectée : réessayez '
+                                        'en dictant plus près du micro.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
                                 }
-                              }
-                            } catch (_) {}
+                                bodyCtrl.text = spoken;
+                                if (titleCtrl.text.trim().isEmpty) {
+                                  titleCtrl.text = spoken.length > 36
+                                      ? '${spoken.substring(0, 36)}...'
+                                      : spoken;
+                                }
+                                final entities =
+                                    await mlKit.extractEntities(spoken);
+                                final dt = entities
+                                    .where((e) => e.timestampMs != null)
+                                    .firstOrNull;
+                                if (dt?.timestampMs != null) {
+                                  final diff =
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                    dt!.timestampMs!,
+                                  ).difference(DateTime.now()).inMinutes;
+                                  if (diff > 0) {
+                                    minutesCtrl.text = '$diff';
+                                  }
+                                }
+                              },
+                              errorPrefix: 'Dictée impossible',
+                            );
                           },
                           icon: const Icon(Icons.mic_none, size: 15),
                           label: const Text('Dictate'),
@@ -120,22 +138,47 @@ class AutomationsView extends StatelessWidget {
                           onPressed: () async {
                             final raw =
                                 '${titleCtrl.text} ${bodyCtrl.text}'.trim();
-                            if (raw.isEmpty) return;
+                            if (raw.isEmpty) {
+                              setModalState(
+                                () => dialogError =
+                                    'Renseignez un titre ou un message avant '
+                                    'l’analyse de date.',
+                              );
+                              return;
+                            }
                             final mlKit = MlKitToolsService();
-                            try {
-                              final entities = await mlKit.extractEntities(raw);
-                              final dt = entities
-                                  .where((e) => e.timestampMs != null)
-                                  .firstOrNull;
-                              if (dt?.timestampMs != null) {
-                                final diff = DateTime.fromMillisecondsSinceEpoch(
+                            await runGuarded(
+                              ctx,
+                              () async {
+                                final entities =
+                                    await mlKit.extractEntities(raw);
+                                final dt = entities
+                                    .where((e) => e.timestampMs != null)
+                                    .firstOrNull;
+                                if (dt?.timestampMs == null) {
+                                  if (!ctx.mounted) return;
+                                  setModalState(
+                                    () => dialogError =
+                                        'Aucune date reconnue dans le texte.',
+                                  );
+                                  return;
+                                }
+                                final diff =
+                                    DateTime.fromMillisecondsSinceEpoch(
                                   dt!.timestampMs!,
                                 ).difference(DateTime.now()).inMinutes;
                                 if (diff > 0) {
                                   minutesCtrl.text = '$diff';
+                                  setModalState(() => dialogError = null);
+                                } else {
+                                  setModalState(
+                                    () => dialogError =
+                                        'La date détectée est déjà passée.',
+                                  );
                                 }
-                              }
-                            } catch (_) {}
+                              },
+                              errorPrefix: 'Analyse de date impossible',
+                            );
                           },
                           icon: const Icon(Icons.schedule, size: 15),
                           label: const Text('Auto-Date'),
@@ -185,6 +228,15 @@ class AutomationsView extends StatelessWidget {
                           : NotifyCondition.always,
                     ),
                   ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      dialogError!,
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                    ),
+                  ],
                 ],
               ],
             ),

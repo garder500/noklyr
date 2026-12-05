@@ -7,6 +7,7 @@ import 'package:noklyr/data/harness/local_meta_router.dart';
 import 'package:noklyr/data/harness/loop_guard.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/services/app_docs.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/tool_router.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
@@ -79,8 +80,9 @@ class RunFinished extends RunEvent {
 ///   [resume] works from a fresh engine after the app was killed.
 /// - [stop] always ends the run with [RunOutcome.stopped].
 /// Builds optional dynamic context appended to remote assistants' system prompt.
-typedef RuntimeContextProvider =
-    Future<String?> Function(AgentEndpoint endpoint);
+typedef RuntimeContextProvider = Future<String?> Function(
+  AgentEndpoint endpoint,
+);
 
 class HarnessEngine {
   HarnessEngine({
@@ -123,7 +125,7 @@ class HarnessEngine {
   void Function(RunEvent)? _activeEmit;
   final List<void Function()> _activeCancels = [];
   final Map<String, ({Completer<bool> completer, AgentMessage card})>
-      _liveApprovals = {};
+  _liveApprovals = {};
 
   bool get isRunning => _running;
 
@@ -136,8 +138,9 @@ class HarnessEngine {
     final entry = _liveApprovals.remove(approvalMessageId);
     if (entry == null) return false;
     final decided = entry.card.copyWith(
-      approvalStatus:
-          approved ? ApprovalStatus.approved : ApprovalStatus.denied,
+      approvalStatus: approved
+          ? ApprovalStatus.approved
+          : ApprovalStatus.denied,
     );
     await repository.updateMessage(decided);
     _activeEmit?.call(RunMessage(decided));
@@ -415,13 +418,12 @@ class HarnessEngine {
             runtimeContext != null)
         ? await runtimeContext!(endpoint)
         : null;
-    final suffixParts = <String>[
-      if (toolSuffix != null && toolSuffix.trim().isNotEmpty)
-        toolSuffix.trim(),
-      if (runtimeSuffix != null && runtimeSuffix.trim().isNotEmpty)
-        runtimeSuffix.trim(),
-    ];
-    final systemSuffix = suffixParts.isEmpty ? null : suffixParts.join('\n\n');
+    // Always carries the app's own vocabulary ("Game API", "panel", "node"),
+    // then whatever the tool host and the runtime add.
+    final systemSuffix = AppDocs.composeSuffix(
+      toolSuffix: toolSuffix,
+      runtimeSuffix: runtimeSuffix,
+    );
     final int? stepCap = endpoint.maxSteps > 0 ? endpoint.maxSteps : null;
     final guard = LoopGuard();
 
@@ -703,13 +705,7 @@ class HarnessEngine {
               hasEmittedReasoningDone = true;
               final encoded = jsonEncode({'field': field, 'text': text});
               onReasoning?.call(encoded);
-              emit(
-                RunThinking(
-                  stepId: stepId,
-                  text: text,
-                  isStreaming: false,
-                ),
-              );
+              emit(RunThinking(stepId: stepId, text: text, isStreaming: false));
             case AgentErrorEvent(:final message):
               onError(message);
             case AgentDoneEvent(:final stopReason):
@@ -967,35 +963,36 @@ class HarnessEngine {
               await repository.updateMessage(row);
               emit(RunMessage(row));
             },
-            requestApproval: ({
-              required String toolName,
-              required String inputJson,
-              String? target,
-            }) async {
-              final liveId = 'live_${_uuid.v4()}';
-              final card = await repository.saveMessage(
-                endpointId: endpoint.id,
-                conversationId: conversationId,
-                role: AgentMessageRole.approval,
-                content: toolName,
-                toolCallId: null,
-                toolName: toolName,
-                toolTarget: target,
-                toolInput: inputJson,
-                approvalId: liveId,
-                approvalStatus: ApprovalStatus.pending,
-                stepId: stepId,
-                reasoningJson: reasoningJson,
-              );
-              final completer = Completer<bool>();
-              _liveApprovals[card.id] = (completer: completer, card: card);
-              emit(RunMessage(card));
-              try {
-                return await completer.future;
-              } finally {
-                _liveApprovals.remove(card.id);
-              }
-            },
+            requestApproval:
+                ({
+                  required String toolName,
+                  required String inputJson,
+                  String? target,
+                }) async {
+                  final liveId = 'live_${_uuid.v4()}';
+                  final card = await repository.saveMessage(
+                    endpointId: endpoint.id,
+                    conversationId: conversationId,
+                    role: AgentMessageRole.approval,
+                    content: toolName,
+                    toolCallId: null,
+                    toolName: toolName,
+                    toolTarget: target,
+                    toolInput: inputJson,
+                    approvalId: liveId,
+                    approvalStatus: ApprovalStatus.pending,
+                    stepId: stepId,
+                    reasoningJson: reasoningJson,
+                  );
+                  final completer = Completer<bool>();
+                  _liveApprovals[card.id] = (completer: completer, card: card);
+                  emit(RunMessage(card));
+                  try {
+                    return await completer.future;
+                  } finally {
+                    _liveApprovals.remove(card.id);
+                  }
+                },
           ),
         );
       } else {

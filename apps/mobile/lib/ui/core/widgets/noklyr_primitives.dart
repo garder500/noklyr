@@ -42,11 +42,7 @@ class NoklyrSurfaceCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: onTap == null
             ? inner
-            : InkWell(
-                borderRadius: radius,
-                onTap: onTap,
-                child: inner,
-              ),
+            : InkWell(borderRadius: radius, onTap: onTap, child: inner),
       ),
     );
   }
@@ -54,11 +50,7 @@ class NoklyrSurfaceCard extends StatelessWidget {
 
 /// Crisp uppercase section header with optional trailing label or widget.
 class NoklyrSectionHeader extends StatelessWidget {
-  const NoklyrSectionHeader({
-    super.key,
-    required this.title,
-    this.trailing,
-  });
+  const NoklyrSectionHeader({super.key, required this.title, this.trailing});
 
   final String title;
   final Widget? trailing;
@@ -72,10 +64,10 @@ class NoklyrSectionHeader extends StatelessWidget {
           Expanded(
             child: Text(
               title.toUpperCase(),
-              style: NoklyrTheme.monoStyle(context, fontSize: 10.5).copyWith(
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.7,
-              ),
+              style: NoklyrTheme.monoStyle(
+                context,
+                fontSize: 10.5,
+              ).copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.7),
             ),
           ),
           ?trailing,
@@ -168,10 +160,10 @@ class NoklyrStatusPill extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: NoklyrTheme.monoStyle(context, fontSize: 10.5).copyWith(
-                color: fg,
-                fontWeight: FontWeight.w600,
-              ),
+              style: NoklyrTheme.monoStyle(
+                context,
+                fontSize: 10.5,
+              ).copyWith(color: fg, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -205,8 +197,8 @@ class NoklyrModalSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
-    final safeMaxHeight =
-        ((screenH - viewInsetsBottom) * maxHeightFactor).clamp(180.0, screenH);
+    final safeMaxHeight = ((screenH - viewInsetsBottom) * maxHeightFactor)
+        .clamp(180.0, screenH);
 
     return SafeArea(
       top: false,
@@ -214,14 +206,31 @@ class NoklyrModalSheet extends StatelessWidget {
         padding: EdgeInsets.only(bottom: viewInsetsBottom),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: safeMaxHeight),
-          child: Padding(
-            padding: padding,
-            child: child,
-          ),
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );
   }
+}
+
+/// Same contract as [showDialog], but the future only resolves once the dialog
+/// is fully gone. Callers dispose controllers right after the await, and doing
+/// that during the exit transition deactivates an InheritedElement that still
+/// has dependents (`_dependents.isEmpty` → red screen).
+Future<T?> showNoklyrDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) async {
+  final navigator = Navigator.of(context);
+  final route = DialogRoute<T>(
+    context: context,
+    builder: builder,
+    barrierDismissible: barrierDismissible,
+  );
+  final result = await navigator.push(route);
+  await route.completed;
+  return result;
 }
 
 /// Standardized modal bottom sheet opener guaranteeing `useSafeArea: true` and
@@ -232,15 +241,27 @@ Future<T?> showNoklyrSheet<T>({
   bool isScrollControlled = true,
   double maxHeightFactor = 0.88,
   EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(16, 4, 16, 16),
-}) {
-  return showModalBottomSheet<T>(
-    context: context,
-    useSafeArea: true,
-    isScrollControlled: isScrollControlled,
+}) async {
+  // The awaited future must resolve only once the sheet is GONE, not at pop
+  // time: callers rebuild/refocus right after the await, and doing that while
+  // the exit animation still holds a focused TextField deactivates an
+  // InheritedElement that still has dependents
+  // (`_dependents.isEmpty` assertion → red screen).
+  final navigator = Navigator.of(context);
+  final route = ModalBottomSheetRoute<T>(
     builder: (ctx) => NoklyrModalSheet(
       maxHeightFactor: maxHeightFactor,
       padding: padding,
       child: builder(ctx),
     ),
+    capturedThemes: InheritedTheme.capture(
+      from: context,
+      to: navigator.context,
+    ),
+    isScrollControlled: isScrollControlled,
+    useSafeArea: true,
   );
+  final result = await navigator.push(route);
+  await route.completed;
+  return result;
 }

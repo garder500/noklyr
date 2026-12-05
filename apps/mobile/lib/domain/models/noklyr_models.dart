@@ -7,15 +7,15 @@ enum ToolPolicy {
   String get label => name.toUpperCase();
 
   ToolPolicy get next => switch (this) {
-        ToolPolicy.auto => ToolPolicy.confirm,
-        ToolPolicy.confirm => ToolPolicy.deny,
-        ToolPolicy.deny => ToolPolicy.auto,
-      };
+    ToolPolicy.auto => ToolPolicy.confirm,
+    ToolPolicy.confirm => ToolPolicy.deny,
+    ToolPolicy.deny => ToolPolicy.auto,
+  };
 
   static ToolPolicy fromName(String raw) => ToolPolicy.values.firstWhere(
-        (v) => v.name == raw.toLowerCase(),
-        orElse: () => ToolPolicy.confirm,
-      );
+    (v) => v.name == raw.toLowerCase(),
+    orElse: () => ToolPolicy.confirm,
+  );
 }
 
 /// Authentication method for an SSH node.
@@ -25,15 +25,15 @@ enum SshAuthKind {
   password;
 
   String get label => switch (this) {
-        SshAuthKind.ed25519Key => 'Ed25519',
-        SshAuthKind.rsaKey => 'RSA',
-        SshAuthKind.password => 'Password',
-      };
+    SshAuthKind.ed25519Key => 'Ed25519',
+    SshAuthKind.rsaKey => 'RSA',
+    SshAuthKind.password => 'Password',
+  };
 
   static SshAuthKind fromName(String raw) => SshAuthKind.values.firstWhere(
-        (v) => v.name == raw,
-        orElse: () => SshAuthKind.ed25519Key,
-      );
+    (v) => v.name == raw,
+    orElse: () => SshAuthKind.ed25519Key,
+  );
 }
 
 /// Network transport strategy for reaching an SSH host (Direct/Overlay, Bastion, Reverse Tunnel).
@@ -62,18 +62,18 @@ enum AgentBackendKind {
   remoteGateway;
 
   String get label => switch (this) {
-        AgentBackendKind.anthropic => 'Anthropic-Compatible API',
-        AgentBackendKind.openAiCompatible => 'OpenAI-Compatible API',
-        AgentBackendKind.localOnDevice => 'On-Device LLM (Gemma / LiteRT)',
-        AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
-      };
+    AgentBackendKind.anthropic => 'Anthropic-Compatible API',
+    AgentBackendKind.openAiCompatible => 'OpenAI-Compatible API',
+    AgentBackendKind.localOnDevice => 'On-Device LLM (Gemma / LiteRT)',
+    AgentBackendKind.remoteGateway => 'Agent Gateway (WS)',
+  };
 
   String get shortTag => switch (this) {
-        AgentBackendKind.anthropic => 'ANTHROPIC',
-        AgentBackendKind.openAiCompatible => 'OPENAI-API',
-        AgentBackendKind.localOnDevice => 'LOCAL',
-        AgentBackendKind.remoteGateway => 'WS',
-      };
+    AgentBackendKind.anthropic => 'ANTHROPIC',
+    AgentBackendKind.openAiCompatible => 'OPENAI-API',
+    AgentBackendKind.localOnDevice => 'LOCAL',
+    AgentBackendKind.remoteGateway => 'WS',
+  };
 
   static AgentBackendKind fromName(String raw) =>
       AgentBackendKind.values.firstWhere(
@@ -89,16 +89,16 @@ enum AgentExecutionMode {
   auto;
 
   String get label => switch (this) {
-        AgentExecutionMode.policy => 'Policy',
-        AgentExecutionMode.ask => 'Ask',
-        AgentExecutionMode.auto => 'Auto',
-      };
+    AgentExecutionMode.policy => 'Policy',
+    AgentExecutionMode.ask => 'Ask',
+    AgentExecutionMode.auto => 'Auto',
+  };
 
   AgentExecutionMode get next => switch (this) {
-        AgentExecutionMode.policy => AgentExecutionMode.ask,
-        AgentExecutionMode.ask => AgentExecutionMode.auto,
-        AgentExecutionMode.auto => AgentExecutionMode.policy,
-      };
+    AgentExecutionMode.policy => AgentExecutionMode.ask,
+    AgentExecutionMode.ask => AgentExecutionMode.auto,
+    AgentExecutionMode.auto => AgentExecutionMode.policy,
+  };
 
   static AgentExecutionMode fromName(String raw) =>
       AgentExecutionMode.values.firstWhere(
@@ -114,14 +114,14 @@ enum ToolCallingMode {
   classic;
 
   String get label => switch (this) {
-        ToolCallingMode.code => 'Code',
-        ToolCallingMode.classic => 'Classic',
-      };
+    ToolCallingMode.code => 'Code',
+    ToolCallingMode.classic => 'Classic',
+  };
 
   ToolCallingMode get toggled => switch (this) {
-        ToolCallingMode.code => ToolCallingMode.classic,
-        ToolCallingMode.classic => ToolCallingMode.code,
-      };
+    ToolCallingMode.code => ToolCallingMode.classic,
+    ToolCallingMode.classic => ToolCallingMode.code,
+  };
 
   static ToolCallingMode fromName(String raw) =>
       ToolCallingMode.values.firstWhere(
@@ -172,10 +172,8 @@ enum ApprovalStatus {
   approved,
   denied;
 
-  static ApprovalStatus fromName(String raw) => ApprovalStatus.values.firstWhere(
-        (v) => v.name == raw,
-        orElse: () => ApprovalStatus.pending,
-      );
+  static ApprovalStatus fromName(String raw) => ApprovalStatus.values
+      .firstWhere((v) => v.name == raw, orElse: () => ApprovalStatus.pending);
 }
 
 /// Immutable domain model for an SSH server node.
@@ -223,7 +221,9 @@ class SshNode {
         accessMode == SshAccessMode.reverseTunnel && tunnelRemotePort != null
         ? tunnelRemotePort!
         : port;
-    return effectivePort == 22 ? '$username@$host' : '$username@$host:$effectivePort';
+    return effectivePort == 22
+        ? '$username@$host'
+        : '$username@$host:$effectivePort';
   }
 
   SshNode copyWith({
@@ -263,8 +263,9 @@ class SshNode {
       mcpReadonlyPolicy: mcpReadonlyPolicy ?? this.mcpReadonlyPolicy,
       mcpExecPolicy: mcpExecPolicy ?? this.mcpExecPolicy,
       accessMode: accessMode ?? this.accessMode,
-      jumpHostNodeId:
-          clearJumpHost ? null : (jumpHostNodeId ?? this.jumpHostNodeId),
+      jumpHostNodeId: clearJumpHost
+          ? null
+          : (jumpHostNodeId ?? this.jumpHostNodeId),
       tunnelRemotePort: clearTunnelRemotePort
           ? null
           : (tunnelRemotePort ?? this.tunnelRemotePort),
@@ -282,6 +283,7 @@ class SshKeyRecord {
     required this.privateKeyPem,
     this.publicKeyOpenSsh,
     this.fingerprint,
+    this.passphrase,
     required this.createdAt,
   });
 
@@ -291,6 +293,11 @@ class SshKeyRecord {
   final String privateKeyPem;
   final String? publicKeyOpenSsh;
   final String? fingerprint;
+
+  /// Passphrase protecting [privateKeyPem], or `null` for unencrypted keys.
+  /// Stored in the Vault and replayed as `SSHKeyPair.fromPem(pem, passphrase)`.
+  final String? passphrase;
+
   final DateTime createdAt;
 }
 
@@ -352,8 +359,9 @@ class NodeMetrics {
   final String diskSummary;
   final DateTime fetchedAt;
 
-  int get ramUsedPercent =>
-      ramTotalMb <= 0 ? 0 : ((ramUsedMb / ramTotalMb) * 100).round().clamp(0, 100);
+  int get ramUsedPercent => ramTotalMb <= 0
+      ? 0
+      : ((ramUsedMb / ramTotalMb) * 100).round().clamp(0, 100);
 
   String get ramSummary {
     if (ramTotalMb <= 0) return '—';
@@ -362,8 +370,9 @@ class NodeMetrics {
     return '$usedGb / $totalGb GB';
   }
 
-  int get swapUsedPercent =>
-      swapTotalMb <= 0 ? 0 : ((swapUsedMb / swapTotalMb) * 100).round().clamp(0, 100);
+  int get swapUsedPercent => swapTotalMb <= 0
+      ? 0
+      : ((swapUsedMb / swapTotalMb) * 100).round().clamp(0, 100);
 
   String get swapSummary {
     if (swapTotalMb <= 0) return '—';
@@ -390,6 +399,7 @@ class SnippetExecutionResult {
     required this.stderr,
     required this.exitCode,
     required this.durationMs,
+    this.verifiedFingerprint,
   });
 
   final String command;
@@ -397,6 +407,10 @@ class SnippetExecutionResult {
   final String stderr;
   final int exitCode;
   final int durationMs;
+
+  /// Host key actually presented by the server, so callers can pin it (TOFU)
+  /// without opening a second connection.
+  final String? verifiedFingerprint;
 
   String get combinedOutput {
     final out = stdout.trimRight();
@@ -418,42 +432,39 @@ enum S3ProviderPreset {
   custom;
 
   String get label => switch (this) {
-        S3ProviderPreset.r2 => 'Cloudflare R2',
-        S3ProviderPreset.aws => 'AWS S3',
-        S3ProviderPreset.minio => 'MinIO',
-        S3ProviderPreset.ovh => 'OVH Object Storage',
-        S3ProviderPreset.scaleway => 'Scaleway',
-        S3ProviderPreset.custom => 'Custom S3',
-      };
+    S3ProviderPreset.r2 => 'Cloudflare R2',
+    S3ProviderPreset.aws => 'AWS S3',
+    S3ProviderPreset.minio => 'MinIO',
+    S3ProviderPreset.ovh => 'OVH Object Storage',
+    S3ProviderPreset.scaleway => 'Scaleway',
+    S3ProviderPreset.custom => 'Custom S3',
+  };
 
   String get defaultRegion => switch (this) {
-        S3ProviderPreset.r2 => 'auto',
-        S3ProviderPreset.aws => 'eu-west-3',
-        S3ProviderPreset.minio => 'us-east-1',
-        S3ProviderPreset.ovh => 'gra',
-        S3ProviderPreset.scaleway => 'fr-par',
-        S3ProviderPreset.custom => 'us-east-1',
-      };
+    S3ProviderPreset.r2 => 'auto',
+    S3ProviderPreset.aws => 'eu-west-3',
+    S3ProviderPreset.minio => 'us-east-1',
+    S3ProviderPreset.ovh => 'gra',
+    S3ProviderPreset.scaleway => 'fr-par',
+    S3ProviderPreset.custom => 'us-east-1',
+  };
 
   String get endpointHint => switch (this) {
-        S3ProviderPreset.r2 => 'https://<account-id>.r2.cloudflarestorage.com',
-        S3ProviderPreset.aws => 'https://s3.eu-west-3.amazonaws.com',
-        S3ProviderPreset.minio => 'http://100.64.0.10:9000',
-        S3ProviderPreset.ovh => 'https://s3.gra.io.cloud.ovh.net',
-        S3ProviderPreset.scaleway => 'https://s3.fr-par.scw.cloud',
-        S3ProviderPreset.custom => 'https://s3.example.com',
-      };
+    S3ProviderPreset.r2 => 'https://<account-id>.r2.cloudflarestorage.com',
+    S3ProviderPreset.aws => 'https://s3.eu-west-3.amazonaws.com',
+    S3ProviderPreset.minio => 'http://100.64.0.10:9000',
+    S3ProviderPreset.ovh => 'https://s3.gra.io.cloud.ovh.net',
+    S3ProviderPreset.scaleway => 'https://s3.fr-par.scw.cloud',
+    S3ProviderPreset.custom => 'https://s3.example.com',
+  };
 
   bool get defaultPathStyle => switch (this) {
-        S3ProviderPreset.aws => false,
-        _ => true,
-      };
+    S3ProviderPreset.aws => false,
+    _ => true,
+  };
 
-  static S3ProviderPreset fromName(String raw) =>
-      S3ProviderPreset.values.firstWhere(
-        (v) => v.name == raw,
-        orElse: () => S3ProviderPreset.custom,
-      );
+  static S3ProviderPreset fromName(String raw) => S3ProviderPreset.values
+      .firstWhere((v) => v.name == raw, orElse: () => S3ProviderPreset.custom);
 }
 
 /// Immutable domain model for an S3-compatible object storage profile.
@@ -614,6 +625,9 @@ class AgentEndpoint {
     this.autoCompactThresholdPercent = 80,
     this.responseStyle = ResponseStyle.concise,
     this.compactionModel,
+    this.extraHeaders = const {},
+    this.providerOrder = const [],
+    this.projectId,
     required this.createdAt,
   });
 
@@ -638,6 +652,19 @@ class AgentEndpoint {
   final bool enableLocalS3Tools;
   final bool enableLocalMemoryTools;
   final List<String> enabledMcpServerIds;
+
+  /// Extra HTTP headers sent verbatim on every request to this endpoint
+  /// (e.g. `cf-aig-authorization` for an authenticated Cloudflare gateway,
+  /// or `HTTP-Referer`/`X-Title` for OpenRouter).
+  final Map<String, String> extraHeaders;
+
+  /// OpenRouter provider routing order. When non-empty the request body
+  /// carries `provider.order` with `allow_fallbacks: false`.
+  final List<String> providerOrder;
+
+  /// Id of the Cockpit project this assistant belongs to; null = no project.
+  final String? projectId;
+
   final DateTime createdAt;
 
   bool get usesCodeMode =>
@@ -665,6 +692,10 @@ class AgentEndpoint {
     ResponseStyle? responseStyle,
     String? compactionModel,
     bool clearCompactionModel = false,
+    Map<String, String>? extraHeaders,
+    List<String>? providerOrder,
+    String? projectId,
+    bool clearProjectId = false,
   }) {
     return AgentEndpoint(
       contextWindow: contextWindow ?? this.contextWindow,
@@ -690,6 +721,9 @@ class AgentEndpoint {
       enableLocalMemoryTools:
           enableLocalMemoryTools ?? this.enableLocalMemoryTools,
       enabledMcpServerIds: enabledMcpServerIds ?? this.enabledMcpServerIds,
+      extraHeaders: extraHeaders ?? this.extraHeaders,
+      providerOrder: providerOrder ?? this.providerOrder,
+      projectId: clearProjectId ? null : (projectId ?? this.projectId),
       createdAt: createdAt,
     );
   }
@@ -734,6 +768,7 @@ class AgentConversation {
   }
 
   AgentConversation copyWith({
+    String? endpointId,
     String? title,
     String? toolSnapshotJson,
     int? inputTokens,
@@ -746,7 +781,7 @@ class AgentConversation {
     return AgentConversation(
       contextPromptTokens: contextPromptTokens ?? this.contextPromptTokens,
       id: id,
-      endpointId: endpointId,
+      endpointId: endpointId ?? this.endpointId,
       title: title ?? this.title,
       toolSnapshotJson: toolSnapshotJson ?? this.toolSnapshotJson,
       inputTokens: inputTokens ?? this.inputTokens,
@@ -826,6 +861,67 @@ class AgentMessage {
   }
 }
 
+/// OAuth 2.1 state of one external MCP server: the registered client, the
+/// token endpoint it refreshes against, the RFC 8707 resource, and the tokens.
+class McpOAuthCredentials {
+  const McpOAuthCredentials({
+    required this.clientId,
+    this.clientSecret,
+    required this.tokenEndpoint,
+    required this.resource,
+    this.scopes = const [],
+    required this.accessToken,
+    this.refreshToken,
+    this.expiresAt,
+    required this.connectedAt,
+  });
+
+  final String clientId;
+
+  /// Null for the public client Noklyr registers (`token_endpoint_auth_method`
+  /// `none`); some servers still issue a secret, which must be sent on refresh.
+  final String? clientSecret;
+  final String tokenEndpoint;
+  final String resource;
+  final List<String> scopes;
+  final String accessToken;
+  final String? refreshToken;
+
+  /// Null when the server omitted `expires_in`.
+  final DateTime? expiresAt;
+  final DateTime connectedAt;
+
+  bool get isExpired => expiresAt != null && !expiresAt!.isAfter(DateTime.now());
+
+  /// True when the token expires within [skew], i.e. it is not worth using.
+  bool isExpiredWithSkew(Duration skew) =>
+      expiresAt != null && !expiresAt!.isAfter(DateTime.now().add(skew));
+
+  McpOAuthCredentials copyWith({
+    String? clientId,
+    String? clientSecret,
+    String? tokenEndpoint,
+    String? resource,
+    List<String>? scopes,
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAt,
+    DateTime? connectedAt,
+  }) {
+    return McpOAuthCredentials(
+      clientId: clientId ?? this.clientId,
+      clientSecret: clientSecret ?? this.clientSecret,
+      tokenEndpoint: tokenEndpoint ?? this.tokenEndpoint,
+      resource: resource ?? this.resource,
+      scopes: scopes ?? this.scopes,
+      accessToken: accessToken ?? this.accessToken,
+      refreshToken: refreshToken ?? this.refreshToken,
+      expiresAt: expiresAt ?? this.expiresAt,
+      connectedAt: connectedAt ?? this.connectedAt,
+    );
+  }
+}
+
 /// External Streamable HTTP MCP server configured directly inside Noklyr mobile.
 class ExternalMcpServer {
   const ExternalMcpServer({
@@ -838,18 +934,25 @@ class ExternalMcpServer {
     this.lastSyncedAt,
     required this.createdAt,
     this.enabled = true,
+    this.oauth,
   });
 
   final String id;
   final String label;
   final String url;
   final String? authHeader;
+
   /// Global switch: enabled servers are exposed to every assistant.
   final bool enabled;
   final ToolPolicy defaultPolicy;
   final String cachedToolsJson;
   final DateTime? lastSyncedAt;
   final DateTime createdAt;
+
+  /// OAuth 2.1 credentials; null for a server trusted by header or by network.
+  final McpOAuthCredentials? oauth;
+
+  bool get isOAuthConnected => oauth != null;
 
   ExternalMcpServer copyWith({
     String? label,
@@ -859,6 +962,7 @@ class ExternalMcpServer {
     String? cachedToolsJson,
     DateTime? lastSyncedAt,
     bool? enabled,
+    McpOAuthCredentials? oauth,
   }) {
     return ExternalMcpServer(
       enabled: enabled ?? this.enabled,
@@ -870,6 +974,7 @@ class ExternalMcpServer {
       cachedToolsJson: cachedToolsJson ?? this.cachedToolsJson,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       createdAt: createdAt,
+      oauth: oauth ?? this.oauth,
     );
   }
 }
@@ -908,16 +1013,13 @@ enum AutomationKind {
   agentPrompt;
 
   String get label => switch (this) {
-        AutomationKind.reminder => 'REMINDER',
-        AutomationKind.sshCheck => 'SSH LOOP',
-        AutomationKind.agentPrompt => 'AGENT LOOP',
-      };
+    AutomationKind.reminder => 'REMINDER',
+    AutomationKind.sshCheck => 'SSH LOOP',
+    AutomationKind.agentPrompt => 'AGENT LOOP',
+  };
 
-  static AutomationKind fromName(String raw) =>
-      AutomationKind.values.firstWhere(
-        (v) => v.name == raw,
-        orElse: () => AutomationKind.reminder,
-      );
+  static AutomationKind fromName(String raw) => AutomationKind.values
+      .firstWhere((v) => v.name == raw, orElse: () => AutomationKind.reminder);
 }
 
 /// Notification trigger rule for background checks.
@@ -925,11 +1027,8 @@ enum NotifyCondition {
   always,
   onFailure;
 
-  static NotifyCondition fromName(String raw) =>
-      NotifyCondition.values.firstWhere(
-        (v) => v.name == raw,
-        orElse: () => NotifyCondition.always,
-      );
+  static NotifyCondition fromName(String raw) => NotifyCondition.values
+      .firstWhere((v) => v.name == raw, orElse: () => NotifyCondition.always);
 }
 
 /// Persistent reminder or periodic background loop task stored in the encrypted Vault.
@@ -1018,20 +1117,38 @@ enum DashboardPanelKind {
   kpi,
   lineChart,
   barChart,
-  table;
+  table,
+  statusList,
+  keyValue,
+  markdown;
 
   String get label => switch (this) {
-        DashboardPanelKind.kpi => 'KPI',
-        DashboardPanelKind.lineChart => 'LINE CHART',
-        DashboardPanelKind.barChart => 'BAR CHART',
-        DashboardPanelKind.table => 'TABLE',
-      };
+    DashboardPanelKind.kpi => 'KPI',
+    DashboardPanelKind.lineChart => 'COURBE',
+    DashboardPanelKind.barChart => 'BARRES',
+    DashboardPanelKind.table => 'TABLEAU',
+    DashboardPanelKind.statusList => 'ÉTATS',
+    DashboardPanelKind.keyValue => 'CHAMPS',
+    DashboardPanelKind.markdown => 'TEXTE',
+  };
 
-  static DashboardPanelKind fromName(String raw) =>
-      DashboardPanelKind.values.firstWhere(
-        (v) => v.name.toLowerCase() == raw.toLowerCase(),
-        orElse: () => DashboardPanelKind.kpi,
-      );
+  /// Resolves a kind from its wire name. Case, spaces, `_` and `-` are
+  /// ignored so `status_list`, `statuslist` and `status-list` all match.
+  /// Unknown values fall back to [DashboardPanelKind.kpi] for backward
+  /// compatibility with panels generated by older agent tools.
+  static DashboardPanelKind fromName(String raw) {
+    final key = raw.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    return switch (key) {
+      'kpi' || 'metric' => DashboardPanelKind.kpi,
+      'linechart' || 'line' => DashboardPanelKind.lineChart,
+      'barchart' || 'bar' => DashboardPanelKind.barChart,
+      'table' || 'grid' => DashboardPanelKind.table,
+      'statuslist' || 'status' || 'services' => DashboardPanelKind.statusList,
+      'keyvalue' || 'kv' || 'fields' => DashboardPanelKind.keyValue,
+      'markdown' || 'md' || 'text' => DashboardPanelKind.markdown,
+      _ => DashboardPanelKind.kpi,
+    };
+  }
 }
 
 /// Declarative dashboard panel persisted in the Vault and rendered natively in Cockpit.
@@ -1056,8 +1173,18 @@ class DashboardPanel {
 
   /// Declarative JSON payload:
   /// - `kpi`: `{"value": "$4,820", "delta": "+14.2%", "note": "MRR"}`
+  ///   (`value` falls back to the first scalar found in the payload,
+  ///   `delta` to `change` / `variation`)
   /// - `lineChart` / `barChart`: `{"unit": "€", "points": [{"label": "Mon", "value": 120}, ...]}`
+  ///   (`points` also accepts `[{"x": …, "y": …}]`, `[{"label": …, "count": …}]`
+  ///   and a flat list of numbers)
   /// - `table`: `{"columns": ["Repo", "CI"], "rows": [["noklyr", "PASS"], ...]}`
+  ///   (`rows` also accepts objects; columns then default to their keys)
+  /// - `statusList`: `{"services": [{"name": "API", "status": "ok", "latency": "120 ms", "detail": "…"}]}`
+  ///   (`status` ∈ `ok` / `degraded` / `down`, `items` accepted instead of `services`)
+  /// - `keyValue`: `{"entries": [{"key": "Version", "value": "2.3.0"}]}` or a flat
+  ///   object such as `{"Version": "2.3.0", "Env": "prod"}`
+  /// - `markdown`: `{"markdown": "…"}` (`text` accepted; rendered as plain text)
   final String payloadJson;
 
   /// Optional live data source binding (API connector / URL / JSONPath).
@@ -1096,18 +1223,18 @@ enum ApiConnectorPreset {
   custom;
 
   String get label => switch (this) {
-        ApiConnectorPreset.github => 'GitHub',
-        ApiConnectorPreset.stripe => 'Stripe',
-        ApiConnectorPreset.paypal => 'PayPal',
-        ApiConnectorPreset.custom => 'Custom REST API',
-      };
+    ApiConnectorPreset.github => 'GitHub',
+    ApiConnectorPreset.stripe => 'Stripe',
+    ApiConnectorPreset.paypal => 'PayPal',
+    ApiConnectorPreset.custom => 'Custom REST API',
+  };
 
   String get defaultBaseUrl => switch (this) {
-        ApiConnectorPreset.github => 'https://api.github.com',
-        ApiConnectorPreset.stripe => 'https://api.stripe.com/v1',
-        ApiConnectorPreset.paypal => 'https://api-m.paypal.com/v1',
-        ApiConnectorPreset.custom => 'https://api.example.com',
-      };
+    ApiConnectorPreset.github => 'https://api.github.com',
+    ApiConnectorPreset.stripe => 'https://api.stripe.com/v1',
+    ApiConnectorPreset.paypal => 'https://api-m.paypal.com/v1',
+    ApiConnectorPreset.custom => 'https://api.example.com',
+  };
 
   static ApiConnectorPreset fromName(String raw) =>
       ApiConnectorPreset.values.firstWhere(
@@ -1188,20 +1315,20 @@ class HarnessToolDefinition {
   final String? remoteToolName;
 
   Map<String, dynamic> toAnthropicJson({bool withCacheControl = false}) => {
-        'name': name,
-        'description': description,
-        'input_schema': inputSchema,
-        if (withCacheControl) 'cache_control': {'type': 'ephemeral'},
-      };
+    'name': name,
+    'description': description,
+    'input_schema': inputSchema,
+    if (withCacheControl) 'cache_control': {'type': 'ephemeral'},
+  };
 
   Map<String, dynamic> toOpenAiJson() => {
-        'type': 'function',
-        'function': {
-          'name': name,
-          'description': description,
-          'parameters': inputSchema,
-        },
-      };
+    'type': 'function',
+    'function': {
+      'name': name,
+      'description': description,
+      'parameters': inputSchema,
+    },
+  };
 }
 
 /// Immutable domain model for a paired `noklyr-mcp` companion node.
@@ -1226,10 +1353,7 @@ class McpPeer {
   final DateTime? lastSyncedAt;
   final DateTime createdAt;
 
-  McpPeer copyWith({
-    String? label,
-    DateTime? lastSyncedAt,
-  }) {
+  McpPeer copyWith({String? label, DateTime? lastSyncedAt}) {
     return McpPeer(
       id: id,
       label: label ?? this.label,
@@ -1250,10 +1374,10 @@ enum DynamicToolRuntime {
   ssh;
 
   String get label => switch (this) {
-        DynamicToolRuntime.js => 'JS',
-        DynamicToolRuntime.sh => 'SH',
-        DynamicToolRuntime.ssh => 'SSH',
-      };
+    DynamicToolRuntime.js => 'JS',
+    DynamicToolRuntime.sh => 'SH',
+    DynamicToolRuntime.ssh => 'SSH',
+  };
 
   static DynamicToolRuntime fromName(String raw) =>
       DynamicToolRuntime.values.firstWhere(

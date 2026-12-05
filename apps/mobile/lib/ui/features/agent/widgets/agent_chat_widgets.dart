@@ -230,9 +230,17 @@ class EditorialUserCard extends StatelessWidget {
 
 /// Collapsible structured Tool-Call Inspector with `SENT` and `RETURNED` formatted JSON blocks.
 class CollapsibleToolInspector extends StatefulWidget {
-  const CollapsibleToolInspector({super.key, required this.message});
+  const CollapsibleToolInspector({
+    super.key,
+    required this.message,
+    this.onAcceptHostKey,
+  });
 
   final AgentMessage message;
+
+  /// Called when a failed SSH call left an unverified host key and the user
+  /// taps "Accepter la clé d'hôte" right in the transcript.
+  final void Function(String node, String fingerprint)? onAcceptHostKey;
 
   @override
   State<CollapsibleToolInspector> createState() =>
@@ -258,6 +266,26 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
     }
   }
 
+  /// Reads a host-key refusal out of a tool result, if the output is one.
+  ({String node, String fingerprint})? _pendingHostKey() {
+    final raw = widget.message.toolOutput;
+    if (raw == null || !raw.contains('host_key')) return null;
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map) return null;
+      final error = map['error']?.toString();
+      if (error != 'host_key_unverified' && error != 'host_key_mismatch') {
+        return null;
+      }
+      final node = map['node']?.toString().trim() ?? '';
+      final fingerprint = map['actual_fingerprint']?.toString().trim() ?? '';
+      if (node.isEmpty || fingerprint.isEmpty) return null;
+      return (node: node, fingerprint: fingerprint);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -266,6 +294,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
     final title = humanizeToolName(msg.toolName);
     final argSummary = summarizeToolArgs(msg.toolInput, msg.toolTarget);
     final isRunning = msg.toolOutput == null;
+    final pendingKey = _pendingHostKey();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,6 +353,31 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
             ),
           ),
         ),
+        if (pendingKey != null && !isRunning) ...[
+          const SizedBox(height: 2),
+          OutlinedButton.icon(
+            onPressed: widget.onAcceptHostKey == null
+                ? null
+                : () => widget.onAcceptHostKey!(
+                      pendingKey.node,
+                      pendingKey.fingerprint,
+                    ),
+            icon: const Icon(Icons.verified_user_outlined, size: 15),
+            label: const Text("Accepter la clé d'hôte"),
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              pendingKey.fingerprint,
+              style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+            ),
+          ),
+        ],
         if (_expanded) ...[
           const SizedBox(height: 6),
           Container(
@@ -1034,7 +1088,7 @@ class DockedAgentComposer extends StatelessWidget {
                 textInputAction: TextInputAction.newline,
                 style: TextStyle(fontSize: 14, color: cs.onSurface),
                 decoration: InputDecoration(
-                  hintText: 'Your message',
+                  hintText: 'Votre message',
                   hintStyle: TextStyle(
                     fontSize: 14,
                     color: cs.onSurfaceVariant,

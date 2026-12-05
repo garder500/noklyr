@@ -221,7 +221,10 @@ class NodesRepository {
     required String privateKeyPem,
     String? publicKeyOpenSsh,
     String? fingerprint,
+    String? passphrase,
   }) async {
+    final trimmedPassphrase =
+        (passphrase == null || passphrase.isEmpty) ? null : passphrase;
     final record = SshKeyRecord(
       id: _uuid.v4(),
       label: label.trim(),
@@ -229,6 +232,7 @@ class NodesRepository {
       privateKeyPem: privateKeyPem.trim(),
       publicKeyOpenSsh: publicKeyOpenSsh?.trim(),
       fingerprint: fingerprint,
+      passphrase: trimmedPassphrase,
       createdAt: DateTime.now(),
     );
 
@@ -240,6 +244,7 @@ class NodesRepository {
             privateKeyPem: record.privateKeyPem,
             publicKeyOpenSsh: Value(record.publicKeyOpenSsh),
             fingerprint: Value(record.fingerprint),
+            passphrase: Value(record.passphrase),
             createdAt: record.createdAt,
           ),
         );
@@ -324,6 +329,7 @@ class NodesRepository {
         privateKeyPem: row.privateKeyPem,
         publicKeyOpenSsh: row.publicKeyOpenSsh,
         fingerprint: row.fingerprint,
+        passphrase: row.passphrase,
         createdAt: row.createdAt,
       );
 }

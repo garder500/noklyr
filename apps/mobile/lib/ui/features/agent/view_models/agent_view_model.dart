@@ -10,9 +10,16 @@ import 'package:noklyr/data/harness/runtime_context_builder.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/services/agent_background_service.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/services/agent_preferences.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/services/mcp_oauth_session.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+
+/// Title given to a thread before the model names it. French to match the app
+/// locale; older rows still carry the English 'New conversation' and count as
+/// untitled too.
+const defaultConversationTitle = 'Nouvelle conversation';
 
 /// Full Mobile AI Agent Harness ViewModel:
 /// - Multi-conversation persistence & resume with deterministic tool snapshots
@@ -26,14 +33,18 @@ class AgentViewModel extends ChangeNotifier {
     required this._toolsRegistry,
     AgentClientService? clientService,
     ExternalMcpClient? mcpClient,
+    McpOAuthSession? oauthSession,
     CodeSandbox? codeSandbox,
     HarnessEngine? engine,
     AgentBackgroundService? backgroundService,
-  }) : _client = clientService ?? AgentClientService(),
-       _mcpClient = mcpClient ?? ExternalMcpClient(),
+    AgentPreferences? preferences,
+  }) : _mcpOAuth = oauthSession ?? McpOAuthSession(repository: _repository),
+       _client = clientService ?? AgentClientService(),
+       _preferences = preferences ?? AgentPreferences(),
        _backgroundService =
            backgroundService ??
            AgentBackgroundService(enablePlatformChannel: false) {
+    _mcpClient = mcpClient ?? ExternalMcpClient(oauth: _mcpOAuth);
     _engine =
         engine ??
         HarnessEngine(
@@ -53,14 +64,85 @@ class AgentViewModel extends ChangeNotifier {
   final AgentRepository _repository;
   final LocalToolsRegistry _toolsRegistry;
   final AgentClientService _client;
-  final ExternalMcpClient _mcpClient;
+  final McpOAuthSession _mcpOAuth;
+
+  /// Built in the constructor body so the client shares the exact session the
+  /// OAuth UI drives (one credential cache, one refresh path).
+  late final ExternalMcpClient _mcpClient;
   final AgentBackgroundService _backgroundService;
+  final AgentPreferences _preferences;
 
   List<AgentEndpoint> _endpoints = const [];
   String? _selectedEndpointId;
+
+  /// Assistant mémorisé (alimente la dictée et la conversation au démarrage).
+  String? _defaultEndpointId;
   List<AgentConversation> _conversations = const [];
   String? _selectedConversationId;
   List<AgentMessage> _messages = const [];
+
+  /// Two independent layers:
+  /// - [_messages] is the agent's working memory, paged by [_contextPageSize]
+  ///   so the model keeps a long history;
+  /// - [visibleMessages] is the rendered tail, capped by [_uiPageSize] so a huge
+  ///   thread never rebuilds hundreds of cards on every streaming token.
+  /// Scrolling up first reveals already-loaded messages (instant), and only hits
+  /// the database once that buffer is exhausted.
+  static const _contextPageSize = 400;
+  static const _uiPageSize = 60;
+  int _contextLimit = _contextPageSize;
+  int _uiLimit = _uiPageSize;
+  int _totalMessages = 0;
+
+  /// Window of messages the chat renders (the newest [_uiLimit]).
+  List<AgentMessage> get visibleMessages {
+    if (_messages.length <= _uiLimit) return _messages;
+    return _messages.sublist(_messages.length - _uiLimit);
+  }
+
+  /// Loaded but not yet rendered messages above the window.
+  bool get hasHiddenLoaded => _uiLimit < _messages.length;
+
+  /// Messages still in the database, older than the loaded page.
+  bool get hasOlderInDb => _messages.length < _totalMessages;
+
+  /// True while anything remains above the rendered window.
+  bool get hasOlderMessages => hasHiddenLoaded || hasOlderInDb;
+
+  /// Grow the rendered window, pulling another database page when the loaded
+  /// buffer runs out.
+  Future<void> loadOlderMessages() async {
+    final id = _selectedConversationId;
+    if (id == null || !hasOlderMessages) return;
+    _uiLimit += _uiPageSize;
+    if (!hasHiddenLoaded && hasOlderInDb) {
+      _contextLimit += _contextPageSize;
+      await _reloadMessages(id);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _reloadMessages(
+    String conversationId, {
+    bool reset = false,
+  }) async {
+    if (reset) {
+      _contextLimit = _contextPageSize;
+      _uiLimit = _uiPageSize;
+    }
+    _messages = await _repository.listMessages(
+      conversationId,
+      limit: _contextLimit,
+    );
+    _totalMessages = await _repository.countMessages(conversationId);
+  }
+
+  void _resetVisibleWindow() {
+    _contextLimit = _contextPageSize;
+    _uiLimit = _uiPageSize;
+    _totalMessages = 0;
+  }
+
   List<ExternalMcpServer> _mcpServers = const [];
   List<HarnessToolDefinition> _activeTools = const [];
 
@@ -105,14 +187,36 @@ class AgentViewModel extends ChangeNotifier {
     return _conversations.first;
   }
 
+  /// Assistant défini par défaut par l'utilisateur, ou `null` s'il n'y en a pas.
+  AgentEndpoint? get defaultEndpoint {
+    if (_endpoints.isEmpty) return null;
+    for (final e in _endpoints) {
+      if (e.id == _defaultEndpointId) return e;
+    }
+    return null;
+  }
+
+  bool isDefaultEndpoint(String endpointId) => endpointId == _defaultEndpointId;
+
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
     try {
       _endpoints = await _repository.listEndpoints();
       _mcpServers = await _repository.listExternalMcpServers();
+      if (_defaultEndpointId == null) {
+        try {
+          _defaultEndpointId = await _preferences.defaultEndpointId();
+        } catch (e) {
+          debugPrint('AgentPreferences: lecture du défaut impossible ($e)');
+        }
+      }
       if (_endpoints.isNotEmpty) {
-        _selectedEndpointId ??= _endpoints.first.id;
+        // Restaure l'assistant mémorisé ; à défaut, le premier de la liste.
+        final persisted = _endpoints
+            .where((e) => e.id == _defaultEndpointId)
+            .firstOrNull;
+        _selectedEndpointId ??= persisted?.id ?? _endpoints.first.id;
         await _loadEndpointState(_selectedEndpointId!);
       }
     } finally {
@@ -131,22 +235,43 @@ class AgentViewModel extends ChangeNotifier {
     if (_conversations.isEmpty) {
       final created = await _repository.createConversation(
         endpointId: endpointId,
-        title: 'New conversation',
+        title: defaultConversationTitle,
         toolSnapshotJson: _serializeToolNames(_activeTools),
       );
       _conversations = [created];
     }
 
     _selectedConversationId = _conversations.first.id;
-    _messages = await _repository.listMessages(_selectedConversationId!);
+    await _reloadMessages(_selectedConversationId!, reset: true);
   }
 
   Future<void> selectEndpoint(String endpointId) async {
     await stopStreaming();
     _selectedEndpointId = endpointId;
     _error = null;
+    await _rememberDefault(endpointId);
     await _loadEndpointState(endpointId);
     notifyListeners();
+  }
+
+  /// Définit l'assistant par défaut : c'est lui que la dictée, l'overlay
+  /// assistant et tout nouveau chat utilisent, y compris après redémarrage.
+  Future<void> setDefaultEndpoint(String endpointId) async {
+    if (_selectedEndpointId == endpointId) {
+      await _rememberDefault(endpointId);
+      notifyListeners();
+      return;
+    }
+    await selectEndpoint(endpointId);
+  }
+
+  Future<void> _rememberDefault(String endpointId) async {
+    _defaultEndpointId = endpointId;
+    try {
+      await _preferences.setDefaultEndpointId(endpointId);
+    } catch (e) {
+      debugPrint('AgentPreferences: écriture du défaut impossible ($e)');
+    }
   }
 
   Future<void> cycleExecutionMode() async {
@@ -231,6 +356,8 @@ class AgentViewModel extends ChangeNotifier {
     bool enableLocalS3Tools = true,
     bool enableLocalMemoryTools = true,
     List<String> enabledMcpServerIds = const [],
+    Map<String, String> extraHeaders = const {},
+    List<String> providerOrder = const [],
   }) async {
     final created = await _repository.createEndpoint(
       label: label,
@@ -247,28 +374,111 @@ class AgentViewModel extends ChangeNotifier {
       enableLocalS3Tools: enableLocalS3Tools,
       enableLocalMemoryTools: enableLocalMemoryTools,
       enabledMcpServerIds: enabledMcpServerIds,
+      extraHeaders: extraHeaders,
+      providerOrder: providerOrder,
     );
     _endpoints = await _repository.listEndpoints();
     _selectedEndpointId = created.id;
     _error = null;
+    await _rememberDefault(created.id);
     await _loadEndpointState(created.id);
     notifyListeners();
     return created;
   }
 
+  /// Persists every editable field of an existing assistant and refreshes the
+  /// cached list. A `null` [apiKey] keeps the stored key (edit form shows an
+  /// empty, obscured field meaning "laisser vide pour conserver").
+  Future<AgentEndpoint?> updateEndpoint({
+    required String id,
+    required String label,
+    required String baseUrl,
+    required AgentBackendKind kind,
+    required AgentExecutionMode executionMode,
+    required ToolCallingMode toolCallingMode,
+    String? model,
+    String? apiKey,
+    String? systemPrompt,
+    int? maxSteps,
+    int? contextWindow,
+    bool? enableLocalSshTools,
+    bool? enableLocalS3Tools,
+    bool? enableLocalMemoryTools,
+    List<String>? enabledMcpServerIds,
+    Map<String, String>? extraHeaders,
+    List<String>? providerOrder,
+  }) async {
+    final current = _endpoints.where((e) => e.id == id).firstOrNull;
+    if (current == null) return null;
+    String? clean(String? value) {
+      final trimmed = value?.trim() ?? '';
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    final updated = AgentEndpoint(
+      id: current.id,
+      createdAt: current.createdAt,
+      label: label.trim(),
+      baseUrl: baseUrl.trim(),
+      kind: kind,
+      model: clean(model),
+      apiKey: apiKey == null ? current.apiKey : clean(apiKey),
+      systemPrompt: clean(systemPrompt),
+      executionMode: executionMode,
+      toolCallingMode: toolCallingMode,
+      maxSteps: maxSteps ?? current.maxSteps,
+      contextWindow: contextWindow ?? current.contextWindow,
+      autoCompactEnabled: current.autoCompactEnabled,
+      autoCompactThresholdPercent: current.autoCompactThresholdPercent,
+      responseStyle: current.responseStyle,
+      compactionModel: current.compactionModel,
+      enableLocalSshTools: enableLocalSshTools ?? current.enableLocalSshTools,
+      enableLocalS3Tools: enableLocalS3Tools ?? current.enableLocalS3Tools,
+      enableLocalMemoryTools:
+          enableLocalMemoryTools ?? current.enableLocalMemoryTools,
+      enabledMcpServerIds: enabledMcpServerIds ?? current.enabledMcpServerIds,
+      extraHeaders: extraHeaders ?? current.extraHeaders,
+      providerOrder: providerOrder ?? current.providerOrder,
+    );
+    await _repository.updateEndpoint(updated);
+    _endpoints = await _repository.listEndpoints();
+    if (_selectedEndpointId == id) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(updated);
+    }
+    notifyListeners();
+    return updated;
+  }
+
   Future<void> deleteSelectedEndpoint() async {
     final ep = selectedEndpoint;
     if (ep == null) return;
-    await stopStreaming();
-    await _repository.deleteEndpoint(ep.id);
+    await deleteEndpointById(ep.id);
+  }
+
+  /// Deletes one assistant. Deleting the active one falls back to the first
+  /// remaining assistant; deleting it also clears the persisted default.
+  Future<void> deleteEndpointById(String id) async {
+    final target = _endpoints.where((e) => e.id == id).firstOrNull;
+    if (target == null) return;
+    if (_selectedEndpointId == id) await stopStreaming();
+    await _repository.deleteEndpoint(id);
     _endpoints = await _repository.listEndpoints();
+    if (_defaultEndpointId == id) {
+      _defaultEndpointId = null;
+      try {
+        await _preferences.setDefaultEndpointId(null);
+      } catch (e) {
+        debugPrint('AgentPreferences: purge du défaut impossible ($e)');
+      }
+    }
     if (_endpoints.isEmpty) {
       _selectedEndpointId = null;
       _conversations = const [];
       _selectedConversationId = null;
       _messages = const [];
+      _resetVisibleWindow();
       _activeTools = const [];
-    } else {
+    } else if (_selectedEndpointId == id) {
       _selectedEndpointId = _endpoints.first.id;
       await _loadEndpointState(_selectedEndpointId!);
     }
@@ -286,12 +496,13 @@ class AgentViewModel extends ChangeNotifier {
     _activeTools = await _toolsRegistry.buildToolCatalog(ep);
     final conv = await _repository.createConversation(
       endpointId: ep.id,
-      title: 'New conversation',
+      title: defaultConversationTitle,
       toolSnapshotJson: _serializeToolNames(_activeTools),
     );
     _conversations = await _repository.listConversations(ep.id);
     _selectedConversationId = conv.id;
     _messages = const [];
+    _resetVisibleWindow();
     _error = null;
     notifyListeners();
   }
@@ -299,7 +510,67 @@ class AgentViewModel extends ChangeNotifier {
   Future<void> selectConversation(String conversationId) async {
     await stopStreaming();
     _selectedConversationId = conversationId;
-    _messages = await _repository.listMessages(conversationId);
+    await _reloadMessages(conversationId);
+    _error = null;
+    notifyListeners();
+  }
+
+  /// Resolves the assistant a thread is bound to from the cached endpoint list.
+  AgentEndpoint? endpointForConversation(AgentConversation? conversation) {
+    if (conversation == null) return null;
+    for (final endpoint in _endpoints) {
+      if (endpoint.id == conversation.endpointId) return endpoint;
+    }
+    return null;
+  }
+
+  /// Every thread across all assistants, newest activity first.
+  Future<List<AgentConversation>> listAllConversations() =>
+      _repository.listAllConversations();
+
+  /// Opens a thread whatever assistant owns it: switches the selected
+  /// assistant first so the composer, tools and header stay coherent.
+  Future<void> openConversation(AgentConversation conversation) async {
+    if (_endpoints.every((e) => e.id != conversation.endpointId)) return;
+    await stopStreaming();
+    if (_selectedEndpointId != conversation.endpointId) {
+      _selectedEndpointId = conversation.endpointId;
+      if (selectedEndpoint != null) {
+        _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+      }
+      _conversations = await _repository.listConversations(
+        conversation.endpointId,
+      );
+    }
+    _selectedConversationId = conversation.id;
+    _resetVisibleWindow();
+    await _reloadMessages(conversation.id);
+    _error = null;
+    notifyListeners();
+  }
+
+  /// Rebinds a thread to another assistant and persists it. The open thread
+  /// follows the new assistant; its message history is preserved.
+  Future<void> reassignConversationEndpoint(
+    String conversationId,
+    String endpointId,
+  ) async {
+    if (_endpoints.every((e) => e.id != endpointId)) return;
+    await stopStreaming();
+    await _repository.updateConversationEndpoint(conversationId, endpointId);
+    if (_selectedConversationId == conversationId) {
+      _selectedEndpointId = endpointId;
+      if (selectedEndpoint != null) {
+        _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+      }
+      _conversations = await _repository.listConversations(endpointId);
+      _selectedConversationId = conversationId;
+      await _reloadMessages(conversationId);
+    } else if (_selectedEndpointId != null) {
+      _conversations = await _repository.listConversations(
+        _selectedEndpointId!,
+      );
+    }
     _error = null;
     notifyListeners();
   }
@@ -345,6 +616,7 @@ class AgentViewModel extends ChangeNotifier {
       ),
     );
     _messages = const [];
+    _resetVisibleWindow();
     _error = null;
     if (_selectedEndpointId != null) {
       _conversations = await _repository.listConversations(
@@ -415,6 +687,37 @@ class AgentViewModel extends ChangeNotifier {
     String? authHeader,
   }) {
     return _mcpClient.probeServer(url: url, authHeader: authHeader);
+  }
+
+  /// Runs the OAuth 2.1 discovery + client registration and returns the
+  /// authorize URL the login web view must open for [server].
+  Future<McpOAuthAuthorizeRequest> beginMcpOAuth(ExternalMcpServer server) =>
+      _mcpOAuth.begin(server);
+
+  /// Exchanges the loopback [redirect] for tokens, reloads the server rows and
+  /// returns the refreshed one (null when it disappeared meanwhile).
+  Future<ExternalMcpServer?> completeMcpOAuth(
+    ExternalMcpServer server,
+    McpOAuthAuthorizeRequest request,
+    Uri redirect,
+  ) async {
+    await _mcpOAuth.complete(server, request, redirect);
+    _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
+    notifyListeners();
+    return _mcpServers.where((s) => s.id == server.id).firstOrNull;
+  }
+
+  /// Forgets the OAuth tokens stored for [serverId] and reloads the rows.
+  Future<void> disconnectMcpOAuth(String serverId) async {
+    await _mcpOAuth.disconnect(serverId);
+    _mcpServers = await _repository.listExternalMcpServers();
+    if (selectedEndpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+    }
+    notifyListeners();
   }
 
   Future<ExternalMcpServer> addExternalMcpServer({
@@ -519,7 +822,7 @@ class AgentViewModel extends ChangeNotifier {
     final convId = _selectedConversationId;
     final epId = _selectedEndpointId;
     if (convId == null) return;
-    _messages = await _repository.listMessages(convId);
+    await _reloadMessages(convId);
     if (epId != null) {
       _conversations = await _repository.listConversations(epId);
     }
@@ -548,7 +851,9 @@ class AgentViewModel extends ChangeNotifier {
               .trim();
 
     // Auto-title conversation from first user prompt.
-    if (_messages.isEmpty && conv.title == 'New conversation') {
+    if (_messages.isEmpty &&
+        (conv.title == defaultConversationTitle ||
+            conv.title == 'New conversation')) {
       final title = displayPrompt.length > 42
           ? '${displayPrompt.substring(0, 42)}...'
           : displayPrompt;
@@ -872,8 +1177,9 @@ class AgentViewModel extends ChangeNotifier {
     String approvalMessageId, {
     required bool approved,
   }) async {
-    AgentMessage? target =
-        _messages.where((m) => m.id == approvalMessageId).firstOrNull;
+    AgentMessage? target = _messages
+        .where((m) => m.id == approvalMessageId)
+        .firstOrNull;
     if (target == null && _selectedConversationId != null) {
       final rows = await _repository.listMessages(_selectedConversationId!);
       target = rows.where((m) => m.id == approvalMessageId).firstOrNull;

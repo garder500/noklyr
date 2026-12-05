@@ -225,6 +225,21 @@ class SshTerminalSession {
 
 typedef VoidCallback = void Function();
 
+/// Builds the `dartssh2` identity list for [node] from the Vault key [key].
+///
+/// Returns `null` for password auth or when no key is bound, so the caller
+/// falls back to [SshClient.onPasswordRequest]. For key auth the stored
+/// passphrase is forwarded to [SSHKeyPair.fromPem] (positional `password`),
+/// which is what decrypts an encrypted OpenSSH private key. Unencrypted keys
+/// have a `null` passphrase and parse exactly as before.
+///
+/// Throws whatever `dartssh2` throws when the key is encrypted and the
+/// passphrase is missing or wrong — that is the desired loud failure.
+List<SSHKeyPair>? resolveIdentities(SshNode node, SshKeyRecord? key) {
+  if (node.authKind == SshAuthKind.password || key == null) return null;
+  return SSHKeyPair.fromPem(key.privateKeyPem, key.passphrase);
+}
+
 /// Stateless SSH transport service powered by `dartssh2`, supporting direct
 /// overlay VPN links, native Bastion jump hosts (`forwardLocal`), and outbound
 /// reverse tunnels.
@@ -445,10 +460,7 @@ class SshService {
     String? verifiedFingerprint;
     Object? tofuError;
 
-    List<SSHKeyPair>? identities;
-    if (node.authKind != SshAuthKind.password && key != null) {
-      identities = SSHKeyPair.fromPem(key.privateKeyPem);
-    }
+    List<SSHKeyPair>? identities = resolveIdentities(node, key);
 
     final hostLabel = hostLabelOverride ?? node.host;
     final client = SSHClient(
@@ -789,6 +801,7 @@ class SshService {
         stderr: utf8.decode(stderrBytes, allowMalformed: true),
         exitCode: session.exitCode ?? 0,
         durationMs: sw.elapsedMilliseconds,
+        verifiedFingerprint: conn.fingerprint,
       );
     } finally {
       conn.client.close();

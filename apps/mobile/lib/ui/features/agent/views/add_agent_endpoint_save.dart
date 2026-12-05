@@ -1,0 +1,96 @@
+import 'package:noklyr/data/services/ai_gateway_urls.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_controller.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_providers.dart';
+
+/// Raised when the form cannot build a valid endpoint (Cloudflare ids, missing
+/// on-device file). The screen shows [message] in an error banner.
+class AgentEndpointSaveException implements Exception {
+  const AgentEndpointSaveException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Persists the form as a new assistant, or updates the one being edited.
+/// Throws [AgentEndpointSaveException] for invalid Cloudflare / on-device
+/// setups so the screen can show a French error banner.
+Future<AgentEndpoint?> saveAgentEndpoint({
+  required AgentEndpointFormController form,
+  required AgentViewModel viewModel,
+  int? contextWindow,
+}) async {
+  var baseUrl = form.url.text.trim();
+  final rawModel = form.model.text.trim();
+  String? modelId = rawModel.isEmpty ? null : rawModel;
+  if (form.isLocal && baseUrl.isEmpty) {
+    throw const AgentEndpointSaveException(
+      'Choisissez un modèle embarqué ou téléchargez-en un.',
+    );
+  }
+  if (form.provider.usesCloudflare) {
+    try {
+      baseUrl = buildCloudflareUrl(
+        accountId: form.cfAccount.text,
+        gatewayId: form.cfGateway.text,
+        route: form.route,
+      );
+      modelId = cloudflareModelId(form.route, form.model.text);
+    } on ArgumentError catch (e) {
+      throw AgentEndpointSaveException(
+        'Configuration Cloudflare invalide : ${e.message ?? e}',
+      );
+    }
+  }
+  final initial = form.initialEndpoint;
+  final parsedSteps = int.tryParse(form.maxSteps.text.trim()) ?? 0;
+  final steps = parsedSteps < 0 ? 0 : parsedSteps;
+  final order = form.provider.usesOpenRouter
+      ? parseProviderOrder(form.providerOrder.text)
+      : (initial?.providerOrder ?? const <String>[]);
+  if (initial == null) {
+    return viewModel.addEndpoint(
+      label: form.label.text.trim(),
+      baseUrl: baseUrl,
+      kind: form.kind,
+      model: modelId,
+      apiKey: form.apiKey.text.trim(),
+      systemPrompt: form.isGateway ? null : form.systemPrompt.text.trim(),
+      executionMode: form.executionMode,
+      toolCallingMode: form.toolCallingMode,
+      maxSteps: steps,
+      contextWindow: contextWindow,
+      enableLocalSshTools: form.enableSsh,
+      enableLocalS3Tools: form.enableS3,
+      enableLocalMemoryTools: form.enableMemory,
+      enabledMcpServerIds: form.mcpIds.toList(),
+      extraHeaders: form.buildHeaders(),
+      providerOrder: order,
+    );
+  }
+  final key = form.apiKey.text.trim();
+  return viewModel.updateEndpoint(
+    id: initial.id,
+    label: form.label.text.trim(),
+    baseUrl: baseUrl,
+    kind: form.kind,
+    model: modelId,
+    apiKey: key.isEmpty ? null : key,
+    systemPrompt: form.isGateway
+        ? initial.systemPrompt
+        : form.systemPrompt.text.trim(),
+    executionMode: form.executionMode,
+    toolCallingMode: form.toolCallingMode,
+    maxSteps: steps,
+    contextWindow: contextWindow ?? initial.contextWindow,
+    enableLocalSshTools: form.enableSsh,
+    enableLocalS3Tools: form.enableS3,
+    enableLocalMemoryTools: form.enableMemory,
+    enabledMcpServerIds: form.mcpIds.toList(),
+    extraHeaders: form.buildHeaders(),
+    providerOrder: order,
+  );
+}

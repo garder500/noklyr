@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/agent_preferences.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
@@ -12,6 +13,18 @@ import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/add_external_mcp_view.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
+
+/// Le keystore ne répond jamais sous fake async : sans ce double,
+/// `await vm.initialize()` reste bloqué sur le canal de plateforme.
+class _FakePreferences extends AgentPreferences {
+  String? value;
+
+  @override
+  Future<String?> defaultEndpointId() async => value;
+
+  @override
+  Future<void> setDefaultEndpointId(String? endpointId) async => value = endpointId;
+}
 
 void main() {
   test('NoklyrTheme.dark and light expose distinct WCAG AA semantic tokens', () {
@@ -49,7 +62,11 @@ void main() {
         storageRepository: storageRepo,
         agentRepository: repo,
       );
-      vm = AgentViewModel(repository: repo, toolsRegistry: registry);
+      vm = AgentViewModel(
+        repository: repo,
+        toolsRegistry: registry,
+        preferences: _FakePreferences(),
+      );
       await vm.initialize();
     });
 
@@ -92,7 +109,11 @@ void main() {
       await tester.pumpWidget(
         wrapWithAndroidInsets(AgentView(viewModel: vm), mode: ThemeMode.light),
       );
-      await tester.pumpAndSettle();
+      // Bounded pumps: pumpAndSettle waits for quiescence, and an endpoint view
+      // keeps a spinner alive, so it would wait its full 10-minute timeout.
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
 
       // Composer send button sits strictly above the 48px Android nav inset.
       final sendRect = tester.getRect(find.byTooltip('Send'));
@@ -101,7 +122,7 @@ void main() {
       // Open Conversations sheet & check SafeArea clearance.
       await tester.tap(find.byTooltip('Conversations'));
       await tester.pumpAndSettle();
-      final newThreadRect = tester.getRect(find.text('+ New Thread'));
+      final newThreadRect = tester.getRect(find.text('+ Nouveau fil'));
       expect(newThreadRect.bottom, lessThanOrEqualTo(844 - 48));
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
@@ -125,7 +146,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('New Assistant'), findsOneWidget);
+      expect(find.text('Nouvel assistant'), findsOneWidget);
 
       await tester.pumpWidget(
         wrapWithAndroidInsets(
@@ -134,7 +155,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('External MCP Servers'), findsOneWidget);
+      expect(find.text('Serveurs MCP externes'), findsOneWidget);
 
       await tester.pumpWidget(
         wrapWithAndroidInsets(
@@ -143,7 +164,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Add MCP Server'), findsOneWidget);
+      expect(find.text('Ajouter un serveur MCP'), findsOneWidget);
     });
   });
 }

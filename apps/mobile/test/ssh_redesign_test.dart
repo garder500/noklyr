@@ -363,10 +363,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Depuis Bitwarden'));
+      await tester.tap(find.text('Coller depuis Bitwarden'));
       await tester.pumpAndSettle();
 
-      // Key imported into Vault & clipboard wiped immediately
+      // The guidance sheet inspects the clipboard and offers an explicit import.
+      expect(find.text('Importer depuis Bitwarden'), findsOneWidget);
+      expect(find.text('Clé privée OpenSSH détectée'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Importer'));
+      await tester.pumpAndSettle();
+
+      // Key imported into Vault & clipboard wiped (checkbox is checked by default)
       expect(vm.keys, hasLength(1));
       expect(vm.keys.single.fingerprint, generated.fingerprint);
       expect(clipboardValue, isEmpty);

@@ -116,6 +116,7 @@ class AgentClientService {
     required AgentBackendKind kind,
     required String baseUrl,
     String? apiKey,
+    Map<String, String> extraHeaders = const {},
   }) async {
     if (kind == AgentBackendKind.remoteGateway ||
         kind == AgentBackendKind.localOnDevice) {
@@ -135,7 +136,10 @@ class AgentClientService {
       headers['Authorization'] = 'Bearer $key';
     }
 
-    final response = await _http.get(uri, headers: headers);
+    final response = await _http.get(
+      uri,
+      headers: mergeExtraHeaders(headers, extraHeaders),
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('HTTP ${response.statusCode}: ${response.body}');
     }
@@ -156,6 +160,26 @@ class AgentClientService {
       apiKey: apiKey,
     );
     return infos.map((m) => m.id).toList();
+  }
+
+  /// Merges endpoint-defined [extra] headers into [base] without letting them
+  /// override the transport headers the client owns (case-insensitive), and
+  /// drops blank names/values so an empty settings field sends nothing.
+  static Map<String, String> mergeExtraHeaders(
+    Map<String, String> base,
+    Map<String, String> extra,
+  ) {
+    if (extra.isEmpty) return base;
+    const reserved = {'content-type', 'accept', 'anthropic-version'};
+    final merged = Map<String, String>.of(base);
+    extra.forEach((key, value) {
+      final name = key.trim();
+      final trimmed = value.trim();
+      if (name.isEmpty || trimmed.isEmpty) return;
+      if (reserved.contains(name.toLowerCase())) return;
+      merged[name] = trimmed;
+    });
+    return merged;
   }
 
   static Uri _resolveModelsUri(String baseUrl) {
@@ -421,6 +445,8 @@ class AgentClientService {
     if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
       request.headers['x-api-key'] = endpoint.apiKey!.trim();
     }
+
+    request.headers.addAll(mergeExtraHeaders(const {}, endpoint.extraHeaders));
 
     request.body = jsonEncode(
       buildAnthropicRequestBody(
@@ -693,12 +719,21 @@ class AgentClientService {
       }
     }
 
+    final providerOrder = endpoint.providerOrder
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList(growable: false);
+
     return {
       'model': (endpoint.model == null || endpoint.model!.trim().isEmpty)
           ? 'gpt-4o-mini'
           : endpoint.model!.trim(),
       'stream': true,
       'stream_options': {'include_usage': true},
+      // OpenRouter-style provider routing; opt-in so other OpenAI-compatible
+      // providers never receive an unexpected `provider` field.
+      if (providerOrder.isNotEmpty)
+        'provider': {'order': providerOrder, 'allow_fallbacks': false},
       'messages': messages,
       if (tools.isNotEmpty)
         'tools': tools.map((t) => t.toOpenAiJson()).toList(),
@@ -731,6 +766,8 @@ class AgentClientService {
     if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
       request.headers['Authorization'] = 'Bearer ${endpoint.apiKey!.trim()}';
     }
+
+    request.headers.addAll(mergeExtraHeaders(const {}, endpoint.extraHeaders));
 
     request.body = jsonEncode(
       buildOpenAiRequestBody(

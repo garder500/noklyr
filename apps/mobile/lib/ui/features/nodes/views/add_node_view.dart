@@ -1,11 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/data/services/pem_clipboard_probe.dart';
 import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/tofu_dialog.dart';
@@ -37,6 +39,11 @@ class _AddNodeViewState extends State<AddNodeView> {
   final _passwordCtrl = TextEditingController();
   final _pemCtrl = TextEditingController();
   final _pemPassphraseCtrl = TextEditingController();
+  // Owned by the State (not by the Bitwarden sheet) so they outlive the sheet's
+  // exit transition, which keeps rebuilding its TextFields after the future
+  // completes; disposing them there threw "FocusNode used after being disposed".
+  final _pemFocus = FocusNode();
+  final _pemPassphraseFocus = FocusNode();
   final _tunnelPortCtrl = TextEditingController(text: '2222');
   final _tagsCtrl = TextEditingController();
 
@@ -96,6 +103,8 @@ class _AddNodeViewState extends State<AddNodeView> {
     _passwordCtrl.dispose();
     _pemCtrl.dispose();
     _pemPassphraseCtrl.dispose();
+    _pemFocus.dispose();
+    _pemPassphraseFocus.dispose();
     _tunnelPortCtrl.dispose();
     _tagsCtrl.dispose();
     super.dispose();
@@ -213,21 +222,35 @@ class _AddNodeViewState extends State<AddNodeView> {
                     child: OutlinedButton.icon(
                       onPressed: () async {
                         final mlKit = MlKitToolsService();
-                        try {
-                          final path = await mlKit.capturePhoto();
-                          if (path == null) return;
-                          final codes = await mlKit.scanBarcodeFromFile(path);
-                          String extracted =
-                              codes.isNotEmpty ? codes.first.rawValue : '';
-                          if (extracted.trim().isEmpty) {
-                            final ocr = await mlKit.ocrFromFile(path);
-                            extracted = ocr.text;
-                          }
-                          if (extracted.trim().isNotEmpty && mounted) {
+                        await runGuarded(
+                          sheetCtx,
+                          () async {
+                            final path = await mlKit.capturePhoto();
+                            if (path == null) return;
+                            final codes =
+                                await mlKit.scanBarcodeFromFile(path);
+                            String extracted =
+                                codes.isNotEmpty ? codes.first.rawValue : '';
+                            if (extracted.trim().isEmpty) {
+                              final ocr = await mlKit.ocrFromFile(path);
+                              extracted = ocr.text;
+                            }
+                            if (extracted.trim().isEmpty) {
+                              if (!sheetCtx.mounted) return;
+                              ScaffoldMessenger.of(sheetCtx).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Aucun QR code ni texte détecté dans la photo.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
                             _quickImportCtrl.text = extracted.trim();
                             setSheetState(() {});
-                          }
-                        } catch (_) {}
+                          },
+                          errorPrefix: 'Scan QR / photo impossible',
+                        );
                       },
                       icon: const Icon(Icons.qr_code_scanner, size: 16),
                       label: const Text('Scanner QR / Photo'),
@@ -279,6 +302,19 @@ class _AddNodeViewState extends State<AddNodeView> {
     }
   }
 
+  /// Imports [pem] through the exact same view-model path as the manual paste
+  /// form (`importPrivateKey`, which validates & inspects the key).
+  Future<SshKeyRecord> _importPem(String pem, String passphrase) {
+    final hostPart =
+        _hostCtrl.text.trim().isEmpty ? 'imported' : _hostCtrl.text.trim();
+    final pass = passphrase.trim();
+    return widget.viewModel.importPrivateKey(
+      label: '$hostPart-key',
+      privateKeyPem: pem,
+      passphrase: pass.isEmpty ? null : pass,
+    );
+  }
+
   Future<void> _importPastedPem() async {
     if (_importingPem) return;
     setState(() {
@@ -286,14 +322,7 @@ class _AddNodeViewState extends State<AddNodeView> {
       _keyActionError = null;
     });
     try {
-      final hostPart =
-          _hostCtrl.text.trim().isEmpty ? 'imported' : _hostCtrl.text.trim();
-      final pass = _pemPassphraseCtrl.text.trim();
-      final key = await widget.viewModel.importPrivateKey(
-        label: '$hostPart-key',
-        privateKeyPem: _pemCtrl.text,
-        passphrase: pass.isEmpty ? null : pass,
-      );
+      final key = await _importPem(_pemCtrl.text, _pemPassphraseCtrl.text);
       if (mounted) {
         setState(() {
           _selectedKeyId = key.id;
@@ -323,57 +352,276 @@ class _AddNodeViewState extends State<AddNodeView> {
     );
   }
 
-  Future<void> _importFromBitwardenClipboard() async {
-    if (_importingPem) return;
+  /// Honest Bitwarden import: inspects the LIVE clipboard, imports only on an
+  /// explicit « Importer » tap, and never wipes the clipboard silently (the
+  /// checkbox is visible and its effect is announced).
+  ///
+  /// Noklyr has no `launchApp(package)` channel method (the device harness only
+  /// exposes url/maps/dial/sms/email/whatsapp intents), so Bitwarden cannot be
+  /// launched from here: the sheet guides the user and focuses the paste field.
+  Future<void> _openBitwardenImportSheet() async {
     final clip = await Clipboard.getData(Clipboard.kTextPlain);
-    final raw = (clip?.text ?? '').trim();
-    if (raw.isEmpty || !raw.contains('BEGIN ')) {
-      if (!mounted) return;
-      setState(() {
-        _showPastePem = true;
-        _keyActionError =
-            'Copiez votre clé privée depuis Bitwarden puis appuyez ici (ou collez-la ci-dessous).';
-      });
-      return;
+    if (!mounted) return;
+    final clipboardText = (clip?.text ?? '').trim();
+    final detection = PemClipboardProbe.classify(clipboardText);
+
+    final pemFocus = _pemFocus;
+    final passphraseFocus = _pemPassphraseFocus;
+    if (detection.pem.isNotEmpty && _pemCtrl.text.trim().isEmpty) {
+      _pemCtrl.text = detection.pem;
     }
 
-    setState(() {
-      _importingPem = true;
-      _keyActionError = null;
-    });
-    try {
-      final hostPart =
-          _hostCtrl.text.trim().isEmpty ? 'bitwarden' : _hostCtrl.text.trim();
-      final key = await widget.viewModel.importPrivateKey(
-        label: '$hostPart-bitwarden',
-        privateKeyPem: raw,
-      );
-      // Immediately scrub private key from Android clipboard.
-      await Clipboard.setData(const ClipboardData(text: ''));
-      if (!mounted) return;
-      setState(() {
-        _selectedKeyId = key.id;
-        _showPastePem = false;
-        _newlyGeneratedPubKey = key.publicKeyOpenSsh;
+    var busy = false;
+    var clearClipboard = true;
+    String? sheetError;
+
+    Future<void> doImport(
+      BuildContext sheetCtx,
+      StateSetter setSheetState,
+    ) async {
+      final pem = _pemCtrl.text.trim();
+      if (pem.isEmpty) {
+        setSheetState(() => sheetError = 'Collez d’abord une clé privée.');
+        return;
+      }
+      setSheetState(() {
+        busy = true;
+        sheetError = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Clé Bitwarden importée dans le Vault · presse-papiers effacé',
+      try {
+        final wipe = clearClipboard;
+        final key = await _importPem(pem, _pemPassphraseCtrl.text);
+        if (wipe) {
+          await Clipboard.setData(const ClipboardData(text: ''));
+        }
+        if (!mounted) return;
+        setState(() {
+          _selectedKeyId = key.id;
+          _showPastePem = false;
+          _pemCtrl.clear();
+          _pemPassphraseCtrl.clear();
+          _newlyGeneratedPubKey = key.publicKeyOpenSsh;
+        });
+        if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              wipe
+                  ? 'Clé importée dans le Vault · presse-papiers effacé'
+                  : 'Clé importée dans le Vault · presse-papiers conservé',
+            ),
           ),
+        );
+      } catch (e) {
+        if (!sheetCtx.mounted) return;
+        setSheetState(() {
+          busy = false;
+          sheetError = 'Clé invalide ou protégée : $e';
+        });
+      }
+    }
+
+    await showNoklyrSheet<void>(
+        context: context,
+        builder: (sheetCtx) => StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final cs = Theme.of(sheetCtx).colorScheme;
+            final sem = NoklyrTheme.semantic(sheetCtx);
+            final canImport = detection.canImport;
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.shield_outlined,
+                        size: 18,
+                        color: sem.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Importer depuis Bitwarden',
+                          style: Theme.of(sheetCtx).textTheme.titleMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: canImport ? sem.surfaceElevated : sem.dangerBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: canImport
+                            ? sem.borderSubtle
+                            : sem.danger.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          canImport
+                              ? Icons.check_circle_outline
+                              : Icons.info_outline,
+                          size: 16,
+                          color: canImport ? sem.success : sem.danger,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                detection.label,
+                                style: Theme.of(sheetCtx)
+                                    .textTheme
+                                    .labelMedium,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                detection.detail,
+                                style: Theme.of(sheetCtx)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!canImport) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Ouvrez Bitwarden → l’élément → ⋯ → Copier la clé privée, '
+                      'puis revenez ici. Noklyr ne peut pas lancer Bitwarden '
+                      'automatiquement : le collage reste manuel.',
+                      style: Theme.of(sheetCtx)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _pemCtrl,
+                    focusNode: pemFocus,
+                    maxLines: 4,
+                    autofocus: !canImport,
+                    onChanged: (_) => setSheetState(() => sheetError = null),
+                    style: NoklyrTheme.monoStyle(sheetCtx, fontSize: 11)
+                        .copyWith(color: cs.onSurface),
+                    decoration: const InputDecoration(
+                      labelText: 'Clé privée PEM (OpenSSH / RSA / ECDSA)',
+                      hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _pemPassphraseCtrl,
+                    focusNode: passphraseFocus,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Passphrase (optionnel)',
+                    ),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: clearClipboard,
+                    onChanged: busy
+                        ? null
+                        : (v) =>
+                            setSheetState(() => clearClipboard = v ?? false),
+                    title: const Text(
+                      'Effacer le presse-papiers après l’import',
+                    ),
+                    subtitle: const Text(
+                      'Recommandé : la clé privée ne reste pas accessible aux '
+                      'autres applications.',
+                    ),
+                  ),
+                  if (sheetError != null) ...[
+                    Text(
+                      sheetError!,
+                      style: Theme.of(sheetCtx)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.error),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      if (canImport)
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => doImport(sheetCtx, setSheetState),
+                            icon: busy
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.vpn_key_rounded, size: 16),
+                            label: Text(busy ? 'Import…' : 'Importer'),
+                          ),
+                        )
+                      else ...[
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    if (clipboardText.isEmpty) {
+                                      pemFocus.requestFocus();
+                                      setSheetState(
+                                        () => sheetError =
+                                            'Presse-papiers vide : copiez la clé '
+                                            'dans Bitwarden, puis appuyez sur Coller.',
+                                      );
+                                      return;
+                                    }
+                                    _pemCtrl.text = clipboardText;
+                                    pemFocus.requestFocus();
+                                    setSheetState(() => sheetError = null);
+                                  },
+                            icon: const Icon(Icons.content_paste, size: 16),
+                            label: const Text('Coller'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed:
+                                busy || _pemCtrl.text.trim().isEmpty
+                                    ? null
+                                    : () =>
+                                        doImport(sheetCtx, setSheetState),
+                            child: Text(busy ? 'Import…' : 'Importer'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _showPastePem = true;
-        _pemCtrl.text = raw;
-        _keyActionError =
-            'Clé Bitwarden protégée ou invalide ($e) : ajoutez la passphrase ci-dessous.';
-      });
-    } finally {
-      if (mounted) setState(() => _importingPem = false);
-    }
   }
 
   Future<void> _installKeyOnServer(String publicKeyOpenSsh) async {
@@ -668,12 +916,15 @@ class _AddNodeViewState extends State<AddNodeView> {
         return Scaffold(
           resizeToAvoidBottomInset: true,
           appBar: AppBar(
-            title: Text(_isEdit ? 'Modifier le serveur' : 'Nouveau serveur SSH'),
+            title: Text(
+              _isEdit ? 'Modifier le serveur' : 'Nouveau serveur',
+              overflow: TextOverflow.ellipsis,
+            ),
             actions: [
-              TextButton.icon(
+              IconButton(
                 onPressed: _openQuickImportSheet,
-                icon: const Icon(Icons.qr_code_scanner, size: 17),
-                label: const Text('Importer'),
+                tooltip: 'Importer une commande ou un QR',
+                icon: const Icon(Icons.qr_code_scanner, size: 20),
               ),
             ],
           ),
@@ -972,9 +1223,9 @@ class _AddNodeViewState extends State<AddNodeView> {
                 ),
                 OutlinedButton.icon(
                   onPressed:
-                      _importingPem ? null : _importFromBitwardenClipboard,
+                      _importingPem ? null : _openBitwardenImportSheet,
                   icon: const Icon(Icons.shield_outlined, size: 15),
-                  label: const Text('Depuis Bitwarden'),
+                  label: const Text('Coller depuis Bitwarden'),
                 ),
               ],
             ),
@@ -990,37 +1241,44 @@ class _AddNodeViewState extends State<AddNodeView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Clé publique à autoriser sur le serveur',
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelSmall
-                              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          onPressed: () => _copyText(
-                            pubKeyPreview,
-                            'Clé publique copiée (~/.ssh/authorized_keys)',
-                          ),
-                          icon: const Icon(Icons.copy, size: 14),
-                          label: const Text('Copier'),
-                        ),
-                      ],
+                    Text(
+                      'Clé publique à autoriser sur le serveur',
+                      style: Theme.of(context)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
-                    SelectableText(
-                      pubKeyPreview,
-                      maxLines: 2,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
-                          .copyWith(color: cs.onSurface),
+                    const SizedBox(height: 6),
+                    // Selectable on its own block: a text button sitting on the
+                    // first line put the selection handles right on top of it.
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: cs.surface,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: sem.borderSubtle),
+                      ),
+                      child: SelectableText(
+                        pubKeyPreview,
+                        maxLines: 2,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                            .copyWith(color: cs.onSurface),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
                       children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _copyText(
+                            pubKeyPreview,
+                            'Clé publique copiée (~/.ssh/authorized_keys)',
+                          ),
+                          icon: const Icon(Icons.copy, size: 14),
+                          label: const Text('Copier la clé'),
+                        ),
                         OutlinedButton.icon(
                           onPressed: () => _copyText(
                             SshKeyGenerator.buildOneClickInstallCommand(
@@ -1407,23 +1665,12 @@ class _AddNodeViewState extends State<AddNodeView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                'À lancer sur la machine isolée :',
-                style: Theme.of(context)
-                    .textTheme
-                    .labelSmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () =>
-                    _copyText(selectedText, 'Commande tunnel copiée'),
-                icon: const Icon(Icons.copy, size: 14),
-                label: const Text('Copier'),
-              ),
-            ],
+          Text(
+            'À lancer sur la machine isolée :',
+            style: Theme.of(context)
+                .textTheme
+                .labelSmall
+                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
           Wrap(
             spacing: 6,
@@ -1450,6 +1697,17 @@ class _AddNodeViewState extends State<AddNodeView> {
             selectedText,
             style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                 .copyWith(color: Theme.of(context).colorScheme.onSurface),
+          ),
+          const SizedBox(height: 8),
+          // Below the selectable block, not above it: a button on the first
+          // line ends up underneath the selection handles.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: () => _copyText(selectedText, 'Commande tunnel copiée'),
+              icon: const Icon(Icons.copy, size: 14),
+              label: const Text('Copier la commande'),
+            ),
           ),
         ],
       ),

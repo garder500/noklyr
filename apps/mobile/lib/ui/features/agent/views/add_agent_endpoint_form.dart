@@ -1,0 +1,278 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/services/ai_gateway_urls.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_controller.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_fields.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_local_models.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_providers.dart';
+import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_sections.dart';
+
+/// Assistant form body: one "Fournisseur" dropdown drives which fields and
+/// provider blocks are visible.
+class AgentEndpointFormFields extends StatelessWidget {
+  const AgentEndpointFormFields({
+    super.key,
+    required this.form,
+    required this.fetchedModels,
+    required this.fetching,
+    required this.fetchError,
+    required this.formError,
+    required this.saving,
+    required this.mcpServers,
+    required this.onFetch,
+    required this.onDismissFetchError,
+    required this.onDismissFormError,
+    required this.onSave,
+  });
+
+  final AgentEndpointFormController form;
+  final List<RemoteModelInfo> fetchedModels;
+  final bool fetching;
+  final String? fetchError;
+  final String? formError;
+  final bool saving;
+  final List<ExternalMcpServer> mcpServers;
+  final VoidCallback onFetch;
+  final VoidCallback onDismissFetchError;
+  final VoidCallback onDismissFormError;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final preset = form.provider;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<AgentProviderPreset>(
+          key: const Key('provider-dropdown'),
+          initialValue: preset,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Fournisseur'),
+          items: [
+            for (final item in AgentProviderPreset.values)
+              DropdownMenuItem(value: item, child: Text(item.label)),
+          ],
+          onChanged: form.switchProvider,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          preset.helper,
+          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+        ),
+        if (preset == AgentProviderPreset.custom) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<AgentBackendKind>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: AgentBackendKind.openAiCompatible,
+                  label: Text('OpenAI'),
+                ),
+                ButtonSegment(
+                  value: AgentBackendKind.anthropic,
+                  label: Text('Anthropic'),
+                ),
+                ButtonSegment(
+                  value: AgentBackendKind.localOnDevice,
+                  label: Text('Local'),
+                ),
+                ButtonSegment(
+                  value: AgentBackendKind.remoteGateway,
+                  label: Text('WS'),
+                ),
+              ],
+              selected: {form.kind},
+              onSelectionChanged: (set) => form.selectKind(set.first),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                providerTextField(
+                  context,
+                  controller: form.label,
+                  label: 'Nom de l’assistant',
+                  validator: requiredField,
+                ),
+                const SizedBox(height: 12),
+                if (form.isLocal) ...[
+                  LocalModelsSection(
+                    urlCtrl: form.url,
+                    modelCtrl: form.model,
+                    hfTokenCtrl: form.hfToken,
+                    labelCtrl: form.label,
+                  ),
+                  const SizedBox(height: 12),
+                  providerTextField(
+                    context,
+                    controller: form.model,
+                    label: 'Modèle embarqué',
+                    hint: 'nom du modèle (ex. gemma-4-E2B-it.litertlm)',
+                    validator: requiredModel,
+                  ),
+                ] else
+                  ..._remoteFields(context),
+                if (fetchError != null) ...[
+                  const SizedBox(height: 10),
+                  NoklyrErrorBanner(
+                    message: fetchError!,
+                    onDismiss: onDismissFetchError,
+                  ),
+                ],
+                if (fetchedModels.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  fetchedModelsChips(
+                    context,
+                    models: fetchedModels,
+                    selected: form.model.text.trim(),
+                    onSelected: form.setModel,
+                  ),
+                ],
+                if (!form.isGateway) ...[
+                  const SizedBox(height: 12),
+                  providerTextField(
+                    context,
+                    controller: form.systemPrompt,
+                    label: 'Invite système (mise en cache automatique)',
+                    hint: 'Tu es mon assistant d’infrastructure personnel.',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: 12),
+                  providerTextField(
+                    context,
+                    controller: form.maxSteps,
+                    label: 'Limite d’étapes (0 = illimité)',
+                    hint: '0',
+                    keyboardType: TextInputType.number,
+                  ),
+                ],
+                if (formError != null && !preset.usesCloudflare) ...[
+                  const SizedBox(height: 10),
+                  NoklyrErrorBanner(
+                    message: formError!,
+                    onDismiss: onDismissFormError,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (!form.isGateway)
+          harnessToolsSection(
+            context,
+            executionMode: form.executionMode,
+            toolCallingMode: form.toolCallingMode,
+            onExecutionModeChanged: (mode) => form.selectExecutionMode(mode),
+            onToolCallingChanged: (mode) => form.selectToolCallingMode(mode),
+            enableSsh: form.enableSsh,
+            enableS3: form.enableS3,
+            enableMemory: form.enableMemory,
+            onSshChanged: (v) => form.setSsh(v),
+            onS3Changed: (v) => form.setS3(v),
+            onMemoryChanged: (v) => form.setMemory(v),
+            mcpServers: mcpServers,
+            selectedMcpIds: form.mcpIds,
+            onToggleMcp: form.toggleMcp,
+          ),
+        const SizedBox(height: 18),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: saving ? null : onSave,
+            child: Text(
+              form.isEditing
+                  ? 'Enregistrer les modifications'
+                  : 'Créer l’assistant',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _remoteFields(BuildContext context) {
+    final preset = form.provider;
+    return [
+      if (preset.usesCloudflare)
+        cloudflareFields(
+          context,
+          accountCtrl: form.cfAccount,
+          gatewayCtrl: form.cfGateway,
+          tokenCtrl: form.cfToken,
+          route: form.route,
+          onRouteChanged: form.selectRoute,
+          previewUrl: form.cfPreviewUrl,
+          error: formError,
+          onDismissError: onDismissFormError,
+        )
+      else if (preset.showsUrl)
+        providerTextField(
+          context,
+          controller: form.url,
+          label: form.isGateway ? 'URL WebSocket' : 'URL de base',
+          hint: preset.urlHint,
+          validator: requiredField,
+        ),
+      if (preset.showsApiKey) ...[
+        const SizedBox(height: 12),
+        providerTextField(
+          context,
+          controller: form.apiKey,
+          label: form.isEditing
+              ? 'Clé API (laisser vide pour conserver)'
+              : 'Clé API / jeton Bearer (chiffré)',
+          hint: form.isEditing && form.initialEndpoint?.apiKey != null
+              ? 'Une clé est déjà enregistrée'
+              : null,
+          obscure: true,
+        ),
+      ],
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: providerTextField(
+              context,
+              controller: form.model,
+              label: preset.usesCloudflare
+                  ? (form.route == CloudflareRoute.compat
+                        ? 'Modèle (provider/modèle)'
+                        : 'Modèle')
+                  : 'Modèle',
+              hint: preset.usesCloudflare
+                  ? cloudflareModelHint(form.route)
+                  : preset.modelHint,
+              validator: requiredModel,
+            ),
+          ),
+          if (preset.supportsModelFetch) ...[
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: fetching ? null : onFetch,
+              child: Text(fetching ? '…' : 'Lister'),
+            ),
+          ],
+        ],
+      ),
+      if (preset.usesOpenRouter)
+        openRouterFields(
+          context,
+          appNameCtrl: form.appName,
+          siteUrlCtrl: form.siteUrl,
+          providerOrderCtrl: form.providerOrder,
+        ),
+      extraHeadersField(context, controller: form.headers),
+    ];
+  }
+}

@@ -102,7 +102,10 @@ class ShareIntakeService extends ChangeNotifier {
     });
   }
 
-  Future<void> checkPendingShare() async {
+  /// Consomme un partage en attente ; retourne le payload pour que l'appelant
+  /// puisse basculer d'onglet même si la vue Agent l'a déjà pris (démarrage à
+  /// froid : la valeur peut précéder les abonnements).
+  Future<SharedIntakePayload?> checkPendingShare() async {
     try {
       final raw = await _call('consumePendingShare');
       if (raw is Map && raw.isNotEmpty) {
@@ -110,6 +113,7 @@ class ShareIntakeService extends ChangeNotifier {
         if (!payload.isEmpty) {
           pendingShare.value = payload;
           notifyListeners();
+          return payload;
         }
       }
     } on MissingPluginException {
@@ -117,6 +121,7 @@ class ShareIntakeService extends ChangeNotifier {
     } catch (_) {
       // Ignore bridge errors at startup.
     }
+    return pendingShare.value;
   }
 
   SharedIntakePayload? takePendingShare() {

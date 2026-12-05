@@ -145,6 +145,9 @@ void main() {
         'ssh_command': 'ssh deploy@100.64.0.77 -p 2222',
         'label': 'prod-chat',
         'tags': 'Prod, Tailscale',
+        // A node now requires an authentication path (vault key or password).
+        'auth': 'password',
+        'password': 'test-secret',
       });
       await registry.executeTool(addSnippet, {
         'name': 'Check Docker',

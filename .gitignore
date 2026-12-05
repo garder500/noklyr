@@ -15,11 +15,16 @@ apps/mobile/*.iml
 
 # Rust
 server/noklyr-mcp/target/
+server/target/
 
 # Secrets & local env
 .env
 .env.*
+!.env.example
 *.pem
 *.key
+# Committed throwaway fixture: passphrase-protected ed25519 key used by
+# apps/mobile/test/ssh_passphrase_test.dart (passphrase is public: noklyr-test).
+!apps/mobile/test/fixtures/*.pem
 *.db
 *.sqlite

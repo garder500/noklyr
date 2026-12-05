@@ -3,9 +3,11 @@ package com.noklyr.noklyr
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
@@ -382,16 +384,7 @@ class DeviceHarnessBridge(
         } else {
             NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
-        val assistantSetting = Settings.Secure.getString(
-            context.contentResolver,
-            "assistant",
-        ) ?: ""
-        val voiceServiceSetting = Settings.Secure.getString(
-            context.contentResolver,
-            "voice_interaction_service",
-        ) ?: ""
-        val isDefaultAssistant = assistantSetting.contains(context.packageName) ||
-            voiceServiceSetting.contains(context.packageName)
+        val isDefaultAssistant = readDefaultAssistantState()
 
         return mapOf(
             "safFolders" to safFolders,
@@ -408,10 +401,61 @@ class DeviceHarnessBridge(
         )
     }
 
+    /**
+     * Vrai si Noklyr détient réellement le rôle d'assistant par défaut.
+     *
+     * API 29+ : RoleManager est la source de vérité (Settings.Secure "assistant"
+     * peut contenir n'importe quelle valeur, y compris une simple mention du
+     * package). En dessous, on compare le composant aplati du
+     * VoiceInteractionService à la valeur système au lieu d'un contains() naïf.
+     */
+    private fun readDefaultAssistantState(): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            return try {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                roleManager?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+            } catch (_: Exception) {
+                false
+            }
+        }
+        val expected = ComponentName(
+            context,
+            NoklyrVoiceInteractionService::class.java,
+        ).flattenToString()
+        val expectedShort = ComponentName(
+            context,
+            NoklyrVoiceInteractionService::class.java,
+        ).flattenToShortString()
+        val resolver = context.contentResolver
+        val assistantSetting = Settings.Secure.getString(resolver, "assistant") ?: ""
+        val voiceServiceSetting =
+            Settings.Secure.getString(resolver, "voice_interaction_service") ?: ""
+        fun matches(value: String): Boolean =
+            value.isNotEmpty() && (value == expected || value == expectedShort)
+        return matches(assistantSetting) || matches(voiceServiceSetting)
+    }
+
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Demande le rôle ROLE_ASSISTANT (API 29+) ; repli sur les écrans de
+     * réglages vocaux/par défaut si le rôle n'est pas disponible.
+     */
     private fun openDefaultAssistantSettings() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                val roleManager = context.getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+                    val request = roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(request)
+                    return
+                }
+            } catch (_: Exception) {
+                // On retombe sur les écrans de réglages ci-dessous.
+            }
+        }
         val voiceIntent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {

@@ -91,10 +91,10 @@ up 6 days, 21 hours, 14 minutes
       await tester.pumpAndSettle();
 
       expect(find.text('METRICS (AGENTLESS SSH)'), findsOneWidget);
-      expect(find.text('Auto 5s'), findsOneWidget);
+      expect(find.text('Démarrer le live'), findsOneWidget);
       expect(find.text('—'), findsNWidgets(6));
 
-      await tester.tap(find.text('Auto 5s'));
+      await tester.tap(find.text('Démarrer le live'));
       expect(liveToggles, 1);
 
       // 2. Single probe (Light mode)

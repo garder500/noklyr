@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -215,6 +217,7 @@ class AssistTriggerEvent {
     required this.source,
     this.command = '',
     this.autoListen = false,
+    this.nonce,
   });
 
   factory AssistTriggerEvent.fromMap(Map<dynamic, dynamic> raw) {
@@ -222,12 +225,21 @@ class AssistTriggerEvent {
       source: raw['source']?.toString() ?? 'assist',
       command: raw['command']?.toString().trim() ?? '',
       autoListen: raw['autoListen'] == true,
+      nonce: raw['nonce']?.toString(),
     );
   }
 
   final String source;
   final String command;
   final bool autoListen;
+
+  /// Identifiant du déclenchement natif : le même événement peut arriver deux
+  /// fois (invokeMethod à chaud puis `consumePendingLaunch` au démarrage) et ne
+  /// doit être traité qu'une seule fois.
+  final String? nonce;
+
+  String get dedupeKey =>
+      nonce ?? '$source|$command|$autoListen';
 }
 
 /// Dart coordinator for `com.noklyr.app/wake_word`: manages wake phrase config,
@@ -256,26 +268,58 @@ class WakeWordService extends ChangeNotifier {
     _handlerAttached = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onAssistTriggered' && call.arguments is Map) {
-        pendingTrigger.value =
+        final event =
             AssistTriggerEvent.fromMap(call.arguments as Map<dynamic, dynamic>);
-        notifyListeners();
+        if (_acceptOnce(event)) {
+          pendingTrigger.value = event;
+          notifyListeners();
+        }
+        // The event reached a live Dart handler: release the native pending
+        // slot so it cannot be replayed later.
+        unawaited(_call('clearPendingLaunch').catchError((_) => null));
       }
       return true;
     });
   }
 
-  Future<void> checkPendingLaunch() async {
+  /// Consomme l'éventuel lancement assistant en attente côté Android.
+  ///
+  /// Retourne l'événement pour que l'appelant puisse réagir même si un autre
+  /// abonné ([AgentView]) l'a déjà pris entre-temps : au démarrage à froid,
+  /// l'événement peut être posé avant que le shell et la vue Agent ne
+  /// s'abonnent, et un simple listener ne rattrape jamais une valeur déjà là.
+  Future<AssistTriggerEvent?> checkPendingLaunch() async {
     try {
       final raw = await _call('consumePendingLaunch');
       if (raw is Map && raw.isNotEmpty) {
-        pendingTrigger.value = AssistTriggerEvent.fromMap(raw);
-        notifyListeners();
+        final event = AssistTriggerEvent.fromMap(raw);
+        if (_acceptOnce(event)) {
+          pendingTrigger.value = event;
+          notifyListeners();
+          // Handled: release the native slot (it is no longer cleared on read,
+          // so an early reader cannot swallow the launch).
+          unawaited(_call('clearPendingLaunch').catchError((_) => null));
+          return event;
+        }
       }
     } on MissingPluginException {
       // Safe no-op in widget tests / non-Android runtimes.
     } catch (_) {
       // Ignore bridge lookup errors during boot.
     }
+    return pendingTrigger.value;
+  }
+
+  String? _lastHandledKey;
+
+  /// True the first time an event is seen. The same native trigger can reach us
+  /// twice (live invokeMethod + boot-time consume); acting twice would open the
+  /// assistant overlay twice.
+  bool _acceptOnce(AssistTriggerEvent event) {
+    final key = event.dedupeKey;
+    if (key == _lastHandledKey) return false;
+    _lastHandledKey = key;
+    return true;
   }
 
   AssistTriggerEvent? takePendingTrigger() {

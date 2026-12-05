@@ -30,7 +30,9 @@ class NoklyrVoiceInteractionSession(context: Context) : VoiceInteractionSession(
             putExtra(MainActivity.EXTRA_AUTO_LISTEN, true)
         }
         try {
-            context.startActivity(launch)
+            // startVoiceActivity est la voie correcte depuis une session VIA :
+            // la session n'est pas une Activity, donc NEW_TASK reste nécessaire.
+            startVoiceActivity(launch)
         } catch (_: Exception) {
         }
         finish()

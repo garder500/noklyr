@@ -2,13 +2,16 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
+import 'package:noklyr/data/services/mcp_oauth_models.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:noklyr/ui/features/agent/views/mcp_oauth_login_view.dart';
+import 'package:noklyr/ui/features/agent/views/mcp_oauth_status_card.dart';
 
-enum _McpAuthMode { none, bearer, headers }
+enum _McpAuthMode { none, bearer, headers, oauth }
 
 class _HeaderEntry {
   _HeaderEntry({String key = '', String value = ''})
@@ -52,10 +55,20 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
   bool _showJsonImport = false;
   bool _probing = false;
   bool _saving = false;
+  bool _oauthBusy = false;
   McpProbeResult? _probeResult;
   String? _error;
 
+  /// Row created on the fly so the OAuth flow can store tokens before the form
+  /// itself is saved. Deleted again if that flow fails or is cancelled.
+  ExternalMcpServer? _draftServer;
+  String? _draftServerId;
+
   bool get _isEditing => widget.existing != null;
+
+  /// Latest persisted row for this form: the edited server, or the OAuth draft
+  /// (refreshed after connect/disconnect) which takes precedence.
+  ExternalMcpServer? get _currentServer => _draftServer ?? widget.existing;
 
   @override
   void initState() {
@@ -114,6 +127,9 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
           }
         }
         return map.isEmpty ? null : jsonEncode(map);
+      case _McpAuthMode.oauth:
+        // Tokens live in the OAuth columns, never in the header field.
+        return null;
     }
   }
 
@@ -256,13 +272,14 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
   Future<void> _save() async {
     final url = _urlCtrl.text.trim();
     if (url.isEmpty) {
-      setState(() => _error = 'MCP Server URL is required.');
+      setState(() => _error = 'L’URL du serveur MCP est obligatoire.');
       return;
     }
     final label = _labelCtrl.text.trim().isNotEmpty
         ? _labelCtrl.text.trim()
         : _deriveLabelFromUrl(url);
     final authHeader = _serializeAuthHeader();
+    final target = _currentServer;
 
     setState(() {
       _saving = true;
@@ -270,12 +287,21 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
     });
 
     try {
-      if (_isEditing) {
-        var updated = widget.existing!.copyWith(
+      if (target != null) {
+        var updated = ExternalMcpServer(
+          id: target.id,
           label: label,
           url: url,
-          authHeader: authHeader ?? '',
+          // OAuth tokens live in their own columns: never in authHeader.
+          authHeader: _authMode == _McpAuthMode.oauth
+              ? null
+              : (authHeader ?? ''),
           defaultPolicy: _policy,
+          cachedToolsJson: target.cachedToolsJson,
+          lastSyncedAt: target.lastSyncedAt,
+          createdAt: target.createdAt,
+          enabled: target.enabled,
+          oauth: target.oauth,
         );
         if (_probeResult != null && _probeResult!.tools.isNotEmpty) {
           updated = updated.copyWith(
@@ -288,17 +314,116 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
         await widget.viewModel.addExternalMcpServer(
           label: label,
           url: url,
-          authHeader: authHeader,
+          authHeader: _authMode == _McpAuthMode.oauth ? null : authHeader,
           defaultPolicy: _policy,
           discoveredTools: _probeResult?.tools,
         );
       }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = 'Enregistrement impossible : $e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// Creates the draft row when needed, runs the authorize page, exchanges the
+  /// loopback redirect, then shows the refreshed server. Any failure deletes a
+  /// draft created here so no tokenless server is left behind.
+  Future<void> _connectOAuth() async {
+    if (_oauthBusy) return;
+    final url = _urlCtrl.text.trim();
+    if (url.isEmpty) {
+      setState(() => _error = 'L’URL du serveur MCP est obligatoire.');
+      return;
+    }
+    final label = _labelCtrl.text.trim().isNotEmpty
+        ? _labelCtrl.text.trim()
+        : _deriveLabelFromUrl(url);
+
+    setState(() {
+      _oauthBusy = true;
+      _error = null;
+      _authMode = _McpAuthMode.oauth;
+    });
+
+    var createdHere = false;
+    try {
+      var server = _currentServer;
+      if (server == null) {
+        server = await widget.viewModel.addExternalMcpServer(
+          label: label,
+          url: url,
+          defaultPolicy: _policy,
+          discoveredTools: _probeResult?.tools,
+        );
+        createdHere = true;
+        _draftServer = server;
+        _draftServerId = server.id;
+      }
+      // Discovery must follow the URL typed in the form, without persisting an
+      // unsaved edit: the detached copy keeps the real row id for the tokens.
+      final authorizeTarget = server.url == url
+          ? server
+          : server.copyWith(url: url);
+      final request = await widget.viewModel.beginMcpOAuth(authorizeTarget);
+      if (!mounted) return;
+      final redirect = await McpOAuthLoginView.show(
+        context,
+        request.authorizeUrl,
+      );
+      if (redirect == null) {
+        await _discardDraft(createdHere);
+        return;
+      }
+      final updated = await widget.viewModel.completeMcpOAuth(
+        server,
+        request,
+        redirect,
+      );
+      if (!mounted) return;
+      setState(() => _draftServer = updated ?? server);
+    } on McpOAuthException catch (e) {
+      await _discardDraft(createdHere);
+      if (mounted) setState(() => _error = 'OAuth ${e.code} : ${e.message}');
+    } catch (e) {
+      await _discardDraft(createdHere);
+      if (mounted) setState(() => _error = 'Connexion OAuth impossible : $e');
+    } finally {
+      if (mounted) setState(() => _oauthBusy = false);
+    }
+  }
+
+  Future<void> _disconnectOAuth() async {
+    final server = _currentServer;
+    if (server == null || _oauthBusy) return;
+    setState(() {
+      _oauthBusy = true;
+      _error = null;
+    });
+    try {
+      await widget.viewModel.disconnectMcpOAuth(server.id);
+      final refreshed = widget.viewModel.mcpServers
+          .where((s) => s.id == server.id)
+          .firstOrNull;
+      if (mounted) setState(() => _draftServer = refreshed ?? _draftServer);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Déconnexion OAuth impossible : $e');
+    } finally {
+      if (mounted) setState(() => _oauthBusy = false);
+    }
+  }
+
+  Future<void> _discardDraft(bool createdHere) async {
+    final id = _draftServerId;
+    if (!createdHere || widget.existing != null || id == null) return;
+    try {
+      await widget.viewModel.deleteExternalMcpServer(id);
+    } catch (e) {
+      debugPrint('Suppression du brouillon MCP $id impossible : $e');
+    }
+    _draftServer = null;
+    _draftServerId = null;
   }
 
   @override
@@ -308,7 +433,9 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
-        title: Text(_isEditing ? 'Edit MCP Server' : 'Add MCP Server'),
+        title: Text(
+          _isEditing ? 'Modifier le serveur MCP' : 'Ajouter un serveur MCP',
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -321,7 +448,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                 ),
                 minimumSize: Size.zero,
               ),
-              child: Text(_saving ? '...' : 'Save'),
+              child: Text(_saving ? '...' : 'Enregistrer'),
             ),
           ),
         ],
@@ -335,7 +462,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
             OutlinedButton.icon(
               onPressed: _probing ? null : _scanQrMcp,
               icon: const Icon(Icons.qr_code_scanner, size: 16),
-              label: const Text('Scan MCP QR (ML Kit)'),
+              label: const Text('Scanner un QR MCP (ML Kit)'),
             ),
             const SizedBox(height: 10),
 
@@ -363,7 +490,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Paste MCP JSON (Claude / Antigravity)',
+                              'Coller un JSON MCP (Claude / Antigravity)',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
@@ -402,7 +529,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                           const SizedBox(height: 8),
                           OutlinedButton(
                             onPressed: _importJsonSnippet,
-                            child: const Text('Parse & Fill Fields'),
+                            child: const Text('Analyser & remplir les champs'),
                           ),
                         ],
                       ),
@@ -415,7 +542,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
 
             // Endpoint & Live Auto-Detect
             Text(
-              'ENDPOINT & AUTO-DETECT',
+              'POINT D’ACCÈS & DÉTECTION AUTOMATIQUE',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
             const SizedBox(height: 8),
@@ -433,7 +560,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                         fontSize: 12,
                       ).copyWith(color: cs.onSurface),
                       decoration: const InputDecoration(
-                        labelText: 'MCP Server URL',
+                        labelText: 'URL du serveur MCP',
                         hintText: 'https://mcp.example.com/mcp',
                       ),
                     ),
@@ -441,7 +568,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                     TextField(
                       controller: _labelCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Label (auto-detected if empty)',
+                        labelText: 'Libellé (détecté si vide)',
                         hintText: 'context7 / linear / noklyr-vps',
                       ),
                     ),
@@ -457,8 +584,8 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                           : const Icon(Icons.radar_outlined, size: 16),
                       label: Text(
                         _probing
-                            ? 'Probing server & tools...'
-                            : 'Test & Detect Tools',
+                            ? 'Analyse du serveur & des outils…'
+                            : 'Tester & détecter les outils',
                       ),
                     ),
                   ],
@@ -476,12 +603,15 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
 
             if (_probeResult != null) ...[
               const SizedBox(height: 12),
-              _ProbeResultCard(
+              McpProbeResultCard(
                 result: _probeResult!,
                 onConfigureBearer: () =>
                     setState(() => _authMode = _McpAuthMode.bearer),
                 onConfigureHeaders: () =>
                     setState(() => _authMode = _McpAuthMode.headers),
+                onConnectOAuth: _probeResult!.oauthMetadataUrl == null
+                    ? null
+                    : _connectOAuth,
               ),
             ],
 
@@ -489,7 +619,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
 
             // Optional Authentication & Custom Headers
             Text(
-              'AUTHENTICATION (OPTIONAL)',
+              'AUTHENTIFICATION (FACULTATIVE)',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
             const SizedBox(height: 8),
@@ -501,18 +631,44 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                   children: [
                     SegmentedButton<_McpAuthMode>(
                       showSelectedIcon: false,
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 2),
+                        ),
+                      ),
                       segments: const [
                         ButtonSegment(
                           value: _McpAuthMode.none,
-                          label: Text('None', maxLines: 1),
+                          label: Text(
+                            'Aucune',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         ButtonSegment(
                           value: _McpAuthMode.bearer,
-                          label: Text('Bearer', maxLines: 1),
+                          label: Text(
+                            'Bearer',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         ButtonSegment(
                           value: _McpAuthMode.headers,
-                          label: Text('Headers', maxLines: 1),
+                          label: Text(
+                            'En-têtes',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: _McpAuthMode.oauth,
+                          label: Text(
+                            'OAuth',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                       selected: {_authMode},
@@ -522,8 +678,16 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                     const SizedBox(height: 12),
                     if (_authMode == _McpAuthMode.none)
                       Text(
-                        'No token or auth header will be sent. Ideal for public, local, or Tailscale MCP servers.',
+                        'Aucun jeton ni en-tête ne sera envoyé. Idéal pour les serveurs MCP publics, locaux ou Tailscale.',
                         style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                      )
+                    else if (_authMode == _McpAuthMode.oauth)
+                      McpOAuthStatusCard(
+                        server: _currentServer,
+                        busy: _oauthBusy,
+                        onConnect: _connectOAuth,
+                        onReconnect: _connectOAuth,
+                        onDisconnect: _disconnectOAuth,
                       )
                     else if (_authMode == _McpAuthMode.bearer)
                       TextField(
@@ -534,8 +698,8 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                           fontSize: 12,
                         ).copyWith(color: cs.onSurface),
                         decoration: InputDecoration(
-                          labelText: 'Bearer Token',
-                          hintText: 'Sent as Authorization: Bearer <token>',
+                          labelText: 'Jeton Bearer',
+                          hintText: 'Envoyé via Authorization: Bearer <jeton>',
                           suffixIcon: IconButton(
                             icon: Icon(
                               _obscureBearer
@@ -571,7 +735,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                                         fontSize: 12,
                                       ).copyWith(color: cs.onSurface),
                                       decoration: const InputDecoration(
-                                        labelText: 'Header Name',
+                                        labelText: 'Nom de l’en-tête',
                                         hintText: 'X-API-Key / Authorization',
                                       ),
                                     ),
@@ -579,7 +743,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                                   if (_headers.length > 1) ...[
                                     const SizedBox(width: 6),
                                     IconButton(
-                                      tooltip: 'Remove header',
+                                      tooltip: 'Supprimer l’en-tête',
                                       icon: const Icon(Icons.close, size: 18),
                                       onPressed: () {
                                         setState(() {
@@ -599,8 +763,8 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                                   fontSize: 12,
                                 ).copyWith(color: cs.onSurface),
                                 decoration: const InputDecoration(
-                                  labelText: 'Header Value',
-                                  hintText: 'Secret key or value',
+                                  labelText: 'Valeur de l’en-tête',
+                                  hintText: 'Clé secrète ou valeur',
                                 ),
                               ),
                             ],
@@ -612,7 +776,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                         onPressed: () =>
                             setState(() => _headers.add(_HeaderEntry())),
                         icon: const Icon(Icons.add, size: 16),
-                        label: const Text('Add Custom Header'),
+                        label: const Text('Ajouter un en-tête'),
                       ),
                     ],
                   ],
@@ -624,7 +788,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
 
             // Default Tool Policy
             Text(
-              'DEFAULT TOOL EXECUTION POLICY',
+              'POLITIQUE D’EXÉCUTION DES OUTILS',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
             const SizedBox(height: 8),
@@ -636,7 +800,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                   segments: const [
                     ButtonSegment(
                       value: ToolPolicy.confirm,
-                      label: Text('Confirm', maxLines: 1),
+                      label: Text('Confirmer', maxLines: 1),
                     ),
                     ButtonSegment(
                       value: ToolPolicy.auto,
@@ -644,7 +808,7 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                     ),
                     ButtonSegment(
                       value: ToolPolicy.deny,
-                      label: Text('Deny', maxLines: 1),
+                      label: Text('Refuser', maxLines: 1),
                     ),
                   ],
                   selected: {_policy},
@@ -659,16 +823,23 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
   }
 }
 
-class _ProbeResultCard extends StatelessWidget {
-  const _ProbeResultCard({
+/// Outcome of a `Test & Detect` probe. Public so widget tests can mount the
+/// 401 + OAuth case without any network round-trip.
+class McpProbeResultCard extends StatelessWidget {
+  const McpProbeResultCard({
+    super.key,
     required this.result,
     required this.onConfigureBearer,
     required this.onConfigureHeaders,
+    this.onConnectOAuth,
   });
 
   final McpProbeResult result;
   final VoidCallback onConfigureBearer;
   final VoidCallback onConfigureHeaders;
+
+  /// Non-null only when the probe found OAuth metadata to start a flow with.
+  final VoidCallback? onConnectOAuth;
 
   @override
   Widget build(BuildContext context) {
@@ -681,24 +852,18 @@ class _ProbeResultCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: sem.warningBg,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: sem.warning.withValues(alpha: 0.45),
-          ),
+          border: Border.all(color: sem.warning.withValues(alpha: 0.45)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.lock_outline,
-                  size: 16,
-                  color: sem.warning,
-                ),
+                Icon(Icons.lock_outline, size: 16, color: sem.warning),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Authentication Required',
+                    'Authentification requise',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -718,21 +883,34 @@ class _ProbeResultCard extends StatelessWidget {
                 ).copyWith(color: cs.onSurface),
               ),
             ],
+            if (onConnectOAuth != null) ...[
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: onConnectOAuth,
+                icon: const Icon(Icons.login, size: 16),
+                label: const Text('Se connecter avec OAuth'),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Le serveur a annoncé un point d’autorisation OAuth 2.1.',
+                style: NoklyrTheme.monoStyle(
+                  context,
+                  fontSize: 10,
+                ).copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: onConfigureBearer,
-                    child: const Text('Add Bearer'),
-                  ),
+                OutlinedButton(
+                  onPressed: onConfigureBearer,
+                  child: const Text('Jeton Bearer'),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: onConfigureHeaders,
-                    child: const Text('Custom Headers'),
-                  ),
+                OutlinedButton(
+                  onPressed: onConfigureHeaders,
+                  child: const Text('En-têtes personnalisés'),
                 ),
               ],
             ),
@@ -748,24 +926,18 @@ class _ProbeResultCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: sem.successBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: sem.success.withValues(alpha: 0.45),
-        ),
+        border: Border.all(color: sem.success.withValues(alpha: 0.45)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                Icons.check_circle_outline,
-                size: 16,
-                color: sem.success,
-              ),
+              Icon(Icons.check_circle_outline, size: 16, color: sem.success),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '$name$ver · ${result.tools.length} tool(s)',
+                  '$name$ver · ${result.tools.length} outil(s)',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -805,7 +977,7 @@ class _ProbeResultCard extends StatelessWidget {
             if (result.tools.length > 12) ...[
               const SizedBox(height: 6),
               Text(
-                '+${result.tools.length - 12} more tool(s)',
+                '+${result.tools.length - 12} autres outils',
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
             ],

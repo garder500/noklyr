@@ -41,6 +41,7 @@ class SshKeysTable extends Table {
   TextColumn get privateKeyPem => text()();
   TextColumn get publicKeyOpenSsh => text().nullable()();
   TextColumn get fingerprint => text().nullable()();
+  TextColumn get passphrase => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -114,6 +115,16 @@ class AgentEndpointsTable extends Table {
   TextColumn get responseStyle =>
       text().withDefault(const Constant('concise'))();
   TextColumn get compactionModel => text().nullable()();
+
+  /// JSON object of extra HTTP headers (OpenRouter metadata, CF gateway auth).
+  TextColumn get extraHeadersJson => text().withDefault(const Constant('{}'))();
+
+  /// JSON array of provider ids for OpenRouter request-body routing.
+  TextColumn get providerOrderJson => text().withDefault(const Constant('[]'))();
+
+  /// Owning Cockpit project; null = assistant not attached to a project.
+  TextColumn get projectId => text().nullable()();
+
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -183,6 +194,32 @@ class ExternalMcpServersTable extends Table {
 
   /// Global on/off switch: an enabled server is exposed to every assistant.
   BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+
+  // OAuth 2.1 persistence (schema v21). Every field is nullable: a server
+  // configured with a static auth header keeps the whole block null.
+  /// Dynamically registered client id (RFC 7591); null until OAuth is set up.
+  TextColumn get oauthClientId => text().nullable()();
+
+  /// Client secret issued by the authorization server, if it is confidential.
+  TextColumn get oauthClientSecret => text().nullable()();
+
+  /// Token endpoint resolved from the RFC 9728 discovery document.
+  TextColumn get oauthTokenEndpoint => text().nullable()();
+
+  /// The MCP resource the tokens are scoped to (RFC 8707).
+  TextColumn get oauthResource => text().nullable()();
+
+  /// Space-delimited scopes granted with the tokens.
+  TextColumn get oauthScopes => text().nullable()();
+
+  TextColumn get oauthAccessToken => text().nullable()();
+  TextColumn get oauthRefreshToken => text().nullable()();
+
+  /// Absolute expiry of [oauthAccessToken]; null = non-expiring token.
+  DateTimeColumn get oauthExpiresAt => dateTime().nullable()();
+
+  /// When the connection was last authorized; null = never connected.
+  DateTimeColumn get oauthConnectedAt => dateTime().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -369,7 +406,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 17;
+  int get schemaVersion => 21;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -494,6 +531,63 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             await m.addColumn(sshNodesTable, sshNodesTable.tunnelRemotePort);
             await customStatement(
               'UPDATE agent_endpoints_table SET max_steps = 0 WHERE max_steps = 8',
+            );
+          }
+          if (from < 18) {
+            await m.addColumn(sshKeysTable, sshKeysTable.passphrase);
+          }
+          if (from < 19) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.extraHeadersJson,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.providerOrderJson,
+            );
+          }
+          if (from < 20) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.projectId,
+            );
+          }
+          if (from < 21) {
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthClientId,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthClientSecret,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthTokenEndpoint,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthResource,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthScopes,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthAccessToken,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthRefreshToken,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthExpiresAt,
+            );
+            await m.addColumn(
+              externalMcpServersTable,
+              externalMcpServersTable.oauthConnectedAt,
             );
           }
         },

@@ -61,10 +61,10 @@ class NodeMetricsDashboard extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             NoklyrStatusPill(
-              label: isLive ? 'Live 5s' : 'Auto 5s',
+              label: isLive ? 'Live 5s' : 'Démarrer le live',
               tone: isLive ? NoklyrTone.accent : NoklyrTone.neutral,
               showDot: isLive,
-              icon: isLive ? null : Icons.sensors,
+              icon: isLive ? null : Icons.play_arrow_rounded,
               onTap: onToggleLive,
             ),
           ],

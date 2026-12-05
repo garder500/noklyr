@@ -1048,6 +1048,17 @@ class $SshKeysTableTable extends SshKeysTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _passphraseMeta = const VerificationMeta(
+    'passphrase',
+  );
+  @override
+  late final GeneratedColumn<String> passphrase = GeneratedColumn<String>(
+    'passphrase',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -1067,6 +1078,7 @@ class $SshKeysTableTable extends SshKeysTable
     privateKeyPem,
     publicKeyOpenSsh,
     fingerprint,
+    passphrase,
     createdAt,
   ];
   @override
@@ -1131,6 +1143,12 @@ class $SshKeysTableTable extends SshKeysTable
         ),
       );
     }
+    if (data.containsKey('passphrase')) {
+      context.handle(
+        _passphraseMeta,
+        passphrase.isAcceptableOrUnknown(data['passphrase']!, _passphraseMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -1172,6 +1190,10 @@ class $SshKeysTableTable extends SshKeysTable
         DriftSqlType.string,
         data['${effectivePrefix}fingerprint'],
       ),
+      passphrase: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}passphrase'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -1193,6 +1215,7 @@ class SshKeysTableData extends DataClass
   final String privateKeyPem;
   final String? publicKeyOpenSsh;
   final String? fingerprint;
+  final String? passphrase;
   final DateTime createdAt;
   const SshKeysTableData({
     required this.id,
@@ -1201,6 +1224,7 @@ class SshKeysTableData extends DataClass
     required this.privateKeyPem,
     this.publicKeyOpenSsh,
     this.fingerprint,
+    this.passphrase,
     required this.createdAt,
   });
   @override
@@ -1215,6 +1239,9 @@ class SshKeysTableData extends DataClass
     }
     if (!nullToAbsent || fingerprint != null) {
       map['fingerprint'] = Variable<String>(fingerprint);
+    }
+    if (!nullToAbsent || passphrase != null) {
+      map['passphrase'] = Variable<String>(passphrase);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
@@ -1232,6 +1259,9 @@ class SshKeysTableData extends DataClass
       fingerprint: fingerprint == null && nullToAbsent
           ? const Value.absent()
           : Value(fingerprint),
+      passphrase: passphrase == null && nullToAbsent
+          ? const Value.absent()
+          : Value(passphrase),
       createdAt: Value(createdAt),
     );
   }
@@ -1248,6 +1278,7 @@ class SshKeysTableData extends DataClass
       privateKeyPem: serializer.fromJson<String>(json['privateKeyPem']),
       publicKeyOpenSsh: serializer.fromJson<String?>(json['publicKeyOpenSsh']),
       fingerprint: serializer.fromJson<String?>(json['fingerprint']),
+      passphrase: serializer.fromJson<String?>(json['passphrase']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -1261,6 +1292,7 @@ class SshKeysTableData extends DataClass
       'privateKeyPem': serializer.toJson<String>(privateKeyPem),
       'publicKeyOpenSsh': serializer.toJson<String?>(publicKeyOpenSsh),
       'fingerprint': serializer.toJson<String?>(fingerprint),
+      'passphrase': serializer.toJson<String?>(passphrase),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -1272,6 +1304,7 @@ class SshKeysTableData extends DataClass
     String? privateKeyPem,
     Value<String?> publicKeyOpenSsh = const Value.absent(),
     Value<String?> fingerprint = const Value.absent(),
+    Value<String?> passphrase = const Value.absent(),
     DateTime? createdAt,
   }) => SshKeysTableData(
     id: id ?? this.id,
@@ -1282,6 +1315,7 @@ class SshKeysTableData extends DataClass
         ? publicKeyOpenSsh.value
         : this.publicKeyOpenSsh,
     fingerprint: fingerprint.present ? fingerprint.value : this.fingerprint,
+    passphrase: passphrase.present ? passphrase.value : this.passphrase,
     createdAt: createdAt ?? this.createdAt,
   );
   SshKeysTableData copyWithCompanion(SshKeysTableCompanion data) {
@@ -1298,6 +1332,9 @@ class SshKeysTableData extends DataClass
       fingerprint: data.fingerprint.present
           ? data.fingerprint.value
           : this.fingerprint,
+      passphrase: data.passphrase.present
+          ? data.passphrase.value
+          : this.passphrase,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -1311,6 +1348,7 @@ class SshKeysTableData extends DataClass
           ..write('privateKeyPem: $privateKeyPem, ')
           ..write('publicKeyOpenSsh: $publicKeyOpenSsh, ')
           ..write('fingerprint: $fingerprint, ')
+          ..write('passphrase: $passphrase, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -1324,6 +1362,7 @@ class SshKeysTableData extends DataClass
     privateKeyPem,
     publicKeyOpenSsh,
     fingerprint,
+    passphrase,
     createdAt,
   );
   @override
@@ -1336,6 +1375,7 @@ class SshKeysTableData extends DataClass
           other.privateKeyPem == this.privateKeyPem &&
           other.publicKeyOpenSsh == this.publicKeyOpenSsh &&
           other.fingerprint == this.fingerprint &&
+          other.passphrase == this.passphrase &&
           other.createdAt == this.createdAt);
 }
 
@@ -1346,6 +1386,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
   final Value<String> privateKeyPem;
   final Value<String?> publicKeyOpenSsh;
   final Value<String?> fingerprint;
+  final Value<String?> passphrase;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const SshKeysTableCompanion({
@@ -1355,6 +1396,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
     this.privateKeyPem = const Value.absent(),
     this.publicKeyOpenSsh = const Value.absent(),
     this.fingerprint = const Value.absent(),
+    this.passphrase = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -1365,6 +1407,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
     required String privateKeyPem,
     this.publicKeyOpenSsh = const Value.absent(),
     this.fingerprint = const Value.absent(),
+    this.passphrase = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -1379,6 +1422,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
     Expression<String>? privateKeyPem,
     Expression<String>? publicKeyOpenSsh,
     Expression<String>? fingerprint,
+    Expression<String>? passphrase,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -1389,6 +1433,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
       if (privateKeyPem != null) 'private_key_pem': privateKeyPem,
       if (publicKeyOpenSsh != null) 'public_key_open_ssh': publicKeyOpenSsh,
       if (fingerprint != null) 'fingerprint': fingerprint,
+      if (passphrase != null) 'passphrase': passphrase,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -1401,6 +1446,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
     Value<String>? privateKeyPem,
     Value<String?>? publicKeyOpenSsh,
     Value<String?>? fingerprint,
+    Value<String?>? passphrase,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -1411,6 +1457,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
       privateKeyPem: privateKeyPem ?? this.privateKeyPem,
       publicKeyOpenSsh: publicKeyOpenSsh ?? this.publicKeyOpenSsh,
       fingerprint: fingerprint ?? this.fingerprint,
+      passphrase: passphrase ?? this.passphrase,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -1437,6 +1484,9 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
     if (fingerprint.present) {
       map['fingerprint'] = Variable<String>(fingerprint.value);
     }
+    if (passphrase.present) {
+      map['passphrase'] = Variable<String>(passphrase.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -1455,6 +1505,7 @@ class SshKeysTableCompanion extends UpdateCompanion<SshKeysTableData> {
           ..write('privateKeyPem: $privateKeyPem, ')
           ..write('publicKeyOpenSsh: $publicKeyOpenSsh, ')
           ..write('fingerprint: $fingerprint, ')
+          ..write('passphrase: $passphrase, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -2970,6 +3021,42 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _extraHeadersJsonMeta = const VerificationMeta(
+    'extraHeadersJson',
+  );
+  @override
+  late final GeneratedColumn<String> extraHeadersJson = GeneratedColumn<String>(
+    'extra_headers_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _providerOrderJsonMeta = const VerificationMeta(
+    'providerOrderJson',
+  );
+  @override
+  late final GeneratedColumn<String> providerOrderJson =
+      GeneratedColumn<String>(
+        'provider_order_json',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      );
+  static const VerificationMeta _projectIdMeta = const VerificationMeta(
+    'projectId',
+  );
+  @override
+  late final GeneratedColumn<String> projectId = GeneratedColumn<String>(
+    'project_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3002,6 +3089,9 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     autoCompactThresholdPercent,
     responseStyle,
     compactionModel,
+    extraHeadersJson,
+    providerOrderJson,
+    projectId,
     createdAt,
   ];
   @override
@@ -3171,6 +3261,30 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         ),
       );
     }
+    if (data.containsKey('extra_headers_json')) {
+      context.handle(
+        _extraHeadersJsonMeta,
+        extraHeadersJson.isAcceptableOrUnknown(
+          data['extra_headers_json']!,
+          _extraHeadersJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('provider_order_json')) {
+      context.handle(
+        _providerOrderJsonMeta,
+        providerOrderJson.isAcceptableOrUnknown(
+          data['provider_order_json']!,
+          _providerOrderJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('project_id')) {
+      context.handle(
+        _projectIdMeta,
+        projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3267,6 +3381,18 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.string,
         data['${effectivePrefix}compaction_model'],
       ),
+      extraHeadersJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}extra_headers_json'],
+      )!,
+      providerOrderJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_order_json'],
+      )!,
+      projectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}project_id'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -3303,6 +3429,15 @@ class AgentEndpointsTableData extends DataClass
   final int autoCompactThresholdPercent;
   final String responseStyle;
   final String? compactionModel;
+
+  /// JSON object of extra HTTP headers (OpenRouter metadata, CF gateway auth).
+  final String extraHeadersJson;
+
+  /// JSON array of provider ids for OpenRouter request-body routing.
+  final String providerOrderJson;
+
+  /// Owning Cockpit project; null = assistant not attached to a project.
+  final String? projectId;
   final DateTime createdAt;
   const AgentEndpointsTableData({
     required this.id,
@@ -3324,6 +3459,9 @@ class AgentEndpointsTableData extends DataClass
     required this.autoCompactThresholdPercent,
     required this.responseStyle,
     this.compactionModel,
+    required this.extraHeadersJson,
+    required this.providerOrderJson,
+    this.projectId,
     required this.createdAt,
   });
   @override
@@ -3362,6 +3500,11 @@ class AgentEndpointsTableData extends DataClass
     if (!nullToAbsent || compactionModel != null) {
       map['compaction_model'] = Variable<String>(compactionModel);
     }
+    map['extra_headers_json'] = Variable<String>(extraHeadersJson);
+    map['provider_order_json'] = Variable<String>(providerOrderJson);
+    if (!nullToAbsent || projectId != null) {
+      map['project_id'] = Variable<String>(projectId);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -3397,6 +3540,11 @@ class AgentEndpointsTableData extends DataClass
       compactionModel: compactionModel == null && nullToAbsent
           ? const Value.absent()
           : Value(compactionModel),
+      extraHeadersJson: Value(extraHeadersJson),
+      providerOrderJson: Value(providerOrderJson),
+      projectId: projectId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(projectId),
       createdAt: Value(createdAt),
     );
   }
@@ -3434,6 +3582,9 @@ class AgentEndpointsTableData extends DataClass
       ),
       responseStyle: serializer.fromJson<String>(json['responseStyle']),
       compactionModel: serializer.fromJson<String?>(json['compactionModel']),
+      extraHeadersJson: serializer.fromJson<String>(json['extraHeadersJson']),
+      providerOrderJson: serializer.fromJson<String>(json['providerOrderJson']),
+      projectId: serializer.fromJson<String?>(json['projectId']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -3464,6 +3615,9 @@ class AgentEndpointsTableData extends DataClass
       ),
       'responseStyle': serializer.toJson<String>(responseStyle),
       'compactionModel': serializer.toJson<String?>(compactionModel),
+      'extraHeadersJson': serializer.toJson<String>(extraHeadersJson),
+      'providerOrderJson': serializer.toJson<String>(providerOrderJson),
+      'projectId': serializer.toJson<String?>(projectId),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -3488,6 +3642,9 @@ class AgentEndpointsTableData extends DataClass
     int? autoCompactThresholdPercent,
     String? responseStyle,
     Value<String?> compactionModel = const Value.absent(),
+    String? extraHeadersJson,
+    String? providerOrderJson,
+    Value<String?> projectId = const Value.absent(),
     DateTime? createdAt,
   }) => AgentEndpointsTableData(
     id: id ?? this.id,
@@ -3516,6 +3673,9 @@ class AgentEndpointsTableData extends DataClass
     compactionModel: compactionModel.present
         ? compactionModel.value
         : this.compactionModel,
+    extraHeadersJson: extraHeadersJson ?? this.extraHeadersJson,
+    providerOrderJson: providerOrderJson ?? this.providerOrderJson,
+    projectId: projectId.present ? projectId.value : this.projectId,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
@@ -3563,6 +3723,13 @@ class AgentEndpointsTableData extends DataClass
       compactionModel: data.compactionModel.present
           ? data.compactionModel.value
           : this.compactionModel,
+      extraHeadersJson: data.extraHeadersJson.present
+          ? data.extraHeadersJson.value
+          : this.extraHeadersJson,
+      providerOrderJson: data.providerOrderJson.present
+          ? data.providerOrderJson.value
+          : this.providerOrderJson,
+      projectId: data.projectId.present ? data.projectId.value : this.projectId,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -3589,13 +3756,16 @@ class AgentEndpointsTableData extends DataClass
           ..write('autoCompactThresholdPercent: $autoCompactThresholdPercent, ')
           ..write('responseStyle: $responseStyle, ')
           ..write('compactionModel: $compactionModel, ')
+          ..write('extraHeadersJson: $extraHeadersJson, ')
+          ..write('providerOrderJson: $providerOrderJson, ')
+          ..write('projectId: $projectId, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     label,
     baseUrl,
@@ -3615,8 +3785,11 @@ class AgentEndpointsTableData extends DataClass
     autoCompactThresholdPercent,
     responseStyle,
     compactionModel,
+    extraHeadersJson,
+    providerOrderJson,
+    projectId,
     createdAt,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3641,6 +3814,9 @@ class AgentEndpointsTableData extends DataClass
               this.autoCompactThresholdPercent &&
           other.responseStyle == this.responseStyle &&
           other.compactionModel == this.compactionModel &&
+          other.extraHeadersJson == this.extraHeadersJson &&
+          other.providerOrderJson == this.providerOrderJson &&
+          other.projectId == this.projectId &&
           other.createdAt == this.createdAt);
 }
 
@@ -3665,6 +3841,9 @@ class AgentEndpointsTableCompanion
   final Value<int> autoCompactThresholdPercent;
   final Value<String> responseStyle;
   final Value<String?> compactionModel;
+  final Value<String> extraHeadersJson;
+  final Value<String> providerOrderJson;
+  final Value<String?> projectId;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentEndpointsTableCompanion({
@@ -3687,6 +3866,9 @@ class AgentEndpointsTableCompanion
     this.autoCompactThresholdPercent = const Value.absent(),
     this.responseStyle = const Value.absent(),
     this.compactionModel = const Value.absent(),
+    this.extraHeadersJson = const Value.absent(),
+    this.providerOrderJson = const Value.absent(),
+    this.projectId = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -3710,6 +3892,9 @@ class AgentEndpointsTableCompanion
     this.autoCompactThresholdPercent = const Value.absent(),
     this.responseStyle = const Value.absent(),
     this.compactionModel = const Value.absent(),
+    this.extraHeadersJson = const Value.absent(),
+    this.providerOrderJson = const Value.absent(),
+    this.projectId = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -3737,6 +3922,9 @@ class AgentEndpointsTableCompanion
     Expression<int>? autoCompactThresholdPercent,
     Expression<String>? responseStyle,
     Expression<String>? compactionModel,
+    Expression<String>? extraHeadersJson,
+    Expression<String>? providerOrderJson,
+    Expression<String>? projectId,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -3766,6 +3954,9 @@ class AgentEndpointsTableCompanion
         'auto_compact_threshold_percent': autoCompactThresholdPercent,
       if (responseStyle != null) 'response_style': responseStyle,
       if (compactionModel != null) 'compaction_model': compactionModel,
+      if (extraHeadersJson != null) 'extra_headers_json': extraHeadersJson,
+      if (providerOrderJson != null) 'provider_order_json': providerOrderJson,
+      if (projectId != null) 'project_id': projectId,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3791,6 +3982,9 @@ class AgentEndpointsTableCompanion
     Value<int>? autoCompactThresholdPercent,
     Value<String>? responseStyle,
     Value<String?>? compactionModel,
+    Value<String>? extraHeadersJson,
+    Value<String>? providerOrderJson,
+    Value<String?>? projectId,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -3817,6 +4011,9 @@ class AgentEndpointsTableCompanion
           autoCompactThresholdPercent ?? this.autoCompactThresholdPercent,
       responseStyle: responseStyle ?? this.responseStyle,
       compactionModel: compactionModel ?? this.compactionModel,
+      extraHeadersJson: extraHeadersJson ?? this.extraHeadersJson,
+      providerOrderJson: providerOrderJson ?? this.providerOrderJson,
+      projectId: projectId ?? this.projectId,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -3888,6 +4085,15 @@ class AgentEndpointsTableCompanion
     if (compactionModel.present) {
       map['compaction_model'] = Variable<String>(compactionModel.value);
     }
+    if (extraHeadersJson.present) {
+      map['extra_headers_json'] = Variable<String>(extraHeadersJson.value);
+    }
+    if (providerOrderJson.present) {
+      map['provider_order_json'] = Variable<String>(providerOrderJson.value);
+    }
+    if (projectId.present) {
+      map['project_id'] = Variable<String>(projectId.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3919,6 +4125,9 @@ class AgentEndpointsTableCompanion
           ..write('autoCompactThresholdPercent: $autoCompactThresholdPercent, ')
           ..write('responseStyle: $responseStyle, ')
           ..write('compactionModel: $compactionModel, ')
+          ..write('extraHeadersJson: $extraHeadersJson, ')
+          ..write('providerOrderJson: $providerOrderJson, ')
+          ..write('projectId: $projectId, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -5615,6 +5824,109 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _oauthClientIdMeta = const VerificationMeta(
+    'oauthClientId',
+  );
+  @override
+  late final GeneratedColumn<String> oauthClientId = GeneratedColumn<String>(
+    'oauth_client_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _oauthClientSecretMeta = const VerificationMeta(
+    'oauthClientSecret',
+  );
+  @override
+  late final GeneratedColumn<String> oauthClientSecret =
+      GeneratedColumn<String>(
+        'oauth_client_secret',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _oauthTokenEndpointMeta =
+      const VerificationMeta('oauthTokenEndpoint');
+  @override
+  late final GeneratedColumn<String> oauthTokenEndpoint =
+      GeneratedColumn<String>(
+        'oauth_token_endpoint',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _oauthResourceMeta = const VerificationMeta(
+    'oauthResource',
+  );
+  @override
+  late final GeneratedColumn<String> oauthResource = GeneratedColumn<String>(
+    'oauth_resource',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _oauthScopesMeta = const VerificationMeta(
+    'oauthScopes',
+  );
+  @override
+  late final GeneratedColumn<String> oauthScopes = GeneratedColumn<String>(
+    'oauth_scopes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _oauthAccessTokenMeta = const VerificationMeta(
+    'oauthAccessToken',
+  );
+  @override
+  late final GeneratedColumn<String> oauthAccessToken = GeneratedColumn<String>(
+    'oauth_access_token',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _oauthRefreshTokenMeta = const VerificationMeta(
+    'oauthRefreshToken',
+  );
+  @override
+  late final GeneratedColumn<String> oauthRefreshToken =
+      GeneratedColumn<String>(
+        'oauth_refresh_token',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _oauthExpiresAtMeta = const VerificationMeta(
+    'oauthExpiresAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> oauthExpiresAt =
+      GeneratedColumn<DateTime>(
+        'oauth_expires_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _oauthConnectedAtMeta = const VerificationMeta(
+    'oauthConnectedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> oauthConnectedAt =
+      GeneratedColumn<DateTime>(
+        'oauth_connected_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -5626,6 +5938,15 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
     lastSyncedAt,
     createdAt,
     enabled,
+    oauthClientId,
+    oauthClientSecret,
+    oauthTokenEndpoint,
+    oauthResource,
+    oauthScopes,
+    oauthAccessToken,
+    oauthRefreshToken,
+    oauthExpiresAt,
+    oauthConnectedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5707,6 +6028,87 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
         enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
       );
     }
+    if (data.containsKey('oauth_client_id')) {
+      context.handle(
+        _oauthClientIdMeta,
+        oauthClientId.isAcceptableOrUnknown(
+          data['oauth_client_id']!,
+          _oauthClientIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_client_secret')) {
+      context.handle(
+        _oauthClientSecretMeta,
+        oauthClientSecret.isAcceptableOrUnknown(
+          data['oauth_client_secret']!,
+          _oauthClientSecretMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_token_endpoint')) {
+      context.handle(
+        _oauthTokenEndpointMeta,
+        oauthTokenEndpoint.isAcceptableOrUnknown(
+          data['oauth_token_endpoint']!,
+          _oauthTokenEndpointMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_resource')) {
+      context.handle(
+        _oauthResourceMeta,
+        oauthResource.isAcceptableOrUnknown(
+          data['oauth_resource']!,
+          _oauthResourceMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_scopes')) {
+      context.handle(
+        _oauthScopesMeta,
+        oauthScopes.isAcceptableOrUnknown(
+          data['oauth_scopes']!,
+          _oauthScopesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_access_token')) {
+      context.handle(
+        _oauthAccessTokenMeta,
+        oauthAccessToken.isAcceptableOrUnknown(
+          data['oauth_access_token']!,
+          _oauthAccessTokenMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_refresh_token')) {
+      context.handle(
+        _oauthRefreshTokenMeta,
+        oauthRefreshToken.isAcceptableOrUnknown(
+          data['oauth_refresh_token']!,
+          _oauthRefreshTokenMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_expires_at')) {
+      context.handle(
+        _oauthExpiresAtMeta,
+        oauthExpiresAt.isAcceptableOrUnknown(
+          data['oauth_expires_at']!,
+          _oauthExpiresAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('oauth_connected_at')) {
+      context.handle(
+        _oauthConnectedAtMeta,
+        oauthConnectedAt.isAcceptableOrUnknown(
+          data['oauth_connected_at']!,
+          _oauthConnectedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -5755,6 +6157,42 @@ class $ExternalMcpServersTableTable extends ExternalMcpServersTable
         DriftSqlType.bool,
         data['${effectivePrefix}enabled'],
       )!,
+      oauthClientId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_client_id'],
+      ),
+      oauthClientSecret: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_client_secret'],
+      ),
+      oauthTokenEndpoint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_token_endpoint'],
+      ),
+      oauthResource: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_resource'],
+      ),
+      oauthScopes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_scopes'],
+      ),
+      oauthAccessToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_access_token'],
+      ),
+      oauthRefreshToken: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}oauth_refresh_token'],
+      ),
+      oauthExpiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}oauth_expires_at'],
+      ),
+      oauthConnectedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}oauth_connected_at'],
+      ),
     );
   }
 
@@ -5777,6 +6215,29 @@ class ExternalMcpServersTableData extends DataClass
 
   /// Global on/off switch: an enabled server is exposed to every assistant.
   final bool enabled;
+
+  /// Dynamically registered client id (RFC 7591); null until OAuth is set up.
+  final String? oauthClientId;
+
+  /// Client secret issued by the authorization server, if it is confidential.
+  final String? oauthClientSecret;
+
+  /// Token endpoint resolved from the RFC 9728 discovery document.
+  final String? oauthTokenEndpoint;
+
+  /// The MCP resource the tokens are scoped to (RFC 8707).
+  final String? oauthResource;
+
+  /// Space-delimited scopes granted with the tokens.
+  final String? oauthScopes;
+  final String? oauthAccessToken;
+  final String? oauthRefreshToken;
+
+  /// Absolute expiry of [oauthAccessToken]; null = non-expiring token.
+  final DateTime? oauthExpiresAt;
+
+  /// When the connection was last authorized; null = never connected.
+  final DateTime? oauthConnectedAt;
   const ExternalMcpServersTableData({
     required this.id,
     required this.label,
@@ -5787,6 +6248,15 @@ class ExternalMcpServersTableData extends DataClass
     this.lastSyncedAt,
     required this.createdAt,
     required this.enabled,
+    this.oauthClientId,
+    this.oauthClientSecret,
+    this.oauthTokenEndpoint,
+    this.oauthResource,
+    this.oauthScopes,
+    this.oauthAccessToken,
+    this.oauthRefreshToken,
+    this.oauthExpiresAt,
+    this.oauthConnectedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5804,6 +6274,33 @@ class ExternalMcpServersTableData extends DataClass
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['enabled'] = Variable<bool>(enabled);
+    if (!nullToAbsent || oauthClientId != null) {
+      map['oauth_client_id'] = Variable<String>(oauthClientId);
+    }
+    if (!nullToAbsent || oauthClientSecret != null) {
+      map['oauth_client_secret'] = Variable<String>(oauthClientSecret);
+    }
+    if (!nullToAbsent || oauthTokenEndpoint != null) {
+      map['oauth_token_endpoint'] = Variable<String>(oauthTokenEndpoint);
+    }
+    if (!nullToAbsent || oauthResource != null) {
+      map['oauth_resource'] = Variable<String>(oauthResource);
+    }
+    if (!nullToAbsent || oauthScopes != null) {
+      map['oauth_scopes'] = Variable<String>(oauthScopes);
+    }
+    if (!nullToAbsent || oauthAccessToken != null) {
+      map['oauth_access_token'] = Variable<String>(oauthAccessToken);
+    }
+    if (!nullToAbsent || oauthRefreshToken != null) {
+      map['oauth_refresh_token'] = Variable<String>(oauthRefreshToken);
+    }
+    if (!nullToAbsent || oauthExpiresAt != null) {
+      map['oauth_expires_at'] = Variable<DateTime>(oauthExpiresAt);
+    }
+    if (!nullToAbsent || oauthConnectedAt != null) {
+      map['oauth_connected_at'] = Variable<DateTime>(oauthConnectedAt);
+    }
     return map;
   }
 
@@ -5822,6 +6319,33 @@ class ExternalMcpServersTableData extends DataClass
           : Value(lastSyncedAt),
       createdAt: Value(createdAt),
       enabled: Value(enabled),
+      oauthClientId: oauthClientId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthClientId),
+      oauthClientSecret: oauthClientSecret == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthClientSecret),
+      oauthTokenEndpoint: oauthTokenEndpoint == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthTokenEndpoint),
+      oauthResource: oauthResource == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthResource),
+      oauthScopes: oauthScopes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthScopes),
+      oauthAccessToken: oauthAccessToken == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthAccessToken),
+      oauthRefreshToken: oauthRefreshToken == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthRefreshToken),
+      oauthExpiresAt: oauthExpiresAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthExpiresAt),
+      oauthConnectedAt: oauthConnectedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(oauthConnectedAt),
     );
   }
 
@@ -5840,6 +6364,23 @@ class ExternalMcpServersTableData extends DataClass
       lastSyncedAt: serializer.fromJson<DateTime?>(json['lastSyncedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       enabled: serializer.fromJson<bool>(json['enabled']),
+      oauthClientId: serializer.fromJson<String?>(json['oauthClientId']),
+      oauthClientSecret: serializer.fromJson<String?>(
+        json['oauthClientSecret'],
+      ),
+      oauthTokenEndpoint: serializer.fromJson<String?>(
+        json['oauthTokenEndpoint'],
+      ),
+      oauthResource: serializer.fromJson<String?>(json['oauthResource']),
+      oauthScopes: serializer.fromJson<String?>(json['oauthScopes']),
+      oauthAccessToken: serializer.fromJson<String?>(json['oauthAccessToken']),
+      oauthRefreshToken: serializer.fromJson<String?>(
+        json['oauthRefreshToken'],
+      ),
+      oauthExpiresAt: serializer.fromJson<DateTime?>(json['oauthExpiresAt']),
+      oauthConnectedAt: serializer.fromJson<DateTime?>(
+        json['oauthConnectedAt'],
+      ),
     );
   }
   @override
@@ -5855,6 +6396,15 @@ class ExternalMcpServersTableData extends DataClass
       'lastSyncedAt': serializer.toJson<DateTime?>(lastSyncedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'enabled': serializer.toJson<bool>(enabled),
+      'oauthClientId': serializer.toJson<String?>(oauthClientId),
+      'oauthClientSecret': serializer.toJson<String?>(oauthClientSecret),
+      'oauthTokenEndpoint': serializer.toJson<String?>(oauthTokenEndpoint),
+      'oauthResource': serializer.toJson<String?>(oauthResource),
+      'oauthScopes': serializer.toJson<String?>(oauthScopes),
+      'oauthAccessToken': serializer.toJson<String?>(oauthAccessToken),
+      'oauthRefreshToken': serializer.toJson<String?>(oauthRefreshToken),
+      'oauthExpiresAt': serializer.toJson<DateTime?>(oauthExpiresAt),
+      'oauthConnectedAt': serializer.toJson<DateTime?>(oauthConnectedAt),
     };
   }
 
@@ -5868,6 +6418,15 @@ class ExternalMcpServersTableData extends DataClass
     Value<DateTime?> lastSyncedAt = const Value.absent(),
     DateTime? createdAt,
     bool? enabled,
+    Value<String?> oauthClientId = const Value.absent(),
+    Value<String?> oauthClientSecret = const Value.absent(),
+    Value<String?> oauthTokenEndpoint = const Value.absent(),
+    Value<String?> oauthResource = const Value.absent(),
+    Value<String?> oauthScopes = const Value.absent(),
+    Value<String?> oauthAccessToken = const Value.absent(),
+    Value<String?> oauthRefreshToken = const Value.absent(),
+    Value<DateTime?> oauthExpiresAt = const Value.absent(),
+    Value<DateTime?> oauthConnectedAt = const Value.absent(),
   }) => ExternalMcpServersTableData(
     id: id ?? this.id,
     label: label ?? this.label,
@@ -5878,6 +6437,31 @@ class ExternalMcpServersTableData extends DataClass
     lastSyncedAt: lastSyncedAt.present ? lastSyncedAt.value : this.lastSyncedAt,
     createdAt: createdAt ?? this.createdAt,
     enabled: enabled ?? this.enabled,
+    oauthClientId: oauthClientId.present
+        ? oauthClientId.value
+        : this.oauthClientId,
+    oauthClientSecret: oauthClientSecret.present
+        ? oauthClientSecret.value
+        : this.oauthClientSecret,
+    oauthTokenEndpoint: oauthTokenEndpoint.present
+        ? oauthTokenEndpoint.value
+        : this.oauthTokenEndpoint,
+    oauthResource: oauthResource.present
+        ? oauthResource.value
+        : this.oauthResource,
+    oauthScopes: oauthScopes.present ? oauthScopes.value : this.oauthScopes,
+    oauthAccessToken: oauthAccessToken.present
+        ? oauthAccessToken.value
+        : this.oauthAccessToken,
+    oauthRefreshToken: oauthRefreshToken.present
+        ? oauthRefreshToken.value
+        : this.oauthRefreshToken,
+    oauthExpiresAt: oauthExpiresAt.present
+        ? oauthExpiresAt.value
+        : this.oauthExpiresAt,
+    oauthConnectedAt: oauthConnectedAt.present
+        ? oauthConnectedAt.value
+        : this.oauthConnectedAt,
   );
   ExternalMcpServersTableData copyWithCompanion(
     ExternalMcpServersTableCompanion data,
@@ -5900,6 +6484,33 @@ class ExternalMcpServersTableData extends DataClass
           : this.lastSyncedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      oauthClientId: data.oauthClientId.present
+          ? data.oauthClientId.value
+          : this.oauthClientId,
+      oauthClientSecret: data.oauthClientSecret.present
+          ? data.oauthClientSecret.value
+          : this.oauthClientSecret,
+      oauthTokenEndpoint: data.oauthTokenEndpoint.present
+          ? data.oauthTokenEndpoint.value
+          : this.oauthTokenEndpoint,
+      oauthResource: data.oauthResource.present
+          ? data.oauthResource.value
+          : this.oauthResource,
+      oauthScopes: data.oauthScopes.present
+          ? data.oauthScopes.value
+          : this.oauthScopes,
+      oauthAccessToken: data.oauthAccessToken.present
+          ? data.oauthAccessToken.value
+          : this.oauthAccessToken,
+      oauthRefreshToken: data.oauthRefreshToken.present
+          ? data.oauthRefreshToken.value
+          : this.oauthRefreshToken,
+      oauthExpiresAt: data.oauthExpiresAt.present
+          ? data.oauthExpiresAt.value
+          : this.oauthExpiresAt,
+      oauthConnectedAt: data.oauthConnectedAt.present
+          ? data.oauthConnectedAt.value
+          : this.oauthConnectedAt,
     );
   }
 
@@ -5914,7 +6525,16 @@ class ExternalMcpServersTableData extends DataClass
           ..write('cachedToolsJson: $cachedToolsJson, ')
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('createdAt: $createdAt, ')
-          ..write('enabled: $enabled')
+          ..write('enabled: $enabled, ')
+          ..write('oauthClientId: $oauthClientId, ')
+          ..write('oauthClientSecret: $oauthClientSecret, ')
+          ..write('oauthTokenEndpoint: $oauthTokenEndpoint, ')
+          ..write('oauthResource: $oauthResource, ')
+          ..write('oauthScopes: $oauthScopes, ')
+          ..write('oauthAccessToken: $oauthAccessToken, ')
+          ..write('oauthRefreshToken: $oauthRefreshToken, ')
+          ..write('oauthExpiresAt: $oauthExpiresAt, ')
+          ..write('oauthConnectedAt: $oauthConnectedAt')
           ..write(')'))
         .toString();
   }
@@ -5930,6 +6550,15 @@ class ExternalMcpServersTableData extends DataClass
     lastSyncedAt,
     createdAt,
     enabled,
+    oauthClientId,
+    oauthClientSecret,
+    oauthTokenEndpoint,
+    oauthResource,
+    oauthScopes,
+    oauthAccessToken,
+    oauthRefreshToken,
+    oauthExpiresAt,
+    oauthConnectedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -5943,7 +6572,16 @@ class ExternalMcpServersTableData extends DataClass
           other.cachedToolsJson == this.cachedToolsJson &&
           other.lastSyncedAt == this.lastSyncedAt &&
           other.createdAt == this.createdAt &&
-          other.enabled == this.enabled);
+          other.enabled == this.enabled &&
+          other.oauthClientId == this.oauthClientId &&
+          other.oauthClientSecret == this.oauthClientSecret &&
+          other.oauthTokenEndpoint == this.oauthTokenEndpoint &&
+          other.oauthResource == this.oauthResource &&
+          other.oauthScopes == this.oauthScopes &&
+          other.oauthAccessToken == this.oauthAccessToken &&
+          other.oauthRefreshToken == this.oauthRefreshToken &&
+          other.oauthExpiresAt == this.oauthExpiresAt &&
+          other.oauthConnectedAt == this.oauthConnectedAt);
 }
 
 class ExternalMcpServersTableCompanion
@@ -5957,6 +6595,15 @@ class ExternalMcpServersTableCompanion
   final Value<DateTime?> lastSyncedAt;
   final Value<DateTime> createdAt;
   final Value<bool> enabled;
+  final Value<String?> oauthClientId;
+  final Value<String?> oauthClientSecret;
+  final Value<String?> oauthTokenEndpoint;
+  final Value<String?> oauthResource;
+  final Value<String?> oauthScopes;
+  final Value<String?> oauthAccessToken;
+  final Value<String?> oauthRefreshToken;
+  final Value<DateTime?> oauthExpiresAt;
+  final Value<DateTime?> oauthConnectedAt;
   final Value<int> rowid;
   const ExternalMcpServersTableCompanion({
     this.id = const Value.absent(),
@@ -5968,6 +6615,15 @@ class ExternalMcpServersTableCompanion
     this.lastSyncedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.enabled = const Value.absent(),
+    this.oauthClientId = const Value.absent(),
+    this.oauthClientSecret = const Value.absent(),
+    this.oauthTokenEndpoint = const Value.absent(),
+    this.oauthResource = const Value.absent(),
+    this.oauthScopes = const Value.absent(),
+    this.oauthAccessToken = const Value.absent(),
+    this.oauthRefreshToken = const Value.absent(),
+    this.oauthExpiresAt = const Value.absent(),
+    this.oauthConnectedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExternalMcpServersTableCompanion.insert({
@@ -5980,6 +6636,15 @@ class ExternalMcpServersTableCompanion
     this.lastSyncedAt = const Value.absent(),
     required DateTime createdAt,
     this.enabled = const Value.absent(),
+    this.oauthClientId = const Value.absent(),
+    this.oauthClientSecret = const Value.absent(),
+    this.oauthTokenEndpoint = const Value.absent(),
+    this.oauthResource = const Value.absent(),
+    this.oauthScopes = const Value.absent(),
+    this.oauthAccessToken = const Value.absent(),
+    this.oauthRefreshToken = const Value.absent(),
+    this.oauthExpiresAt = const Value.absent(),
+    this.oauthConnectedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        label = Value(label),
@@ -5995,6 +6660,15 @@ class ExternalMcpServersTableCompanion
     Expression<DateTime>? lastSyncedAt,
     Expression<DateTime>? createdAt,
     Expression<bool>? enabled,
+    Expression<String>? oauthClientId,
+    Expression<String>? oauthClientSecret,
+    Expression<String>? oauthTokenEndpoint,
+    Expression<String>? oauthResource,
+    Expression<String>? oauthScopes,
+    Expression<String>? oauthAccessToken,
+    Expression<String>? oauthRefreshToken,
+    Expression<DateTime>? oauthExpiresAt,
+    Expression<DateTime>? oauthConnectedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6007,6 +6681,16 @@ class ExternalMcpServersTableCompanion
       if (lastSyncedAt != null) 'last_synced_at': lastSyncedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (enabled != null) 'enabled': enabled,
+      if (oauthClientId != null) 'oauth_client_id': oauthClientId,
+      if (oauthClientSecret != null) 'oauth_client_secret': oauthClientSecret,
+      if (oauthTokenEndpoint != null)
+        'oauth_token_endpoint': oauthTokenEndpoint,
+      if (oauthResource != null) 'oauth_resource': oauthResource,
+      if (oauthScopes != null) 'oauth_scopes': oauthScopes,
+      if (oauthAccessToken != null) 'oauth_access_token': oauthAccessToken,
+      if (oauthRefreshToken != null) 'oauth_refresh_token': oauthRefreshToken,
+      if (oauthExpiresAt != null) 'oauth_expires_at': oauthExpiresAt,
+      if (oauthConnectedAt != null) 'oauth_connected_at': oauthConnectedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6021,6 +6705,15 @@ class ExternalMcpServersTableCompanion
     Value<DateTime?>? lastSyncedAt,
     Value<DateTime>? createdAt,
     Value<bool>? enabled,
+    Value<String?>? oauthClientId,
+    Value<String?>? oauthClientSecret,
+    Value<String?>? oauthTokenEndpoint,
+    Value<String?>? oauthResource,
+    Value<String?>? oauthScopes,
+    Value<String?>? oauthAccessToken,
+    Value<String?>? oauthRefreshToken,
+    Value<DateTime?>? oauthExpiresAt,
+    Value<DateTime?>? oauthConnectedAt,
     Value<int>? rowid,
   }) {
     return ExternalMcpServersTableCompanion(
@@ -6033,6 +6726,15 @@ class ExternalMcpServersTableCompanion
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       createdAt: createdAt ?? this.createdAt,
       enabled: enabled ?? this.enabled,
+      oauthClientId: oauthClientId ?? this.oauthClientId,
+      oauthClientSecret: oauthClientSecret ?? this.oauthClientSecret,
+      oauthTokenEndpoint: oauthTokenEndpoint ?? this.oauthTokenEndpoint,
+      oauthResource: oauthResource ?? this.oauthResource,
+      oauthScopes: oauthScopes ?? this.oauthScopes,
+      oauthAccessToken: oauthAccessToken ?? this.oauthAccessToken,
+      oauthRefreshToken: oauthRefreshToken ?? this.oauthRefreshToken,
+      oauthExpiresAt: oauthExpiresAt ?? this.oauthExpiresAt,
+      oauthConnectedAt: oauthConnectedAt ?? this.oauthConnectedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6067,6 +6769,33 @@ class ExternalMcpServersTableCompanion
     if (enabled.present) {
       map['enabled'] = Variable<bool>(enabled.value);
     }
+    if (oauthClientId.present) {
+      map['oauth_client_id'] = Variable<String>(oauthClientId.value);
+    }
+    if (oauthClientSecret.present) {
+      map['oauth_client_secret'] = Variable<String>(oauthClientSecret.value);
+    }
+    if (oauthTokenEndpoint.present) {
+      map['oauth_token_endpoint'] = Variable<String>(oauthTokenEndpoint.value);
+    }
+    if (oauthResource.present) {
+      map['oauth_resource'] = Variable<String>(oauthResource.value);
+    }
+    if (oauthScopes.present) {
+      map['oauth_scopes'] = Variable<String>(oauthScopes.value);
+    }
+    if (oauthAccessToken.present) {
+      map['oauth_access_token'] = Variable<String>(oauthAccessToken.value);
+    }
+    if (oauthRefreshToken.present) {
+      map['oauth_refresh_token'] = Variable<String>(oauthRefreshToken.value);
+    }
+    if (oauthExpiresAt.present) {
+      map['oauth_expires_at'] = Variable<DateTime>(oauthExpiresAt.value);
+    }
+    if (oauthConnectedAt.present) {
+      map['oauth_connected_at'] = Variable<DateTime>(oauthConnectedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6085,6 +6814,15 @@ class ExternalMcpServersTableCompanion
           ..write('lastSyncedAt: $lastSyncedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('enabled: $enabled, ')
+          ..write('oauthClientId: $oauthClientId, ')
+          ..write('oauthClientSecret: $oauthClientSecret, ')
+          ..write('oauthTokenEndpoint: $oauthTokenEndpoint, ')
+          ..write('oauthResource: $oauthResource, ')
+          ..write('oauthScopes: $oauthScopes, ')
+          ..write('oauthAccessToken: $oauthAccessToken, ')
+          ..write('oauthRefreshToken: $oauthRefreshToken, ')
+          ..write('oauthExpiresAt: $oauthExpiresAt, ')
+          ..write('oauthConnectedAt: $oauthConnectedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -11136,6 +11874,7 @@ typedef $$SshKeysTableTableCreateCompanionBuilder =
       required String privateKeyPem,
       Value<String?> publicKeyOpenSsh,
       Value<String?> fingerprint,
+      Value<String?> passphrase,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -11147,6 +11886,7 @@ typedef $$SshKeysTableTableUpdateCompanionBuilder =
       Value<String> privateKeyPem,
       Value<String?> publicKeyOpenSsh,
       Value<String?> fingerprint,
+      Value<String?> passphrase,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -11187,6 +11927,11 @@ class $$SshKeysTableTableFilterComposer
 
   ColumnFilters<String> get fingerprint => $composableBuilder(
     column: $table.fingerprint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get passphrase => $composableBuilder(
+    column: $table.passphrase,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -11235,6 +11980,11 @@ class $$SshKeysTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get passphrase => $composableBuilder(
+    column: $table.passphrase,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -11271,6 +12021,11 @@ class $$SshKeysTableTableAnnotationComposer
 
   GeneratedColumn<String> get fingerprint => $composableBuilder(
     column: $table.fingerprint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get passphrase => $composableBuilder(
+    column: $table.passphrase,
     builder: (column) => column,
   );
 
@@ -11319,6 +12074,7 @@ class $$SshKeysTableTableTableManager
                 Value<String> privateKeyPem = const Value.absent(),
                 Value<String?> publicKeyOpenSsh = const Value.absent(),
                 Value<String?> fingerprint = const Value.absent(),
+                Value<String?> passphrase = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SshKeysTableCompanion(
@@ -11328,6 +12084,7 @@ class $$SshKeysTableTableTableManager
                 privateKeyPem: privateKeyPem,
                 publicKeyOpenSsh: publicKeyOpenSsh,
                 fingerprint: fingerprint,
+                passphrase: passphrase,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -11339,6 +12096,7 @@ class $$SshKeysTableTableTableManager
                 required String privateKeyPem,
                 Value<String?> publicKeyOpenSsh = const Value.absent(),
                 Value<String?> fingerprint = const Value.absent(),
+                Value<String?> passphrase = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => SshKeysTableCompanion.insert(
@@ -11348,6 +12106,7 @@ class $$SshKeysTableTableTableManager
                 privateKeyPem: privateKeyPem,
                 publicKeyOpenSsh: publicKeyOpenSsh,
                 fingerprint: fingerprint,
+                passphrase: passphrase,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -12073,6 +12832,9 @@ typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
       Value<int> autoCompactThresholdPercent,
       Value<String> responseStyle,
       Value<String?> compactionModel,
+      Value<String> extraHeadersJson,
+      Value<String> providerOrderJson,
+      Value<String?> projectId,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -12097,6 +12859,9 @@ typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
       Value<int> autoCompactThresholdPercent,
       Value<String> responseStyle,
       Value<String?> compactionModel,
+      Value<String> extraHeadersJson,
+      Value<String> providerOrderJson,
+      Value<String?> projectId,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -12202,6 +12967,21 @@ class $$AgentEndpointsTableTableFilterComposer
 
   ColumnFilters<String> get compactionModel => $composableBuilder(
     column: $table.compactionModel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get extraHeadersJson => $composableBuilder(
+    column: $table.extraHeadersJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerOrderJson => $composableBuilder(
+    column: $table.providerOrderJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get projectId => $composableBuilder(
+    column: $table.projectId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -12315,6 +13095,21 @@ class $$AgentEndpointsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get extraHeadersJson => $composableBuilder(
+    column: $table.extraHeadersJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerOrderJson => $composableBuilder(
+    column: $table.providerOrderJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get projectId => $composableBuilder(
+    column: $table.projectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -12411,6 +13206,19 @@ class $$AgentEndpointsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get extraHeadersJson => $composableBuilder(
+    column: $table.extraHeadersJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get providerOrderJson => $composableBuilder(
+    column: $table.providerOrderJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get projectId =>
+      $composableBuilder(column: $table.projectId, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -12477,6 +13285,9 @@ class $$AgentEndpointsTableTableTableManager
                 Value<int> autoCompactThresholdPercent = const Value.absent(),
                 Value<String> responseStyle = const Value.absent(),
                 Value<String?> compactionModel = const Value.absent(),
+                Value<String> extraHeadersJson = const Value.absent(),
+                Value<String> providerOrderJson = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion(
@@ -12499,6 +13310,9 @@ class $$AgentEndpointsTableTableTableManager
                 autoCompactThresholdPercent: autoCompactThresholdPercent,
                 responseStyle: responseStyle,
                 compactionModel: compactionModel,
+                extraHeadersJson: extraHeadersJson,
+                providerOrderJson: providerOrderJson,
+                projectId: projectId,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -12523,6 +13337,9 @@ class $$AgentEndpointsTableTableTableManager
                 Value<int> autoCompactThresholdPercent = const Value.absent(),
                 Value<String> responseStyle = const Value.absent(),
                 Value<String?> compactionModel = const Value.absent(),
+                Value<String> extraHeadersJson = const Value.absent(),
+                Value<String> providerOrderJson = const Value.absent(),
+                Value<String?> projectId = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion.insert(
@@ -12545,6 +13362,9 @@ class $$AgentEndpointsTableTableTableManager
                 autoCompactThresholdPercent: autoCompactThresholdPercent,
                 responseStyle: responseStyle,
                 compactionModel: compactionModel,
+                extraHeadersJson: extraHeadersJson,
+                providerOrderJson: providerOrderJson,
+                projectId: projectId,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -13389,6 +14209,15 @@ typedef $$ExternalMcpServersTableTableCreateCompanionBuilder =
       Value<DateTime?> lastSyncedAt,
       required DateTime createdAt,
       Value<bool> enabled,
+      Value<String?> oauthClientId,
+      Value<String?> oauthClientSecret,
+      Value<String?> oauthTokenEndpoint,
+      Value<String?> oauthResource,
+      Value<String?> oauthScopes,
+      Value<String?> oauthAccessToken,
+      Value<String?> oauthRefreshToken,
+      Value<DateTime?> oauthExpiresAt,
+      Value<DateTime?> oauthConnectedAt,
       Value<int> rowid,
     });
 typedef $$ExternalMcpServersTableTableUpdateCompanionBuilder =
@@ -13402,6 +14231,15 @@ typedef $$ExternalMcpServersTableTableUpdateCompanionBuilder =
       Value<DateTime?> lastSyncedAt,
       Value<DateTime> createdAt,
       Value<bool> enabled,
+      Value<String?> oauthClientId,
+      Value<String?> oauthClientSecret,
+      Value<String?> oauthTokenEndpoint,
+      Value<String?> oauthResource,
+      Value<String?> oauthScopes,
+      Value<String?> oauthAccessToken,
+      Value<String?> oauthRefreshToken,
+      Value<DateTime?> oauthExpiresAt,
+      Value<DateTime?> oauthConnectedAt,
       Value<int> rowid,
     });
 
@@ -13456,6 +14294,51 @@ class $$ExternalMcpServersTableTableFilterComposer
 
   ColumnFilters<bool> get enabled => $composableBuilder(
     column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthClientId => $composableBuilder(
+    column: $table.oauthClientId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthClientSecret => $composableBuilder(
+    column: $table.oauthClientSecret,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthTokenEndpoint => $composableBuilder(
+    column: $table.oauthTokenEndpoint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthResource => $composableBuilder(
+    column: $table.oauthResource,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthScopes => $composableBuilder(
+    column: $table.oauthScopes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthAccessToken => $composableBuilder(
+    column: $table.oauthAccessToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oauthRefreshToken => $composableBuilder(
+    column: $table.oauthRefreshToken,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get oauthExpiresAt => $composableBuilder(
+    column: $table.oauthExpiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get oauthConnectedAt => $composableBuilder(
+    column: $table.oauthConnectedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -13513,6 +14396,51 @@ class $$ExternalMcpServersTableTableOrderingComposer
     column: $table.enabled,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get oauthClientId => $composableBuilder(
+    column: $table.oauthClientId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oauthClientSecret => $composableBuilder(
+    column: $table.oauthClientSecret,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oauthTokenEndpoint => $composableBuilder(
+    column: $table.oauthTokenEndpoint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oauthResource => $composableBuilder(
+    column: $table.oauthResource,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oauthScopes => $composableBuilder(
+    column: $table.oauthScopes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oauthAccessToken => $composableBuilder(
+    column: $table.oauthAccessToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oauthRefreshToken => $composableBuilder(
+    column: $table.oauthRefreshToken,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get oauthExpiresAt => $composableBuilder(
+    column: $table.oauthExpiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get oauthConnectedAt => $composableBuilder(
+    column: $table.oauthConnectedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ExternalMcpServersTableTableAnnotationComposer
@@ -13558,6 +14486,51 @@ class $$ExternalMcpServersTableTableAnnotationComposer
 
   GeneratedColumn<bool> get enabled =>
       $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<String> get oauthClientId => $composableBuilder(
+    column: $table.oauthClientId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oauthClientSecret => $composableBuilder(
+    column: $table.oauthClientSecret,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oauthTokenEndpoint => $composableBuilder(
+    column: $table.oauthTokenEndpoint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oauthResource => $composableBuilder(
+    column: $table.oauthResource,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oauthScopes => $composableBuilder(
+    column: $table.oauthScopes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oauthAccessToken => $composableBuilder(
+    column: $table.oauthAccessToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oauthRefreshToken => $composableBuilder(
+    column: $table.oauthRefreshToken,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get oauthExpiresAt => $composableBuilder(
+    column: $table.oauthExpiresAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get oauthConnectedAt => $composableBuilder(
+    column: $table.oauthConnectedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$ExternalMcpServersTableTableTableManager
@@ -13615,6 +14588,15 @@ class $$ExternalMcpServersTableTableTableManager
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<bool> enabled = const Value.absent(),
+                Value<String?> oauthClientId = const Value.absent(),
+                Value<String?> oauthClientSecret = const Value.absent(),
+                Value<String?> oauthTokenEndpoint = const Value.absent(),
+                Value<String?> oauthResource = const Value.absent(),
+                Value<String?> oauthScopes = const Value.absent(),
+                Value<String?> oauthAccessToken = const Value.absent(),
+                Value<String?> oauthRefreshToken = const Value.absent(),
+                Value<DateTime?> oauthExpiresAt = const Value.absent(),
+                Value<DateTime?> oauthConnectedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExternalMcpServersTableCompanion(
                 id: id,
@@ -13626,6 +14608,15 @@ class $$ExternalMcpServersTableTableTableManager
                 lastSyncedAt: lastSyncedAt,
                 createdAt: createdAt,
                 enabled: enabled,
+                oauthClientId: oauthClientId,
+                oauthClientSecret: oauthClientSecret,
+                oauthTokenEndpoint: oauthTokenEndpoint,
+                oauthResource: oauthResource,
+                oauthScopes: oauthScopes,
+                oauthAccessToken: oauthAccessToken,
+                oauthRefreshToken: oauthRefreshToken,
+                oauthExpiresAt: oauthExpiresAt,
+                oauthConnectedAt: oauthConnectedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -13639,6 +14630,15 @@ class $$ExternalMcpServersTableTableTableManager
                 Value<DateTime?> lastSyncedAt = const Value.absent(),
                 required DateTime createdAt,
                 Value<bool> enabled = const Value.absent(),
+                Value<String?> oauthClientId = const Value.absent(),
+                Value<String?> oauthClientSecret = const Value.absent(),
+                Value<String?> oauthTokenEndpoint = const Value.absent(),
+                Value<String?> oauthResource = const Value.absent(),
+                Value<String?> oauthScopes = const Value.absent(),
+                Value<String?> oauthAccessToken = const Value.absent(),
+                Value<String?> oauthRefreshToken = const Value.absent(),
+                Value<DateTime?> oauthExpiresAt = const Value.absent(),
+                Value<DateTime?> oauthConnectedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExternalMcpServersTableCompanion.insert(
                 id: id,
@@ -13650,6 +14650,15 @@ class $$ExternalMcpServersTableTableTableManager
                 lastSyncedAt: lastSyncedAt,
                 createdAt: createdAt,
                 enabled: enabled,
+                oauthClientId: oauthClientId,
+                oauthClientSecret: oauthClientSecret,
+                oauthTokenEndpoint: oauthTokenEndpoint,
+                oauthResource: oauthResource,
+                oauthScopes: oauthScopes,
+                oauthAccessToken: oauthAccessToken,
+                oauthRefreshToken: oauthRefreshToken,
+                oauthExpiresAt: oauthExpiresAt,
+                oauthConnectedAt: oauthConnectedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

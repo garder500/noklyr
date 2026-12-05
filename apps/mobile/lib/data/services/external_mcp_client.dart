@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/services/mcp_oauth_service.dart';
+import 'package:noklyr/data/services/mcp_oauth_session.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Result of probing an external MCP endpoint before saving.
@@ -34,10 +36,15 @@ class McpProbeResult {
 /// - Both `application/json` and `text/event-stream` (`data: {...}`) responses
 /// - Auto-detection of server metadata, tools, and 401/OAuth auth requirements
 class ExternalMcpClient {
-  ExternalMcpClient({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+  ExternalMcpClient({http.Client? httpClient, McpOAuthSession? oauth})
+    : _http = httpClient ?? http.Client(),
+      _oauthSession = oauth;
 
   final http.Client _http;
+
+  /// Present once the app wires OAuth: it supplies the Bearer header of a
+  /// connected server and renews it on expiry or on a 401/403.
+  final McpOAuthSession? _oauthSession;
 
   /// Parses `authHeader` stored in Vault into HTTP headers.
   /// Supports:
@@ -77,9 +84,7 @@ class ExternalMcpClient {
       }
     }
 
-    return {
-      'Authorization': raw.startsWith('Bearer ') ? raw : 'Bearer $raw',
-    };
+    return {'Authorization': raw.startsWith('Bearer ') ? raw : 'Bearer $raw'};
   }
 
   /// Auto-detects server info, auth requirements (401/OAuth), and available tools
@@ -87,15 +92,19 @@ class ExternalMcpClient {
   Future<McpProbeResult> probeServer({
     required String url,
     String? authHeader,
-  }) async {
-    final probeServer = ExternalMcpServer(
-      id: 'probe',
-      label: 'probe',
-      url: url.trim(),
-      authHeader: authHeader,
-      createdAt: DateTime.now(),
+  }) {
+    return _probe(
+      ExternalMcpServer(
+        id: 'probe',
+        label: 'probe',
+        url: url.trim(),
+        authHeader: authHeader,
+        createdAt: DateTime.now(),
+      ),
     );
+  }
 
+  Future<McpProbeResult> _probe(ExternalMcpServer probeServer) async {
     final initResp = await _rpcRaw(
       probeServer,
       method: 'initialize',
@@ -122,9 +131,7 @@ class ExternalMcpClient {
     }
 
     if (initResp.statusCode < 200 || initResp.statusCode >= 300) {
-      throw Exception(
-        'MCP HTTP ${initResp.statusCode}: ${initResp.body}',
-      );
+      throw Exception('MCP HTTP ${initResp.statusCode}: ${initResp.body}');
     }
 
     final sessionId = initResp.headers['mcp-session-id'];
@@ -162,9 +169,9 @@ class ExternalMcpClient {
     final rawTools = toolsResult['tools'];
     final tools = rawTools is List
         ? rawTools
-            .whereType<Map<String, dynamic>>()
-            .map((t) => Map<String, dynamic>.from(t))
-            .toList()
+              .whereType<Map<String, dynamic>>()
+              .map((t) => Map<String, dynamic>.from(t))
+              .toList()
         : const <Map<String, dynamic>>[];
 
     return McpProbeResult(
@@ -179,10 +186,7 @@ class ExternalMcpClient {
   Future<List<Map<String, dynamic>>> discoverTools(
     ExternalMcpServer server,
   ) async {
-    final probe = await probeServer(
-      url: server.url,
-      authHeader: server.authHeader,
-    );
+    final probe = await _probe(server);
     if (probe.requiresAuth) {
       throw Exception(
         probe.authHint ?? 'MCP authentication required (${server.label})',
@@ -219,10 +223,7 @@ class ExternalMcpClient {
     final result = await _rpc(
       server,
       method: 'tools/call',
-      params: {
-        'name': toolName,
-        'arguments': arguments,
-      },
+      params: {'name': toolName, 'arguments': arguments},
       sessionId: sessionId,
     );
 
@@ -245,12 +246,19 @@ class ExternalMcpClient {
     required Map<String, dynamic> params,
     String? sessionId,
     bool isNotification = false,
+    bool allowRefresh = true,
   }) async {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
       ...parseStoredHeaders(server.authHeader),
     };
+    final oauth = _oauthSession;
+    if (oauth != null && server.isOAuthConnected) {
+      // A server authenticated by OAuth has no authHeader, but if one is kept
+      // the freshly minted Bearer must win.
+      headers.addAll(await oauth.authHeaders(server));
+    }
     if (sessionId != null && sessionId.isNotEmpty) {
       headers['Mcp-Session-Id'] = sessionId;
     }
@@ -264,10 +272,34 @@ class ExternalMcpClient {
       payload['id'] = DateTime.now().microsecondsSinceEpoch;
     }
 
-    return _http.post(
+    final response = await _http.post(
       Uri.parse(server.url.trim()),
       headers: headers,
       body: jsonEncode(payload),
+    );
+
+    final rejected = response.statusCode == 401 || response.statusCode == 403;
+    if (!rejected ||
+        !allowRefresh ||
+        oauth == null ||
+        !server.isOAuthConnected) {
+      return response;
+    }
+    final renewed = await oauth.refreshIfRejected(server);
+    if (!renewed) {
+      throw McpOAuthException(
+        'oauth_reconnect_required',
+        'OAuth access to ${server.label} was refused and no refresh token '
+            'is stored: reconnect the server OAuth',
+      );
+    }
+    return _rpcRaw(
+      server,
+      method: method,
+      params: params,
+      sessionId: sessionId,
+      isNotification: isNotification,
+      allowRefresh: false,
     );
   }
 
