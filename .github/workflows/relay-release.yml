@@ -49,10 +49,17 @@ jobs:
             asset: noklyr-relay-linux-aarch64
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Checkout (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ref="${REF_NAME#refs/tags/}"
+          ref="${ref#refs/heads/}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth=1 --branch "$ref" "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: Installer musl-tools
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends musl-tools
@@ -109,10 +116,17 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Checkout (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ref="${REF_NAME#refs/tags/}"
+          ref="${ref#refs/heads/}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth=1 --branch "$ref" "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: Récupérer les binaires
         uses: actions/download-artifact@v4
@@ -161,11 +175,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Publier la release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.name }}
-          name: Noklyr Relay ${{ steps.tag.outputs.version }}
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.name }}
+          RELEASE_TITLE: Noklyr Relay ${{ steps.tag.outputs.version }}
+          RELEASE_NOTES: |
             ## Installation (serveur Linux public)
 
             Mode port direct 8099 (installé automatiquement par l'app Noklyr via SSH) :
@@ -175,13 +189,24 @@ jobs:
             ```
 
             Sommes de contrôle : `RELAY_SHA256SUMS`.
-          files: |
+        run: |
+          set -euo pipefail
+          assets=(
             dist/noklyr-relay-linux-x86_64
             dist/noklyr-relay-linux-aarch64
             dist/install-relay.sh
             dist/noklyr-relay.service
             dist/RELAY_SHA256SUMS
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          draft: false
-          prerelease: false
+          )
+          for f in "${assets[@]}"; do
+            test -f "$f"
+          done
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --verify-tag \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES" \
+              --generate-notes
+          fi
