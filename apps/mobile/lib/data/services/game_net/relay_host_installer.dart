@@ -17,8 +17,28 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'relay_preferences.dart';
 
 const int defaultRelayPort = 8099;
+const String targetRelayVersion = '0.2.0';
 const String defaultRelayInstallerUrl =
     'https://github.com/garder500/noklyr/releases/latest/download/install-relay.sh';
+
+/// Réponse structurée de `GET /health` d'un relais Noklyr.
+class RelayHealthInfo {
+  const RelayHealthInfo({
+    required this.ok,
+    this.version,
+    this.maxPageBytes,
+  });
+
+  final bool ok;
+  final String? version;
+  final int? maxPageBytes;
+
+  bool get isOutdated =>
+      ok &&
+      (version == null ||
+          version!.isEmpty ||
+          RelayHostInstaller.compareSemver(version!, targetRelayVersion) < 0);
+}
 
 typedef RelaySshExecutor = Future<SnippetExecutionResult> Function(
   SshNode node,
@@ -34,9 +54,11 @@ class RelayInstallOutcome {
     required this.relayUrl,
     required this.message,
     this.alreadyRunning = false,
+    this.updated = false,
     this.firewallSuspected = false,
     this.pendingTofuFirstSeen,
     this.pendingTofuMismatch,
+    this.health,
     this.remoteOutput = '',
   });
 
@@ -44,9 +66,11 @@ class RelayInstallOutcome {
   final String relayUrl;
   final String message;
   final bool alreadyRunning;
+  final bool updated;
   final bool firewallSuspected;
   final HostKeyFirstSeenException? pendingTofuFirstSeen;
   final HostKeyMismatchException? pendingTofuMismatch;
+  final RelayHealthInfo? health;
   final String remoteOutput;
 }
 
@@ -84,35 +108,82 @@ class RelayHostInstaller {
     return 'http://$formatted:$port';
   }
 
-  /// Vérifie que `<baseUrl>/health` répond `200 {"ok":true}` sous 3 s.
-  Future<bool> probeHealth(String baseUrl) async {
+  /// Compare deux versions semver (`"0.1.0"`, `"v0.2.0"`).
+  static int compareSemver(String a, String b) {
+    List<int> parse(String raw) {
+      var cleaned = raw.trim();
+      if (cleaned.startsWith('v') || cleaned.startsWith('V')) {
+        cleaned = cleaned.substring(1);
+      }
+      cleaned = cleaned.split(RegExp(r'[-+]')).first;
+      final parts = cleaned.split('.');
+      return List<int>.generate(
+        3,
+        (i) => i < parts.length ? (int.tryParse(parts[i]) ?? 0) : 0,
+      );
+    }
+
+    final pa = parse(a);
+    final pb = parse(b);
+    for (var i = 0; i < 3; i++) {
+      if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+    }
+    return 0;
+  }
+
+  /// Interroge `<baseUrl>/health` sous 3 s et renvoie sa version si disponible.
+  Future<RelayHealthInfo?> probeHealthInfo(String baseUrl) async {
     final normalized = RelayPreferences.normalizeBaseUrl(baseUrl);
-    if (normalized == null) return false;
+    if (normalized == null) return null;
     final uri = Uri.parse('$normalized/health');
     final owned = httpClient == null;
     final client = httpClient ?? http.Client();
     try {
       final response =
           await client.get(uri).timeout(const Duration(seconds: 3));
-      if (response.statusCode != 200) return false;
+      if (response.statusCode != 200) return null;
       final decoded = jsonDecode(response.body);
-      return decoded is Map && decoded['ok'] == true;
+      if (decoded is! Map || decoded['ok'] != true) return null;
+      final rawVer = decoded['version']?.toString().trim();
+      final maxBytes = (decoded['maxPageBytes'] as num?)?.toInt();
+      return RelayHealthInfo(
+        ok: true,
+        version: (rawVer == null || rawVer.isEmpty) ? null : rawVer,
+        maxPageBytes: maxBytes,
+      );
     } catch (_) {
-      return false;
+      return null;
     } finally {
       if (owned) client.close();
     }
   }
+
+  /// Vérifie que `<baseUrl>/health` répond `200 {"ok":true}` sous 3 s.
+  Future<bool> probeHealth(String baseUrl) async =>
+      (await probeHealthInfo(baseUrl))?.ok == true;
 
   /// Génère la commande shell POSIX idempotente exécutée via SSH sur le Host.
   static String buildInstallCommand({
     required String publicUrl,
     int port = defaultRelayPort,
     String installerUrl = defaultRelayInstallerUrl,
+    bool forceUpdate = false,
   }) {
     final qUrl = _shQuote(publicUrl);
     final qBind = _shQuote('0.0.0.0:$port');
     final qInstaller = _shQuote(installerUrl);
+    final preCheck = forceUpdate
+        ? '''
+was_running=0
+if probe http://127.0.0.1:$port/health; then
+  was_running=1
+fi'''
+        : '''
+was_running=0
+if probe http://127.0.0.1:$port/health; then
+  echo "NOKLYR_RELAY_ALREADY_RUNNING"
+  exit 0
+fi''';
     return '''
 set -eu
 if command -v curl >/dev/null 2>&1; then
@@ -125,10 +196,7 @@ else
   echo "NOKLYR_NO_CURL_WGET" >&2
   exit 127
 fi
-if probe http://127.0.0.1:$port/health; then
-  echo "NOKLYR_RELAY_ALREADY_RUNNING"
-  exit 0
-fi
+$preCheck
 tmp="\$(mktemp /tmp/noklyr-install-relay.XXXXXX.sh)"
 trap 'rm -f "\$tmp"' EXIT
 fetch $qInstaller > "\$tmp"
@@ -138,13 +206,35 @@ if [ "\$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/d
 fi
 \$run_bash "\$tmp" --from-release --bind $qBind --public-url $qUrl
 if probe http://127.0.0.1:$port/health; then
-  echo "NOKLYR_RELAY_READY"
+  if [ "\$was_running" -eq 1 ]; then
+    echo "NOKLYR_RELAY_UPDATED"
+  else
+    echo "NOKLYR_RELAY_READY"
+  fi
 else
   echo "NOKLYR_RELAY_NOT_HEALTHY" >&2
   exit 1
 fi
 ''';
   }
+
+  /// Met à jour `noklyr-relay` sur [node] via SSH en forçant le téléchargement
+  /// de la dernière release, dans le strict respect du TOFU SSH.
+  Future<RelayInstallOutcome> updateOnNode({
+    required SshNode node,
+    NodesRepository? repository,
+    String? publicUrlOverride,
+    String? trustFingerprint,
+    int port = defaultRelayPort,
+  }) =>
+      installOnNode(
+        node: node,
+        repository: repository,
+        publicUrlOverride: publicUrlOverride,
+        trustFingerprint: trustFingerprint,
+        port: port,
+        forceUpdate: true,
+      );
 
   /// Installe (ou vérifie) `noklyr-relay` sur [node] via SSH, dans le respect
   /// strict du TOFU SSH.
@@ -154,6 +244,7 @@ fi
     String? publicUrlOverride,
     String? trustFingerprint,
     int port = defaultRelayPort,
+    bool forceUpdate = false,
   }) async {
     final targetUrl = RelayPreferences.normalizeBaseUrl(
           publicUrlOverride ?? defaultRelayUrlFor(node, port: port),
@@ -164,6 +255,7 @@ fi
       publicUrl: targetUrl,
       port: port,
       installerUrl: installerUrl,
+      forceUpdate: forceUpdate,
     );
 
     final SshResolvedContext ctx;
@@ -231,15 +323,22 @@ fi
     }
 
     final alreadyRunning = res.stdout.contains('NOKLYR_RELAY_ALREADY_RUNNING');
-    final reachable = await probeHealth(targetUrl);
-    if (reachable) {
+    final updated = res.stdout.contains('NOKLYR_RELAY_UPDATED');
+    final health = await probeHealthInfo(targetUrl);
+    if (health != null && health.ok) {
+      final verLabel =
+          health.version != null ? ' (v${health.version})' : '';
       return RelayInstallOutcome(
         ok: true,
         relayUrl: targetUrl,
         alreadyRunning: alreadyRunning,
-        message: alreadyRunning
-            ? 'Relais déjà actif sur ${node.label}.'
-            : 'Relais installé et actif sur ${node.label}.',
+        updated: updated,
+        health: health,
+        message: updated
+            ? 'Relais mis à jour$verLabel et actif sur ${node.label}.'
+            : (alreadyRunning
+                ? 'Relais déjà actif sur ${node.label}.'
+                : 'Relais installé$verLabel et actif sur ${node.label}.'),
         remoteOutput: output,
       );
     }

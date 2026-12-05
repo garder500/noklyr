@@ -125,6 +125,16 @@ class AgentEndpointsTable extends Table {
   /// Owning Cockpit project; null = assistant not attached to a project.
   TextColumn get projectId => text().nullable()();
 
+  /// Dedicated assistant used for isolated WebView screenshot Vision reviews.
+  TextColumn get visionEndpointId => text().nullable()();
+
+  /// Optional Vision model override for WebView screenshot reviews.
+  TextColumn get visionModel => text().nullable()();
+
+  /// Exposes `noklyr_preview_render` in this assistant's tool catalog.
+  BoolColumn get enableVisualPreview =>
+      boolean().withDefault(const Constant(true))();
+
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -338,6 +348,32 @@ class MapPinsTable extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Offline-capable saved routes (geometry, turn-by-turn steps, & tile pack metadata).
+class OfflineMapRoutesTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get profile => text().withDefault(const Constant('driving'))();
+  TextColumn get originLabel => text()();
+  RealColumn get originLat => real()();
+  RealColumn get originLng => real()();
+  TextColumn get destLabel => text()();
+  RealColumn get destLat => real()();
+  RealColumn get destLng => real()();
+  TextColumn get waypointsJson => text().withDefault(const Constant('[]'))();
+  RealColumn get distanceMeters => real()();
+  RealColumn get durationSeconds => real()();
+  TextColumn get geometryJson => text().withDefault(const Constant('[]'))();
+  TextColumn get stepsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get tileKeysJson => text().withDefault(const Constant('[]'))();
+  IntColumn get tileBytes => integer().withDefault(const Constant(0))();
+  TextColumn get tileStatus => text().withDefault(const Constant('none'))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// AI-generated or starter HTML5/JS Mini-Games & interactive Mini-Apps stored in the Vault.
 class MiniGamesTable extends Table {
   TextColumn get id => text()();
@@ -347,9 +383,47 @@ class MiniGamesTable extends Table {
   TextColumn get htmlCode => text()();
   IntColumn get highScore => integer().withDefault(const Constant(0))();
   TextColumn get stateJson => text().withDefault(const Constant('{}'))();
+  TextColumn get configJson => text().withDefault(const Constant('{}'))();
   TextColumn get createdBy => text().withDefault(const Constant('AI'))();
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Saved match / run instances belonging to a Mini-Game or Mini-App ("plusieurs parties").
+class MiniGameMatchesTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get gameId => text()();
+  TextColumn get name => text()();
+  TextColumn get status => text().withDefault(const Constant('active'))();
+  TextColumn get configJson => text().withDefault(const Constant('{}'))();
+  TextColumn get stateJson => text().withDefault(const Constant('{}'))();
+  TextColumn get summary => text().withDefault(const Constant(''))();
+  IntColumn get score => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Unified vault-persisted artifacts (`global`, `game`, `project`, `conversation`).
+class ArtifactsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get scope => text().withDefault(const Constant('global'))();
+  TextColumn get scopeId => text().withDefault(const Constant(''))();
+  TextColumn get name => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  TextColumn get description => text().withDefault(const Constant(''))();
+  TextColumn get mimeType => text()();
+  TextColumn get content => text()();
+  BoolColumn get isBase64 => boolean().withDefault(const Constant(false))();
+  IntColumn get sizeBytes => integer().withDefault(const Constant(0))();
+  TextColumn get sha256 => text().withDefault(const Constant(''))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -373,7 +447,10 @@ class MiniGamesTable extends Table {
     ApiConnectorsTable,
     DynamicToolsTable,
     MapPinsTable,
+    OfflineMapRoutesTable,
     MiniGamesTable,
+    MiniGameMatchesTable,
+    ArtifactsTable,
   ],
 )
 class NoklyrDatabase extends _$NoklyrDatabase {
@@ -406,7 +483,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 21;
+  int get schemaVersion => 25;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -588,6 +665,30 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             await m.addColumn(
               externalMcpServersTable,
               externalMcpServersTable.oauthConnectedAt,
+            );
+          }
+          if (from < 22) {
+            await m.addColumn(miniGamesTable, miniGamesTable.configJson);
+            await m.createTable(miniGameMatchesTable);
+          }
+          if (from < 23) {
+            await m.createTable(offlineMapRoutesTable);
+          }
+          if (from < 24) {
+            await m.createTable(artifactsTable);
+          }
+          if (from < 25) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.visionEndpointId,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.visionModel,
+            );
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.enableVisualPreview,
             );
           }
         },

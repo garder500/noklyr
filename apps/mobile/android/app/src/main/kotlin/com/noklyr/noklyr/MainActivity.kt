@@ -14,6 +14,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -130,6 +131,7 @@ class MainActivity : FlutterActivity() {
     private var pendingLiveCameraPermission: MethodChannel.Result? = null
     private var pendingCameraFile: File? = null
     private var pendingLocationResult: MethodChannel.Result? = null
+    private var pendingLocationFresh: Boolean = false
     private var pendingCalendarResult: MethodChannel.Result? = null
     private var pendingSafResult: MethodChannel.Result? = null
     private var pendingContactsResult: MethodChannel.Result? = null
@@ -457,7 +459,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
         val webViewChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, webViewChannelName)
-        webViewBridge = WebViewBridge(applicationContext, webViewChannel)
+        webViewBridge = WebViewBridge(applicationContext, webViewChannel) { this }
         mlKitBridge = MlKitNativeBridge(applicationContext)
         localLlmBridge = LocalLlmBridge(applicationContext)
         deviceHarnessBridge = DeviceHarnessBridge(applicationContext, scope, mlKitBridge)
@@ -1202,6 +1204,7 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         pendingLocationResult = result
+                        pendingLocationFresh = call.argument<Boolean>("fresh") ?: false
                         val fine = ContextCompat.checkSelfPermission(
                             this,
                             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -1220,7 +1223,7 @@ class MainActivity : FlutterActivity() {
                                 REQ_LOCATION_PERMISSION,
                             )
                         } else {
-                            resolveCurrentLocation()
+                            resolveCurrentLocation(pendingLocationFresh)
                         }
                     }
 
@@ -1607,10 +1610,11 @@ class MainActivity : FlutterActivity() {
 
             REQ_LOCATION_PERMISSION -> {
                 if (granted) {
-                    resolveCurrentLocation()
+                    resolveCurrentLocation(pendingLocationFresh)
                 } else {
                     pendingLocationResult?.error("PERMISSION_DENIED", "Location permission denied", null)
                     pendingLocationResult = null
+                    pendingLocationFresh = false
                 }
             }
 
@@ -1872,9 +1876,26 @@ class MainActivity : FlutterActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun resolveCurrentLocation() {
-        val res = pendingLocationResult
+    private fun resolveCurrentLocation(fresh: Boolean = false) {
+        val res = pendingLocationResult ?: return
         pendingLocationResult = null
+        pendingLocationFresh = false
+
+        fun toLocationMap(loc: Location): Map<String, Any> {
+            val map = mutableMapOf<String, Any>(
+                "lat" to loc.latitude,
+                "lng" to loc.longitude,
+                "accuracy" to loc.accuracy.toDouble(),
+            )
+            if (loc.hasBearing()) {
+                map["bearing"] = loc.bearing.toDouble()
+            }
+            if (loc.hasSpeed()) {
+                map["speed"] = loc.speed.toDouble()
+            }
+            return map
+        }
+
         try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             val providers = listOf(
@@ -1882,30 +1903,79 @@ class MainActivity : FlutterActivity() {
                 LocationManager.NETWORK_PROVIDER,
                 LocationManager.PASSIVE_PROVIDER,
             )
-            var best: Location? = null
+            val nowMs = System.currentTimeMillis()
+            var bestLastKnown: Location? = null
             for (p in providers) {
                 val loc = try {
                     lm.getLastKnownLocation(p)
                 } catch (_: Exception) {
                     null
-                }
-                if (loc != null && (best == null || loc.accuracy < best.accuracy)) {
-                    best = loc
+                } ?: continue
+                val currentBest = bestLastKnown
+                if (currentBest == null) {
+                    bestLastKnown = loc
+                } else {
+                    val locRecent = (nowMs - loc.time) < 30_000L
+                    val bestRecent = (nowMs - currentBest.time) < 30_000L
+                    if (locRecent && !bestRecent) {
+                        bestLastKnown = loc
+                    } else if (locRecent == bestRecent && loc.accuracy < currentBest.accuracy) {
+                        bestLastKnown = loc
+                    }
                 }
             }
-            if (best != null) {
-                res?.success(
-                    mapOf(
-                        "lat" to best.latitude,
-                        "lng" to best.longitude,
-                        "accuracy" to best.accuracy.toDouble(),
-                    ),
-                )
+
+            if (!fresh && bestLastKnown != null && (nowMs - bestLastKnown.time) < 15_000L) {
+                res.success(toLocationMap(bestLastKnown))
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val gpsEnabled = try { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) } catch (_: Exception) { false }
+                val netEnabled = try { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { false }
+                val provider = when {
+                    gpsEnabled -> LocationManager.GPS_PROVIDER
+                    netEnabled -> LocationManager.NETWORK_PROVIDER
+                    else -> null
+                }
+                if (provider != null) {
+                    val signal = CancellationSignal()
+                    val handler = Handler(Looper.getMainLooper())
+                    var completed = false
+                    lateinit var timeoutRunnable: Runnable
+
+                    fun finish(loc: Location?) {
+                        if (completed) return
+                        completed = true
+                        handler.removeCallbacks(timeoutRunnable)
+                        val chosen = loc ?: bestLastKnown
+                        if (chosen != null) {
+                            res.success(toLocationMap(chosen))
+                        } else {
+                            res.error("LOCATION_UNAVAILABLE", "No GPS fix available yet", null)
+                        }
+                    }
+
+                    timeoutRunnable = Runnable {
+                        signal.cancel()
+                        finish(null)
+                    }
+                    handler.postDelayed(timeoutRunnable, 4000L)
+
+                    lm.getCurrentLocation(provider, signal, mainExecutor) { loc ->
+                        handler.post { finish(loc) }
+                    }
+                    return
+                }
+            }
+
+            if (bestLastKnown != null) {
+                res.success(toLocationMap(bestLastKnown))
             } else {
-                res?.error("LOCATION_UNAVAILABLE", "No cached GPS fix available yet", null)
+                res.error("LOCATION_UNAVAILABLE", "No cached GPS fix available yet", null)
             }
         } catch (e: Exception) {
-            res?.error("LOCATION_ERROR", e.message ?: "Location lookup failed", null)
+            res.error("LOCATION_ERROR", e.message ?: "Location lookup failed", null)
         }
     }
 

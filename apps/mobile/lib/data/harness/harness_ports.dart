@@ -163,6 +163,12 @@ class LocalToolsHost implements ToolHost {
     Map<String, dynamic> arguments,
   ) => registry.executeTool(tool, arguments);
 
+  Future<String> executeForEndpoint(
+    AgentEndpoint endpoint,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) => registry.executeTool(tool, arguments, callerEndpoint: endpoint);
+
   @override
   List<String> get issues => registry.mcpIssues;
 }

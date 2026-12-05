@@ -352,12 +352,19 @@ class AgentViewModel extends ChangeNotifier {
     ToolCallingMode toolCallingMode = ToolCallingMode.code,
     int maxSteps = 0,
     int? contextWindow,
+    bool autoCompactEnabled = true,
+    int autoCompactThresholdPercent = 80,
+    ResponseStyle responseStyle = ResponseStyle.concise,
+    String? compactionModel,
     bool enableLocalSshTools = true,
     bool enableLocalS3Tools = true,
     bool enableLocalMemoryTools = true,
     List<String> enabledMcpServerIds = const [],
     Map<String, String> extraHeaders = const {},
     List<String> providerOrder = const [],
+    String? visionEndpointId,
+    String? visionModel,
+    bool enableVisualPreview = true,
   }) async {
     final created = await _repository.createEndpoint(
       label: label,
@@ -370,12 +377,19 @@ class AgentViewModel extends ChangeNotifier {
       toolCallingMode: toolCallingMode,
       maxSteps: maxSteps,
       contextWindow: contextWindow,
+      autoCompactEnabled: autoCompactEnabled,
+      autoCompactThresholdPercent: autoCompactThresholdPercent,
+      responseStyle: responseStyle,
+      compactionModel: compactionModel,
       enableLocalSshTools: enableLocalSshTools,
       enableLocalS3Tools: enableLocalS3Tools,
       enableLocalMemoryTools: enableLocalMemoryTools,
       enabledMcpServerIds: enabledMcpServerIds,
       extraHeaders: extraHeaders,
       providerOrder: providerOrder,
+      visionEndpointId: visionEndpointId,
+      visionModel: visionModel,
+      enableVisualPreview: enableVisualPreview,
     );
     _endpoints = await _repository.listEndpoints();
     _selectedEndpointId = created.id;
@@ -401,12 +415,23 @@ class AgentViewModel extends ChangeNotifier {
     String? systemPrompt,
     int? maxSteps,
     int? contextWindow,
+    bool updateContextWindow = false,
+    bool? autoCompactEnabled,
+    int? autoCompactThresholdPercent,
+    ResponseStyle? responseStyle,
+    String? compactionModel,
+    bool clearCompactionModel = false,
     bool? enableLocalSshTools,
     bool? enableLocalS3Tools,
     bool? enableLocalMemoryTools,
     List<String>? enabledMcpServerIds,
     Map<String, String>? extraHeaders,
     List<String>? providerOrder,
+    String? visionEndpointId,
+    bool clearVisionEndpointId = false,
+    String? visionModel,
+    bool clearVisionModel = false,
+    bool? enableVisualPreview,
   }) async {
     final current = _endpoints.where((e) => e.id == id).firstOrNull;
     if (current == null) return null;
@@ -414,6 +439,16 @@ class AgentViewModel extends ChangeNotifier {
       final trimmed = value?.trim() ?? '';
       return trimmed.isEmpty ? null : trimmed;
     }
+
+    final resolvedVisionId = clearVisionEndpointId
+        ? null
+        : (clean(visionEndpointId) ?? current.visionEndpointId);
+    final resolvedVisionModel = clearVisionModel
+        ? null
+        : (clean(visionModel) ?? current.visionModel);
+    final resolvedCompactionModel = clearCompactionModel
+        ? null
+        : (clean(compactionModel) ?? current.compactionModel);
 
     final updated = AgentEndpoint(
       id: current.id,
@@ -427,11 +462,17 @@ class AgentViewModel extends ChangeNotifier {
       executionMode: executionMode,
       toolCallingMode: toolCallingMode,
       maxSteps: maxSteps ?? current.maxSteps,
-      contextWindow: contextWindow ?? current.contextWindow,
-      autoCompactEnabled: current.autoCompactEnabled,
-      autoCompactThresholdPercent: current.autoCompactThresholdPercent,
-      responseStyle: current.responseStyle,
-      compactionModel: current.compactionModel,
+      contextWindow: updateContextWindow
+          ? (contextWindow != null && contextWindow >= 512
+                ? contextWindow
+                : null)
+          : (contextWindow ?? current.contextWindow),
+      autoCompactEnabled: autoCompactEnabled ?? current.autoCompactEnabled,
+      autoCompactThresholdPercent:
+          (autoCompactThresholdPercent ?? current.autoCompactThresholdPercent)
+              .clamp(10, 95),
+      responseStyle: responseStyle ?? current.responseStyle,
+      compactionModel: resolvedCompactionModel,
       enableLocalSshTools: enableLocalSshTools ?? current.enableLocalSshTools,
       enableLocalS3Tools: enableLocalS3Tools ?? current.enableLocalS3Tools,
       enableLocalMemoryTools:
@@ -439,6 +480,10 @@ class AgentViewModel extends ChangeNotifier {
       enabledMcpServerIds: enabledMcpServerIds ?? current.enabledMcpServerIds,
       extraHeaders: extraHeaders ?? current.extraHeaders,
       providerOrder: providerOrder ?? current.providerOrder,
+      projectId: current.projectId,
+      visionEndpointId: resolvedVisionId,
+      visionModel: resolvedVisionModel,
+      enableVisualPreview: enableVisualPreview ?? current.enableVisualPreview,
     );
     await _repository.updateEndpoint(updated);
     _endpoints = await _repository.listEndpoints();
@@ -636,6 +681,11 @@ class AgentViewModel extends ChangeNotifier {
     String? compactionModel,
     bool updateCompactionModel = false,
     int? maxSteps,
+    String? visionEndpointId,
+    bool updateVisionEndpoint = false,
+    String? visionModel,
+    bool updateVisionModel = false,
+    bool? enableVisualPreview,
   }) async {
     final ep = selectedEndpoint;
     if (ep == null) return;
@@ -646,18 +696,35 @@ class AgentViewModel extends ChangeNotifier {
     final clearCompactionModel =
         updateCompactionModel &&
         (trimmedCompactionModel == null || trimmedCompactionModel.isEmpty);
-    await _repository.updateEndpoint(
-      ep.copyWith(
-        contextWindow: nextWindow,
-        autoCompactEnabled: autoCompactEnabled,
-        autoCompactThresholdPercent: nextThreshold,
-        responseStyle: responseStyle,
-        compactionModel: clearCompactionModel ? null : trimmedCompactionModel,
-        clearCompactionModel: clearCompactionModel,
-        maxSteps: maxSteps != null && maxSteps >= 0 ? maxSteps : null,
-      ),
+    final trimmedVisionEndpointId = visionEndpointId?.trim();
+    final clearVisionEndpointId =
+        updateVisionEndpoint &&
+        (trimmedVisionEndpointId == null || trimmedVisionEndpointId.isEmpty);
+    final trimmedVisionModel = visionModel?.trim();
+    final clearVisionModel =
+        updateVisionModel &&
+        (trimmedVisionModel == null || trimmedVisionModel.isEmpty);
+    final updated = ep.copyWith(
+      contextWindow: nextWindow,
+      autoCompactEnabled: autoCompactEnabled,
+      autoCompactThresholdPercent: nextThreshold,
+      responseStyle: responseStyle,
+      compactionModel: clearCompactionModel ? null : trimmedCompactionModel,
+      clearCompactionModel: clearCompactionModel,
+      maxSteps: maxSteps != null && maxSteps >= 0 ? maxSteps : null,
+      visionEndpointId: clearVisionEndpointId
+          ? null
+          : trimmedVisionEndpointId,
+      clearVisionEndpointId: clearVisionEndpointId,
+      visionModel: clearVisionModel ? null : trimmedVisionModel,
+      clearVisionModel: clearVisionModel,
+      enableVisualPreview: enableVisualPreview,
     );
+    await _repository.updateEndpoint(updated);
     _endpoints = await _repository.listEndpoints();
+    if (enableVisualPreview != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(updated);
+    }
     notifyListeners();
   }
 
@@ -1127,6 +1194,13 @@ class AgentViewModel extends ChangeNotifier {
                 ..write(text);
               _liveThinkingText = text;
               _isThinkingLive = false;
+              notifyListeners();
+            }
+
+          case AgentActivityEvent(:final status):
+            if (status.isNotEmpty) {
+              _streamingStatus = status;
+              _backgroundService.updateStatus(status);
               notifyListeners();
             }
 

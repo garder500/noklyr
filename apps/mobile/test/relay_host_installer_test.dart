@@ -184,4 +184,57 @@ void main() {
     expect(failed.ok, isFalse);
     expect(failed.message, contains('permission denied'));
   });
+
+  test('probeHealthInfo, compareSemver et updateOnNode', () async {
+    expect(RelayHostInstaller.compareSemver('0.1.0', '0.2.0'), lessThan(0));
+    expect(RelayHostInstaller.compareSemver('v0.2.0', '0.2.0'), 0);
+    expect(RelayHostInstaller.compareSemver('0.2.1', '0.2.0'), greaterThan(0));
+
+    final updateCmd = RelayHostInstaller.buildInstallCommand(
+      publicUrl: 'http://203.0.113.10:8099',
+      forceUpdate: true,
+    );
+    expect(updateCmd, contains('NOKLYR_RELAY_UPDATED'));
+    expect(updateCmd, isNot(contains('NOKLYR_RELAY_ALREADY_RUNNING')));
+
+    var currentVer = '0.1.0';
+    final node = _node(label: 'VPS Paris', host: '203.0.113.10');
+    final installer = RelayHostInstaller(
+      httpClient: MockClient((req) async {
+        if (req.url.path == '/health') {
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'version': currentVer,
+              'maxPageBytes': 2097152,
+            }),
+            200,
+          );
+        }
+        return http.Response('not found', 404);
+      }),
+      execOverride: (_, _, {key, trustFingerprint}) async {
+        currentVer = '0.2.0';
+        return const SnippetExecutionResult(
+          command: '',
+          stdout: 'NOKLYR_RELAY_UPDATED\n',
+          stderr: '',
+          exitCode: 0,
+          durationMs: 140,
+        );
+      },
+    );
+
+    final before = await installer.probeHealthInfo('http://203.0.113.10:8099');
+    expect(before, isNotNull);
+    expect(before!.version, '0.1.0');
+    expect(before.isOutdated, isTrue);
+
+    final updated = await installer.updateOnNode(node: node);
+    expect(updated.ok, isTrue);
+    expect(updated.updated, isTrue);
+    expect(updated.health?.version, '0.2.0');
+    expect(updated.health?.isOutdated, isFalse);
+    expect(updated.message, contains('v0.2.0'));
+  });
 }

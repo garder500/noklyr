@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
@@ -26,6 +27,7 @@ class CockpitView extends StatefulWidget {
     this.nodesRepository,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
+    this.artifactsRepository,
     this.agentViewModel,
     this.mlKitToolsService,
   });
@@ -34,6 +36,7 @@ class CockpitView extends StatefulWidget {
   final NodesRepository? nodesRepository;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
+  final ArtifactsRepository? artifactsRepository;
   final AgentViewModel? agentViewModel;
   final MlKitToolsService? mlKitToolsService;
 
@@ -287,6 +290,7 @@ class _CockpitViewState extends State<CockpitView> {
                         mlKit: _mlKit,
                         dynamicToolsRepository: widget.dynamicToolsRepository!,
                         miniGamesRepository: widget.miniGamesRepository,
+                        artifactsRepository: widget.artifactsRepository,
                         agentViewModel: widget.agentViewModel,
                         nodesRepository: widget.nodesRepository,
                       )
@@ -441,6 +445,7 @@ class _CockpitViewState extends State<CockpitView> {
                             for (final panel in panels) ...[
                               DashboardPanelCard(
                                 panel: panel,
+                                artifactsRepository: widget.artifactsRepository,
                                 onDelete: () => viewModel.deletePanel(panel.id),
                                 isLive:
                                     CockpitViewModel.sourceOf(panel) != null,

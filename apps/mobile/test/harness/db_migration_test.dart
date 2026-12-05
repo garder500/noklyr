@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
@@ -30,6 +31,13 @@ Future<void> _dropOauthColumns(NoklyrDatabase db) async {
       'ALTER TABLE external_mcp_servers_table DROP COLUMN $column',
     );
   }
+  await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
+  await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
+  await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+  await db.customStatement('ALTER TABLE mini_games_table DROP COLUMN config_json');
+  await db.customStatement('DROP TABLE IF EXISTS mini_game_matches_table');
+  await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+  await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
 }
 
 void main() {
@@ -374,6 +382,231 @@ void main() {
     }
     expect((await repo.listMessages(conv.id)).map((m) => m.id).toList(), ids);
     await db.close();
+  });
+
+  test('v21 -> v22 adds config_json on mini_games_table and mini_game_matches_table, keeps data', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v21');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    final now = DateTime.utc(2026);
+    await db.into(db.miniGamesTable).insert(
+      MiniGamesTableCompanion.insert(
+        id: 'mg-1',
+        title: 'Quest',
+        description: 'RPG',
+        htmlCode: '<!doctype html><html></html>',
+        updatedAt: now,
+        createdAt: now,
+      ),
+    );
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+    await db.customStatement('ALTER TABLE mini_games_table DROP COLUMN config_json');
+    await db.customStatement('DROP TABLE IF EXISTS mini_game_matches_table');
+    await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+    await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
+    await db.customStatement('PRAGMA user_version = 21');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final game = await (db.select(db.miniGamesTable)
+          ..where((t) => t.id.equals('mg-1')))
+        .getSingle();
+    expect(game.title, 'Quest');
+    expect(game.configJson, '{}');
+    await db.into(db.miniGameMatchesTable).insert(
+      MiniGameMatchesTableCompanion.insert(
+        id: 'match-1',
+        gameId: 'mg-1',
+        name: 'Campagne 1',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final matches = await db.select(db.miniGameMatchesTable).get();
+    expect(matches.single.name, 'Campagne 1');
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v22 -> v23 adds offline_map_routes_table and preserves map_pins_table & mini_games_table', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v22');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    final now = DateTime.utc(2026);
+    await db.into(db.mapPinsTable).insert(
+      MapPinsTableCompanion.insert(
+        id: 'pin-22',
+        label: 'Refuge',
+        lat: 45.8,
+        lng: 6.8,
+        createdAt: now,
+      ),
+    );
+    await db.into(db.miniGamesTable).insert(
+      MiniGamesTableCompanion.insert(
+        id: 'mg-22',
+        title: 'Game 22',
+        description: 'RPG',
+        htmlCode: '<!doctype html><html></html>',
+        updatedAt: now,
+        createdAt: now,
+      ),
+    );
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+    await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
+    await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+    await db.customStatement('PRAGMA user_version = 22');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final pins = await db.select(db.mapPinsTable).get();
+    expect(pins.single.label, 'Refuge');
+    final games = await db.select(db.miniGamesTable).get();
+    expect(games.single.title, 'Game 22');
+
+    await db.into(db.offlineMapRoutesTable).insert(
+      OfflineMapRoutesTableCompanion.insert(
+        id: 'route-23',
+        name: 'Col du Mont',
+        originLabel: 'A',
+        originLat: 45.8,
+        originLng: 6.8,
+        destLabel: 'B',
+        destLat: 45.9,
+        destLng: 6.9,
+        distanceMeters: 12000,
+        durationSeconds: 3600,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final routes = await db.select(db.offlineMapRoutesTable).get();
+    expect(routes.single.name, 'Col du Mont');
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v23 -> v24 adds artifacts_table (global & scoped) and preserves existing tables', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v23');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    final now = DateTime.utc(2026);
+    await db.into(db.miniGamesTable).insert(
+      MiniGamesTableCompanion.insert(
+        id: 'mg-23',
+        title: 'Game 23',
+        description: 'SVG Quest',
+        htmlCode: '<!doctype html><html></html>',
+        updatedAt: now,
+        createdAt: now,
+      ),
+    );
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+    await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+    await db.customStatement('PRAGMA user_version = 23');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final games = await db.select(db.miniGamesTable).get();
+    expect(games.single.title, 'Game 23');
+
+    await db.into(db.artifactsTable).insert(
+      ArtifactsTableCompanion.insert(
+        id: 'art-24-global',
+        scope: const Value('global'),
+        scopeId: const Value(''),
+        name: 'icons/logo.svg',
+        title: const Value('Logo Noklyr'),
+        mimeType: 'image/svg+xml',
+        content: '<svg></svg>',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await db.into(db.artifactsTable).insert(
+      ArtifactsTableCompanion.insert(
+        id: 'art-24-game',
+        scope: const Value('game'),
+        scopeId: const Value('mg-23'),
+        name: 'sprites/hero.svg',
+        mimeType: 'image/svg+xml',
+        content: '<svg></svg>',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final artifacts = await db.select(db.artifactsTable).get();
+    expect(artifacts.map((a) => '${a.scope}:${a.name}').toSet(), {
+      'global:icons/logo.svg',
+      'game:sprites/hero.svg',
+    });
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v24 -> v25 adds vision columns on agent_endpoints_table and preserves assistants & artifacts', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v24');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    final now = DateTime.utc(2026);
+    final agentRepo = AgentRepository(database: db);
+    final ep = await agentRepo.createEndpoint(
+      label: 'Coder DeepSeek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      kind: AgentBackendKind.openAiCompatible,
+      model: 'deepseek-chat',
+    );
+    await db.into(db.artifactsTable).insert(
+      ArtifactsTableCompanion.insert(
+        id: 'art-25',
+        scope: const Value('global'),
+        name: 'notes.md',
+        mimeType: 'text/markdown',
+        content: '# Hi',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
+    await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+    await db.customStatement('PRAGMA user_version = 24');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final migratedRepo = AgentRepository(database: db);
+    final loaded = (await migratedRepo.listEndpoints()).single;
+    expect(loaded.id, ep.id);
+    expect(loaded.visionEndpointId, isNull);
+    expect(loaded.visionModel, isNull);
+    expect(loaded.enableVisualPreview, isTrue);
+
+    await migratedRepo.updateEndpoint(
+      loaded.copyWith(
+        visionEndpointId: 'vision-ep',
+        visionModel: 'gpt-4o',
+        enableVisualPreview: false,
+      ),
+    );
+    final updated = (await migratedRepo.listEndpoints()).single;
+    expect(updated.visionEndpointId, 'vision-ep');
+    expect(updated.visionModel, 'gpt-4o');
+    expect(updated.enableVisualPreview, isFalse);
+
+    final artifacts = await db.select(db.artifactsTable).get();
+    expect(artifacts.single.name, 'notes.md');
+    await db.close();
+    dir.deleteSync(recursive: true);
   });
 
   test('unknown role names fall back to assistant (older builds, compaction)', () {

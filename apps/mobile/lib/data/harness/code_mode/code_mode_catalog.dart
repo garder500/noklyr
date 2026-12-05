@@ -157,9 +157,15 @@ class CodeModeCatalog {
     'noklyr_create_tool': ('noklyr.scripts', 'createTool'),
     'noklyr_delete_tool': ('noklyr.scripts', 'deleteTool'),
     'noklyr_list_minigames': ('noklyr.minigames', 'list'),
+    'noklyr_read_minigame': ('noklyr.minigames', 'read'),
     'noklyr_create_minigame': ('noklyr.minigames', 'create'),
+    'noklyr_patch_minigame': ('noklyr.minigames', 'patch'),
     'noklyr_update_minigame': ('noklyr.minigames', 'update'),
     'noklyr_delete_minigame': ('noklyr.minigames', 'delete'),
+    'noklyr_minigame_matches': ('noklyr.minigames', 'matches'),
+    'noklyr_minigame_artifacts': ('noklyr.minigames', 'artifacts'),
+    'noklyr_artifacts': ('noklyr.artifacts', 'manage'),
+    'noklyr_preview_render': ('noklyr.preview', 'render'),
   };
 
   /// Maps raw [tools] deterministically into SDK bindings.

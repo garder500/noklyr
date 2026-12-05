@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
@@ -19,6 +20,7 @@ import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/agent_conversation_sheet.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifacts_view.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_activity_card.dart';
@@ -36,12 +38,14 @@ class AgentView extends StatefulWidget {
     this.mlKitToolsService,
     this.wakeWordService,
     this.shareIntakeService,
+    this.artifactsRepository,
   });
 
   final AgentViewModel viewModel;
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
   final ShareIntakeService? shareIntakeService;
+  final ArtifactsRepository? artifactsRepository;
 
   @override
   State<AgentView> createState() => _AgentViewState();
@@ -461,6 +465,9 @@ class _AgentViewState extends State<AgentView> {
     final compactionModelCtrl = TextEditingController(
       text: ep.compactionModel ?? '',
     );
+    final visionModelCtrl = TextEditingController(
+      text: ep.visionModel ?? '',
+    );
     final maxStepsCtrl = TextEditingController(
       text: ep.maxSteps > 0 ? '${ep.maxSteps}' : '',
     );
@@ -471,6 +478,12 @@ class _AgentViewState extends State<AgentView> {
     var autoCompact = ep.autoCompactEnabled;
     var thresholdPct = ep.autoCompactThresholdPercent.clamp(10, 95);
     var responseStyle = ep.responseStyle;
+    var enableVisualPreview = ep.enableVisualPreview;
+    final visionEndpoint = ep.visionEndpointId != null
+        ? widget.viewModel.endpoints
+              .where((e) => e.id == ep.visionEndpointId)
+              .firstOrNull
+        : null;
     final savings = ContextMeter.estimateSavings(
       conv,
       widget.viewModel.messages,
@@ -683,6 +696,34 @@ class _AgentViewState extends State<AgentView> {
                     ),
                   ],
                   const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('WebView visual preview'),
+                    subtitle: Text(
+                      visionEndpoint != null
+                          ? 'Reviewer: ${visionEndpoint.label}'
+                          : 'Reviewer: same assistant (${ep.visionModel?.isNotEmpty == true ? ep.visionModel : (ep.model ?? ep.kind.shortTag)})',
+                      style: mono,
+                    ),
+                    value: enableVisualPreview,
+                    onChanged: (v) =>
+                        setModalState(() => enableVisualPreview = v),
+                  ),
+                  if (enableVisualPreview) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: visionModelCtrl,
+                      style: mono.copyWith(color: cs.onSurface),
+                      decoration: const InputDecoration(
+                        labelText: 'Vision model (optional)',
+                        hintText: 'e.g. gpt-4o, claude-sonnet-4-5',
+                        helperText:
+                            'Pick dedicated Vision Assistant in "Edit assistant"',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   TextField(
                     controller: maxStepsCtrl,
                     keyboardType: TextInputType.number,
@@ -729,6 +770,9 @@ class _AgentViewState extends State<AgentView> {
                               maxSteps: stepsParsed != null && stepsParsed >= 0
                                   ? stepsParsed
                                   : 0,
+                              visionModel: visionModelCtrl.text,
+                              updateVisionModel: true,
+                              enableVisualPreview: enableVisualPreview,
                             );
                             Navigator.pop(ctx);
                           },
@@ -746,6 +790,7 @@ class _AgentViewState extends State<AgentView> {
     } finally {
       ctrl.dispose();
       compactionModelCtrl.dispose();
+      visionModelCtrl.dispose();
       maxStepsCtrl.dispose();
     }
   }
@@ -952,6 +997,20 @@ class _AgentViewState extends State<AgentView> {
                       ],
                     ),
               actions: [
+                if (widget.artifactsRepository != null)
+                  IconButton(
+                    tooltip: 'Artifacts globaux',
+                    icon: const Icon(Icons.layers_outlined, size: 20),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ArtifactsView(
+                            repository: widget.artifactsRepository!,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 PopupMenuButton<String>(
                   icon: const Icon(Icons.more_vert, size: 20),
                   onSelected: (value) {

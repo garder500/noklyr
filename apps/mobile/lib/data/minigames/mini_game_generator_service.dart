@@ -52,12 +52,18 @@ MANDATORY MOBILE-FIRST & THEME RULES:
   `var(--noklyr-accent, #6384FF)`, `var(--noklyr-success, #34D399)`, `var(--noklyr-danger, #F87171)`.
 - Zero external script or stylesheet CDNs (100% offline self-contained).
 
-${isApp ? 'SCORE / PERSISTENCE API:' : 'MANDATORY PERSISTENT TOP SCORE RULES (CRITICAL):'}
-- Initialize best score from `let bestScore = Number(window.NOKLYR_HIGH_SCORE || 0);` and visibly display SCORE and TOP SCORE.
-- Whenever the player score changes, call `window.NoklyrGame?.reportScore(score)`.
-- Whenever `score > bestScore` (and on game over), update `bestScore = score` and MUST call `window.NoklyrGame?.saveScore(bestScore)`.
-- Listen for host reset events: `window.addEventListener('noklyr:highscore', (e) => { bestScore = Number(e.detail?.highScore || 0); ...update HUD... });`.
-- Also use `window.NoklyrGame?.haptic()` on impacts and `window.NoklyrGame?.saveState(obj)` / `window.NoklyrGame?.loadState()` if helpful.
+${isApp ? 'SCORE / CONFIG / MULTI-MATCH API:' : 'PERSISTENCE, CONFIGS, MULTIPLE MATCHES & TOP SCORE:'}
+- Config & saved matches ("plusieurs parties"):
+  - Game config JSON: `window.NOKLYR_GAME_CONFIG || {}`, `window.NoklyrGame?.getConfig()`, `await window.NoklyrGame?.saveConfig(cfg)`.
+  - Multiple matches: `window.NOKLYR_ACTIVE_MATCH`, `window.NoklyrGame?.matches?.{list(), listSync(), current(), create({name, config, state, summary, score}), load(id), save(patch), delete(id)}`, and event `noklyr:match`.
+  - Scoped state: `window.NoklyrGame?.saveState(obj)` / `window.NoklyrGame?.loadState()` (stored per active match when one is active).
+- Score (for score-based games): initialize from `let bestScore = Number(window.NOKLYR_HIGH_SCORE || 0);`, call `window.NoklyrGame?.reportScore(score)` on updates, `window.NoklyrGame?.saveScore(bestScore)` on new best/game over, and listen to `window.addEventListener('noklyr:highscore', ...)`.
+- Always use `window.NoklyrGame?.haptic()` on key impacts.
+
+REAL-TIME MULTIPLAYER API (`window.NoklyrMultiplayer`, optional — always support solo fallback when `!window.NoklyrMultiplayer?.available`):
+- Hosts run in-app; guests join via browser or app (LAN / Hotspot / Wi-Fi Direct / Relay).
+- `window.NoklyrMultiplayer.isHost`, `.selfName`, `.players` (`[{id, name}]` excluding self)
+- `window.NoklyrMultiplayer.send(payloadObj)`, `.onMessage((payload, fromId) => ...)`, `.onPeers((players, selfName) => ...)`, `.onClose((reason) => ...)`
 
 EMBEDDED GAME AI API (`window.GameAI`, optional when gameplay/app benefits from AI):
 - `await window.GameAI.ask(prompt, { system, fallback })` -> resolves `{ ok, engine, text, remaining, error }`
@@ -85,7 +91,8 @@ Modify this self-contained HTML5 mobile ${isApp ? 'mini-app' : 'mini-game'} acco
 PRESERVE ALL NOKLYR REQUIREMENTS:
 - Mobile portrait touch controls (>= 48px targets, `100dvh`, `touch-action: none` on canvas, no keyboard/hover dependency).
 - Editorial theme variables `var(--noklyr-bg)`, `var(--noklyr-surface)`, `var(--noklyr-text)`, `var(--noklyr-accent)` with fallbacks, zero external CDNs.
-- ${isApp ? 'Preserve `window.NoklyrGame` state/score hooks if present.' : 'Mandatory persistent Top Score: initialize from `window.NOKLYR_HIGH_SCORE || 0`, report score with `window.NoklyrGame?.reportScore(score)`, persist records with `window.NoklyrGame?.saveScore(best)`, and listen to `noklyr:highscore`.'}
+- Preserve any existing attached or global artifact references (`artifact:<name>`, `artifact:@global/<name>`, `window.NoklyrAssets.*`) unless replacing them.
+- ${isApp ? 'Preserve `window.NoklyrGame` config/state/matches/score hooks if present.' : 'Preserve persistence (`window.NoklyrGame.getConfig/saveConfig`, `window.NoklyrGame.matches.*`, `saveState`, `reportScore`, `saveScore`, `noklyr:highscore`) and `window.NoklyrMultiplayer` hooks if present.'}
 - If using AI features, call `window.GameAI.ask(...)` / `window.GameAI.askJson(...)` with loading indicator & offline `fallback`.
 Output ONLY the complete updated HTML document starting with `<!doctype html>`, no markdown explanation.
 
@@ -141,7 +148,7 @@ $currentHtml
     required String prompt,
     required String category,
   }) async {
-    final raw = await _invoker(endpoint, _systemPrompt, prompt, 4096);
+    final raw = await _invoker(endpoint, _systemPrompt, prompt, 16384);
     final extracted = MiniGameValidator.extractHtml(raw);
     if (extracted == null) {
       throw const FormatException(
@@ -171,7 +178,7 @@ ${report.repairedHtml}
         endpoint,
         _systemPrompt,
         repairPrompt,
-        4096,
+        16384,
       );
       final repairedExtracted = MiniGameValidator.extractHtml(repairedRaw);
       if (repairedExtracted != null) {
@@ -211,8 +218,11 @@ ${report.repairedHtml}
     );
 
     final stream = switch (endpoint.kind) {
-      AgentBackendKind.anthropic =>
-        client.streamAnthropic(endpoint: epWithSystem, history: [msg]),
+      AgentBackendKind.anthropic => client.streamAnthropic(
+        endpoint: epWithSystem,
+        history: [msg],
+        maxTokens: maxTokens,
+      ),
       AgentBackendKind.localOnDevice =>
         client.streamLocalOnDevice(endpoint: epWithSystem, history: [msg]),
       _ =>

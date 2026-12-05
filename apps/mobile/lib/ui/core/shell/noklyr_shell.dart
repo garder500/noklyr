@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
@@ -39,6 +40,7 @@ class NoklyrShell extends StatefulWidget {
     required this.sessionManager,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
+    this.artifactsRepository,
     this.scriptRunnerService,
     this.mlKitToolsService,
     this.wakeWordService,
@@ -57,6 +59,7 @@ class NoklyrShell extends StatefulWidget {
   final SshSessionManager sessionManager;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
+  final ArtifactsRepository? artifactsRepository;
   final ScriptRunnerService? scriptRunnerService;
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
@@ -164,6 +167,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
         nodesRepository: widget.nodesRepository,
         dynamicToolsRepository: widget.dynamicToolsRepository,
         miniGamesRepository: widget.miniGamesRepository,
+        artifactsRepository: widget.artifactsRepository,
         agentViewModel: widget.agentViewModel,
         mlKitToolsService: widget.mlKitToolsService,
       ),
@@ -178,6 +182,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
         mlKitToolsService: widget.mlKitToolsService,
         wakeWordService: widget.wakeWordService,
         shareIntakeService: widget.shareIntakeService,
+        artifactsRepository: widget.artifactsRepository,
       ),
       VaultView(
         themeController: widget.themeController,

@@ -1,6 +1,6 @@
 [package]
 name = "noklyr-relay"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Relais public Noklyr : publie une salle de mini-jeu derrière une URL"
 

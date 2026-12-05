@@ -48,8 +48,13 @@ class AgentRepository {
     Map<String, String> extraHeaders = const {},
     List<String> providerOrder = const [],
     String? projectId,
+    String? visionEndpointId,
+    String? visionModel,
+    bool enableVisualPreview = true,
   }) async {
     final cleanCompactionModel = compactionModel?.trim();
+    final cleanVisionEndpointId = visionEndpointId?.trim();
+    final cleanVisionModel = visionModel?.trim();
     final endpoint = AgentEndpoint(
       id: _uuid.v4(),
       label: label.trim(),
@@ -78,6 +83,15 @@ class AgentRepository {
       extraHeaders: extraHeaders,
       providerOrder: providerOrder,
       projectId: _cleanProjectId(projectId),
+      visionEndpointId:
+          (cleanVisionEndpointId == null || cleanVisionEndpointId.isEmpty)
+          ? null
+          : cleanVisionEndpointId,
+      visionModel:
+          (cleanVisionModel == null || cleanVisionModel.isEmpty)
+          ? null
+          : cleanVisionModel,
+      enableVisualPreview: enableVisualPreview,
       createdAt: DateTime.now(),
     );
 
@@ -94,6 +108,9 @@ class AgentRepository {
   }
 
   Future<void> deleteEndpoint(String id) async {
+    await (_db.update(_db.agentEndpointsTable)
+          ..where((t) => t.visionEndpointId.equals(id)))
+        .write(const AgentEndpointsTableCompanion(visionEndpointId: Value(null)));
     await (_db.delete(
       _db.agentMessagesTable,
     )..where((t) => t.endpointId.equals(id))).go();
@@ -473,12 +490,17 @@ class AgentRepository {
       extraHeaders: _decodeHeaders(row.extraHeadersJson),
       providerOrder: _decodeStringList(row.providerOrderJson),
       projectId: row.projectId,
+      visionEndpointId: row.visionEndpointId,
+      visionModel: row.visionModel,
+      enableVisualPreview: row.enableVisualPreview,
       createdAt: row.createdAt,
     );
   }
 
   AgentEndpointsTableCompanion _toEndpointCompanion(AgentEndpoint ep) {
     final cleanCompactionModel = ep.compactionModel?.trim();
+    final cleanVisionEndpointId = ep.visionEndpointId?.trim();
+    final cleanVisionModel = ep.visionModel?.trim();
     return AgentEndpointsTableCompanion(
       id: Value(ep.id),
       label: Value(ep.label),
@@ -511,6 +533,19 @@ class AgentRepository {
         ]),
       ),
       projectId: Value(_cleanProjectId(ep.projectId)),
+      visionEndpointId: Value(
+        (cleanVisionEndpointId == null ||
+                cleanVisionEndpointId.isEmpty ||
+                cleanVisionEndpointId == ep.id)
+            ? null
+            : cleanVisionEndpointId,
+      ),
+      visionModel: Value(
+        (cleanVisionModel == null || cleanVisionModel.isEmpty)
+            ? null
+            : cleanVisionModel,
+      ),
+      enableVisualPreview: Value(ep.enableVisualPreview),
       createdAt: Value(ep.createdAt),
     );
   }

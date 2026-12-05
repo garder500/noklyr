@@ -60,6 +60,7 @@ class _FakeSession extends ChangeNotifier implements GameNetSession {
       StreamController<GameNetMessageReceived>.broadcast();
   final List<GameNetMode> hostCalls = <GameNetMode>[];
   String? lastRelayBaseUrl;
+  String? lastPlayerName;
   final List<String> joinCalls = <String>[];
   final List<Map<String, dynamic>> sent = <Map<String, dynamic>>[];
   bool left = false;
@@ -109,6 +110,7 @@ class _FakeSession extends ChangeNotifier implements GameNetSession {
   }) async {
     hostCalls.add(mode);
     lastRelayBaseUrl = relayBaseUrl;
+    lastPlayerName = playerName;
     return true;
   }
 
@@ -471,5 +473,142 @@ void main() {
     expect(sshCalls, 1);
     expect(session.hostCalls, [GameNetMode.relay]);
     expect(session.lastRelayBaseUrl, 'http://203.0.113.10:8099');
+  });
+
+  testWidgets('(i) deux invités visibles même si noms proches + pseudo modifiable',
+      (tester) async {
+    final prefs = RelayPreferences();
+    await prefs.setPlayerName(null);
+    addTearDown(() => prefs.setPlayerName(null));
+
+    const peers = [
+      GameNetPeer(id: 'g1', name: 'Invité'),
+      GameNetPeer(id: 'g2', name: 'Invité'),
+    ];
+    final session = _FakeSession.hosting(
+      mode: GameNetMode.sharedWifi,
+      shareUrl: _shareUrl,
+      ipUrl: _ipUrl,
+      players: peers,
+    );
+    addTearDown(session.dispose);
+
+    await _pumpSheet(tester, session);
+
+    expect(find.text('Ana (vous)'), findsOneWidget);
+    expect(find.text('Invité'), findsNWidgets(2));
+    expect(find.byIcon(Icons.person_outline), findsNWidgets(3));
+    expect(find.text('3 JOUEURS'), findsOneWidget);
+  });
+
+  testWidgets('(j) pseudo personnalisé persisté et transmis à session.host',
+      (tester) async {
+    final prefs = RelayPreferences();
+    await prefs.setPlayerName(null);
+    addTearDown(() => prefs.setPlayerName(null));
+
+    final session = _FakeSession();
+    addTearDown(session.dispose);
+
+    String? latestName;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GameNetSheet(
+            session: session,
+            game: _game,
+            playerName: 'Hôte',
+            onPlayerNameChanged: (v) => latestName = v,
+            hotspotProbe: _hotspotReady,
+            wifiDirectProbe: () async => _wifiDirectReady,
+            relayPreferences: prefs,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.enterText(
+      find.byKey(const Key('game-net-player-name')),
+      'Jeremy',
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('game-net-mode-sharedWifi')));
+    await tester.pumpAndSettle();
+
+    expect(latestName, 'Jeremy');
+    expect(session.lastPlayerName, 'Jeremy');
+    expect(await prefs.playerName(), 'Jeremy');
+  });
+
+  testWidgets('(k) relais obsolète v0.1.0 : mise à jour 1-tap SSH vers v0.2.0',
+      (tester) async {
+    var version = '0.1.0';
+    var sshUpdateCalls = 0;
+    final installer = RelayHostInstaller(
+      httpClient: MockClient((req) async {
+        if (req.url.path == '/health') {
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'version': version,
+              'maxPageBytes': 524288,
+            }),
+            200,
+          );
+        }
+        return http.Response('down', 404);
+      }),
+      execOverride: (_, cmd, {key, trustFingerprint}) async {
+        sshUpdateCalls++;
+        expect(cmd, contains('NOKLYR_RELAY_UPDATED'));
+        version = targetRelayVersion;
+        return const SnippetExecutionResult(
+          command: '',
+          stdout: 'NOKLYR_RELAY_UPDATED\n',
+          stderr: '',
+          exitCode: 0,
+          durationMs: 80,
+        );
+      },
+    );
+
+    final nodes = [
+      SshNode(
+        id: 'pub-1',
+        label: 'OVH',
+        host: '137.74.42.224',
+        username: 'root',
+        authKind: SshAuthKind.ed25519Key,
+        createdAt: DateTime(2026),
+      ),
+    ];
+
+    final session = _FakeSession();
+    addTearDown(session.dispose);
+
+    await _pumpSheet(
+      tester,
+      session,
+      relayInstaller: installer,
+      loadNodes: () async => nodes,
+    );
+
+    await tester.tap(find.byKey(const Key('game-net-mode-relay')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('v0.1.0 · MAJ'), findsOneWidget);
+    final updateBtn = find.byKey(const Key('game-net-relay-update-btn'));
+    expect(updateBtn, findsOneWidget);
+
+    await tester.tap(updateBtn);
+    await tester.pumpAndSettle();
+
+    expect(sshUpdateCalls, 1);
+    expect(find.text('v$targetRelayVersion'), findsOneWidget);
+    expect(find.byKey(const Key('game-net-relay-update-btn')), findsNothing);
+    expect(find.byKey(const Key('game-net-relay-host-btn')), findsOneWidget);
   });
 }

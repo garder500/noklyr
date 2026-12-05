@@ -16,17 +16,20 @@ use serde_json::{Value, json};
 
 use crate::config::{Config, base_parts};
 use crate::error::{ApiError, ApiResult};
+use crate::pages;
 use crate::rooms::{CreateError, Page, Publish, Relay};
 use crate::ws;
 
-/// La page de jeu ne contient que du HTML/CSS/JS : jamais de ressource
-/// distante, jamais d'inclusion dans une iframe, jamais de referrer.
+/// La page de jeu ne contient que du HTML/CSS/JS et des ressources embarquées :
+/// jamais de ressource externe, jamais d'iframe, jamais de referrer.
 const PAGE_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
-     style-src 'unsafe-inline'; img-src data:; connect-src 'self' ws: wss:";
+     style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; \
+     font-src data:; connect-src 'self' ws: wss:";
 
 pub fn router(relay: Arc<Relay>) -> Router {
     let page_limit = relay.config.max_page_bytes;
     Router::new()
+        .route("/", get(landing))
         .route("/health", get(health))
         .route("/v1/rooms", post(create_room))
         .route(
@@ -40,9 +43,26 @@ pub fn router(relay: Arc<Relay>) -> Router {
         .with_state(relay)
 }
 
-/// Sonde de disponibilité : aucune authentification, aucune information interne.
-async fn health() -> Json<Value> {
-    Json(json!({ "ok": true }))
+async fn landing(State(relay): State<Arc<Relay>>, headers: HeaderMap) -> Response {
+    if pages::accepts_html(&headers) {
+        return pages::landing_page(env!("CARGO_PKG_VERSION"), relay.config.max_page_bytes);
+    }
+    Json(json!({
+        "ok": true,
+        "service": "noklyr-relay",
+        "version": env!("CARGO_PKG_VERSION"),
+        "maxPageBytes": relay.config.max_page_bytes,
+    }))
+    .into_response()
+}
+
+/// Sonde de disponibilité : expose la version du relais et la limite de page.
+async fn health(State(relay): State<Arc<Relay>>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "maxPageBytes": relay.config.max_page_bytes,
+    }))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -134,20 +154,63 @@ struct PageAuth {
 async fn serve_page(
     State(relay): State<Arc<Relay>>,
     Path(room_id): Path<String>,
+    headers: HeaderMap,
     query: Result<Query<PageAuth>, QueryRejection>,
 ) -> Response {
+    let want_html = pages::accepts_html(&headers);
     let token = match query {
         Ok(Query(auth)) => auth.t.unwrap_or_default(),
-        Err(_) => return ApiError::room_forbidden().into_response(),
+        Err(_) => return room_forbidden_response(want_html),
     };
     if token.is_empty() {
-        return ApiError::room_forbidden().into_response();
+        return room_forbidden_response(want_html);
     }
     match relay.page(&room_id, &token) {
         Page::Ok(page) => html_response(page),
-        Page::Unknown => ApiError::room_not_found().into_response(),
-        Page::Forbidden => ApiError::room_forbidden().into_response(),
-        Page::NotReady => ApiError::room_not_ready().into_response(),
+        Page::Unknown => {
+            if want_html {
+                pages::status_page(
+                    StatusCode::NOT_FOUND,
+                    "Salle introuvable",
+                    "Cette partie n'existe plus",
+                    "La salle a été fermée par l'hôte ou a expiré après inactivité.",
+                    "Demandez un nouveau lien d'invitation ou scannez le QR code sur le téléphone de l'hôte.",
+                    None,
+                )
+            } else {
+                ApiError::room_not_found().into_response()
+            }
+        }
+        Page::Forbidden => room_forbidden_response(want_html),
+        Page::NotReady => {
+            if want_html {
+                pages::status_page(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "En préparation",
+                    "L'hôte prépare encore la partie",
+                    "La salle est bien créée, mais la page de jeu est encore en cours d'envoi.",
+                    "Cette page se rechargera automatiquement dans un instant.",
+                    Some(2),
+                )
+            } else {
+                ApiError::room_not_ready().into_response()
+            }
+        }
+    }
+}
+
+fn room_forbidden_response(want_html: bool) -> Response {
+    if want_html {
+        pages::status_page(
+            StatusCode::FORBIDDEN,
+            "Accès refusé",
+            "Lien ou jeton d'invitation invalide",
+            "Ce lien ne correspond pas à la salle ou son jeton d'invitation est absent.",
+            "Demandez à l'hôte de vous partager le lien complet depuis Noklyr.",
+            None,
+        )
+    } else {
+        ApiError::room_forbidden().into_response()
     }
 }
 
@@ -163,8 +226,19 @@ fn html_response(page: Arc<str>) -> Response {
         .unwrap_or_else(|_| ApiError::internal().into_response())
 }
 
-async fn not_found() -> ApiError {
-    ApiError::not_found()
+async fn not_found(headers: HeaderMap) -> Response {
+    if pages::accepts_html(&headers) {
+        pages::status_page(
+            StatusCode::NOT_FOUND,
+            "404",
+            "Page introuvable",
+            "Cette adresse ne correspond à aucune salle active sur ce relais Noklyr.",
+            "Utilisez le lien /r/… ?t=… fourni par l'hôte pour rejoindre une partie.",
+            None,
+        )
+    } else {
+        ApiError::not_found().into_response()
+    }
 }
 
 async fn method_not_allowed() -> ApiError {

@@ -270,4 +270,54 @@ void main() {
     expect(guest.connected, isTrue);
     await host.waitFor<GameNetPeersChanged>(where: (e) => e.peers.length == 1);
   });
+
+  test('pseudos uniques (casse + hôte) et trame rename côté navigateur', () async {
+    final host = _Peer();
+    final invite = await host.host(name: 'Jeremy');
+    final port = _portOf(invite);
+    final token = _tokenOf(invite);
+
+    final ws1 = await WebSocket.connect('ws://127.0.0.1:$port/ws').timeout(_t);
+    addTearDown(ws1.close);
+    final ws1Frames = <Map<String, dynamic>>[];
+    final sub1 = ws1.listen((d) {
+      if (d is String) ws1Frames.add(jsonDecode(d) as Map<String, dynamic>);
+    });
+    addTearDown(sub1.cancel);
+    ws1.add(jsonEncode({'t': 'hello', 'name': 'Alex', 'token': token, 'game': 'pong'}));
+    await host.waitFor<GameNetPeersChanged>(where: (e) => e.peers.length == 1);
+
+    final ws2 = await WebSocket.connect('ws://127.0.0.1:$port/ws').timeout(_t);
+    addTearDown(ws2.close);
+    final ws2Frames = <Map<String, dynamic>>[];
+    final sub2 = ws2.listen((d) {
+      if (d is String) ws2Frames.add(jsonDecode(d) as Map<String, dynamic>);
+    });
+    addTearDown(sub2.cancel);
+    ws2.add(jsonEncode({'t': 'hello', 'name': 'alex', 'token': token, 'game': 'pong'}));
+    await host.waitFor<GameNetPeersChanged>(where: (e) => e.peers.length == 2);
+
+    expect(host.peers.map((p) => p.name).toList(), ['Alex', 'alex 2']);
+    expect(
+      ws2Frames.firstWhere((f) => f['t'] == 'welcome')['name'],
+      'alex 2',
+    );
+
+    // Pseudo identique à celui de l'hôte -> dédupliqué aussi.
+    final ws3 = await WebSocket.connect('ws://127.0.0.1:$port/ws').timeout(_t);
+    addTearDown(ws3.close);
+    ws3.add(jsonEncode({'t': 'hello', 'name': 'jeremy', 'token': token, 'game': 'pong'}));
+    await host.waitFor<GameNetPeersChanged>(where: (e) => e.peers.length == 3);
+    expect(host.peers.map((p) => p.name).toList(), ['Alex', 'alex 2', 'jeremy 2']);
+
+    // Rename ws2 -> Sam
+    ws2.add(jsonEncode({'t': 'rename', 'name': '  Sam  '}));
+    await host.waitFor<GameNetPeersChanged>(
+      where: (e) => e.peers.any((p) => p.name == 'Sam'),
+    );
+    expect(
+      ws2Frames.lastWhere((f) => f['t'] == 'renamed')['name'],
+      'Sam',
+    );
+  });
 }

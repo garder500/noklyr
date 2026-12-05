@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 const ROOM_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
-     style-src 'unsafe-inline'; img-src data:; connect-src 'self' ws: wss:";
+     style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; \
+     font-src data:; connect-src 'self' ws: wss:";
 
 fn text(value: &Value, key: &str) -> String {
     value[key].as_str().unwrap_or_else(|| panic!("{key} absent : {value}")).to_string()
@@ -30,7 +31,9 @@ async fn page_cycle_and_token_guard() {
         .json()
         .await
         .expect("json health");
-    assert_eq!(health, json!({ "ok": true }));
+    assert_eq!(health["ok"], true);
+    assert_eq!(health["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(health["maxPageBytes"], 2 * 1024 * 1024);
 
     let created = create_room(&server.base).await;
     let room = text(&created, "roomId");
@@ -292,7 +295,7 @@ async fn page_size_limit_is_enforced() {
     let host_token = text(&created, "hostToken");
     let client = http();
 
-    let at_limit = "x".repeat(512 * 1024);
+    let at_limit = "x".repeat(2 * 1024 * 1024);
     let accepted = client
         .put(format!("{}/v1/rooms/{room}/page", server.base))
         .bearer_auth(&host_token)
@@ -300,10 +303,10 @@ async fn page_size_limit_is_enforced() {
         .body(at_limit)
         .send()
         .await
-        .expect("PUT 512 Kio");
+        .expect("PUT 2 Mio");
     assert_eq!(accepted.status(), 204);
 
-    let over_limit = "y".repeat(513 * 1024);
+    let over_limit = "y".repeat(2 * 1024 * 1024 + 1024);
     let refused = client
         .put(format!("{}/v1/rooms/{room}/page", server.base))
         .bearer_auth(&host_token)
@@ -311,7 +314,7 @@ async fn page_size_limit_is_enforced() {
         .body(over_limit)
         .send()
         .await
-        .expect("PUT 513 Kio");
+        .expect("PUT 2 Mio + 1 Kio");
     assert_eq!(refused.status(), 413);
     let body: Value = refused.json().await.expect("json 413");
     assert_eq!(body["error"]["code"], "page_too_large");
@@ -412,4 +415,155 @@ async fn creation_rate_limit_is_per_ip() {
     assert_eq!(refused.status(), 429);
     let body: Value = refused.json().await.expect("json 429");
     assert_eq!(body["error"]["code"], "rate_limited");
+}
+
+/// Les pseudos d'invités sont rendus uniques sans tenir compte de la casse
+/// (y compris contre celui de l'hôte) et `rename` diffuse le nouveau pseudo.
+#[tokio::test]
+async fn unique_guest_names_and_rename() {
+    async fn join_with_welcome(
+        base: &str,
+        room: &str,
+        token: &str,
+        name: &str,
+    ) -> (tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, Value) {
+        let mut socket = connect(base, &format!("/v1/rooms/{room}/ws?t={token}")).await;
+        send_json(&mut socket, json!({ "t": "hello", "name": name, "game": "pong" })).await;
+        let welcome = recv_json(&mut socket).await;
+        (socket, welcome)
+    }
+
+    let server = TestServer::start().await;
+    let created: Value = http()
+        .post(format!("{}/v1/rooms", server.base))
+        .json(&json!({ "hostName": "Jeremy", "gameId": "pong" }))
+        .send()
+        .await
+        .expect("création")
+        .json()
+        .await
+        .expect("json");
+    let room = text(&created, "roomId");
+    let host_token = text(&created, "hostToken");
+    let guest_token = text(&created, "guestToken");
+
+    let mut host = connect(
+        &server.base,
+        &format!("/v1/rooms/{room}/ws?ht={host_token}"),
+    )
+    .await;
+    let welcome_host = recv_json(&mut host).await;
+    assert_eq!(welcome_host["id"], "host");
+    assert_eq!(welcome_host["name"], "Jeremy");
+    recv_json(&mut host).await;
+
+    let (mut g1, w1) = join_with_welcome(&server.base, &room, &guest_token, "Alex").await;
+    assert_eq!(w1["name"], "Alex");
+    recv_json(&mut g1).await;
+    recv_json(&mut host).await;
+
+    let (mut g2, w2) = join_with_welcome(&server.base, &room, &guest_token, "alex").await;
+    assert_eq!(w2["name"], "alex 2");
+    recv_json(&mut g2).await;
+    recv_json(&mut g1).await;
+    recv_json(&mut host).await;
+
+    let (mut g3, w3) = join_with_welcome(&server.base, &room, &guest_token, "jeremy").await;
+    assert_eq!(w3["name"], "jeremy 2");
+    recv_json(&mut g3).await;
+    recv_json(&mut g2).await;
+    recv_json(&mut g1).await;
+    let roster_all = recv_json(&mut host).await;
+    let names: Vec<&str> = roster_all["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["Jeremy", "Alex", "alex 2", "jeremy 2"]);
+
+    // Tentative de renommage vers un pseudo déjà pris puis vers un libre.
+    send_json(&mut g2, json!({ "t": "rename", "name": "Alex" })).await;
+    let renamed_dup = recv_json(&mut g2).await;
+    assert_eq!(renamed_dup["t"], "renamed");
+    assert_eq!(renamed_dup["name"], "Alex 2");
+    recv_json(&mut g2).await;
+    recv_json(&mut g1).await;
+    recv_json(&mut g3).await;
+    recv_json(&mut host).await;
+
+    send_json(&mut g2, json!({ "t": "rename", "name": "  Sam  " })).await;
+    let renamed_ok = recv_json(&mut g2).await;
+    assert_eq!(renamed_ok["t"], "renamed");
+    assert_eq!(renamed_ok["name"], "Sam");
+    let host_after = recv_json(&mut host).await;
+    assert!(
+        host_after["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "Sam")
+    );
+}
+
+/// Un navigateur (`Accept: text/html`) reçoit des pages HTML propres sur `/`,
+/// une salle absente, un mauvais jeton, une salle 503 ou une route 404.
+#[tokio::test]
+async fn browser_accept_html_gets_clean_status_pages() {
+    let server = TestServer::start().await;
+    let client = http();
+
+    let landing = client
+        .get(format!("{}/", server.base))
+        .header("accept", "text/html,application/xhtml+xml")
+        .send()
+        .await
+        .expect("GET / html");
+    assert_eq!(landing.status(), 200);
+    assert!(
+        landing.headers().get("content-type").unwrap().to_str().unwrap().contains("text/html")
+    );
+    let landing_body = landing.text().await.unwrap();
+    assert!(landing_body.contains("Relais public Noklyr"));
+    assert!(landing_body.contains(env!("CARGO_PKG_VERSION")));
+
+    let missing_html = client
+        .get(format!("{}/r/NOPE99?t=0123456789abcdef", server.base))
+        .header("accept", "text/html")
+        .send()
+        .await
+        .expect("GET missing html");
+    assert_eq!(missing_html.status(), 404);
+    let missing_body = missing_html.text().await.unwrap();
+    assert!(missing_body.contains("n&#39;existe plus") || missing_body.contains("introuvable"));
+
+    // Client API sans Accept: text/html garde le JSON d'erreur existant.
+    let missing_json = client
+        .get(format!("{}/r/NOPE99?t=0123456789abcdef", server.base))
+        .send()
+        .await
+        .expect("GET missing json");
+    assert_eq!(missing_json.status(), 404);
+    let json_err: Value = missing_json.json().await.unwrap();
+    assert_eq!(json_err["error"]["code"], "room_not_found");
+
+    let created = create_room(&server.base).await;
+    let room = text(&created, "roomId");
+    let guest_token = text(&created, "guestToken");
+    let not_ready_html = client
+        .get(format!("{}/r/{room}?t={guest_token}", server.base))
+        .header("accept", "text/html")
+        .send()
+        .await
+        .expect("GET 503 html");
+    assert_eq!(not_ready_html.status(), 503);
+    assert!(not_ready_html.text().await.unwrap().contains("refresh"));
+
+    let bad_token_html = client
+        .get(format!("{}/r/{room}?t=deadbeef", server.base))
+        .header("accept", "text/html")
+        .send()
+        .await
+        .expect("GET 403 html");
+    assert_eq!(bad_token_html.status(), 403);
 }

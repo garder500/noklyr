@@ -15,17 +15,36 @@ void main() {
     expect(prompt, contains('Game API'));
     expect(prompt, contains('Mini-Tools'));
     expect(prompt, contains('search_docs'));
+    expect(prompt, contains('multijoueur'));
+    expect(prompt, contains('noklyr_patch_minigame'));
+    expect(prompt, contains('matches'));
     for (final tab in ['Cockpit', 'Nodes', 'Storage', 'Agent', 'Vault']) {
       expect(prompt, contains(tab), reason: 'missing tab $tab');
     }
   });
 
   group('search', () {
-    test('"Game API" resolves to the Mini-Tools documentation', () {
+    test('"Game API" resolves to the Mini-Tools documentation with patch, matches & multiplayer', () {
       final result = AppDocs.search('Game API');
       expect(result, contains('minigames'));
       expect(result, contains('NoklyrGame.reportScore'));
       expect(result, contains('noklyr_create_minigame'));
+      expect(result, contains('noklyr_read_minigame'));
+      expect(result, contains('noklyr_patch_minigame'));
+      expect(result, contains('noklyr_minigame_matches'));
+      expect(result, contains('NoklyrGame.getConfig'));
+      expect(result, contains('NoklyrMultiplayer'));
+    });
+
+    test('multiplayer queries resolve to the multiplayer section', () {
+      for (final q in ['multijoueur', 'multiplayer', 'relais']) {
+        final result = AppDocs.search(q);
+        expect(result, contains('multiplayer'));
+        expect(result, contains('window.NoklyrMultiplayer'));
+        expect(result, contains('Wi-Fi partagé'));
+        expect(result, contains('Hotspot'));
+        expect(result, contains('Wi-Fi Direct'));
+      }
     });
 
     test('accents and case do not matter', () {

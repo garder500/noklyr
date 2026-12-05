@@ -33,6 +33,9 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
   List<RemoteModelInfo> _fetchedModels = const [];
   bool _fetching = false;
   String? _fetchError;
+  List<RemoteModelInfo> _fetchedVisionModels = const [];
+  bool _fetchingVision = false;
+  String? _visionFetchError;
   String? _formError;
   bool _saving = false;
 
@@ -78,6 +81,51 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       }
     } finally {
       if (mounted) setState(() => _fetching = false);
+    }
+  }
+
+  Future<void> _fetchVisionModels() async {
+    if (_fetchingVision) return;
+    final selectedId = _form.visionEndpointId;
+    final targetEp = (selectedId != null && selectedId.isNotEmpty)
+        ? widget.viewModel.endpoints.where((e) => e.id == selectedId).firstOrNull
+        : null;
+
+    final kind = targetEp?.kind ?? _form.kind;
+    final url =
+        targetEp?.baseUrl ?? (_form.cfPreviewUrl ?? _form.url.text.trim());
+    final apiKey = targetEp?.apiKey ?? _form.apiKey.text.trim();
+
+    if (kind == AgentBackendKind.localOnDevice ||
+        kind == AgentBackendKind.remoteGateway ||
+        url.isEmpty) {
+      setState(
+        () => _visionFetchError =
+            'Choisissez un assistant ou saisissez une URL valide pour lister ses modèles Vision.',
+      );
+      return;
+    }
+
+    setState(() {
+      _fetchingVision = true;
+      _visionFetchError = null;
+    });
+    try {
+      final models = await widget.viewModel.fetchAvailableModelsInfo(
+        kind: kind,
+        baseUrl: url,
+        apiKey: apiKey,
+      );
+      if (!mounted) return;
+      setState(() => _fetchedVisionModels = models);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _visionFetchError = 'Liste Vision indisponible : $e',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _fetchingVision = false);
     }
   }
 
@@ -138,6 +186,20 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
                     setState(() => _fetchError = null),
                 onDismissFormError: () => setState(() => _formError = null),
                 onSave: _submit,
+                availableVisionEndpoints: widget.viewModel.endpoints
+                    .where(
+                      (e) =>
+                          e.id != widget.initialEndpoint?.id &&
+                          e.kind != AgentBackendKind.remoteGateway &&
+                          e.kind != AgentBackendKind.localOnDevice,
+                    )
+                    .toList(),
+                fetchedVisionModels: _fetchedVisionModels,
+                fetchingVisionModels: _fetchingVision,
+                visionFetchError: _visionFetchError,
+                onFetchVisionModels: _fetchVisionModels,
+                onDismissVisionFetchError: () =>
+                    setState(() => _visionFetchError = null),
               ),
             ],
           ),

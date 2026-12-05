@@ -74,6 +74,14 @@ class CodeModeToolHost implements ContextualToolHost {
   ) =>
       inner.execute(tool, arguments);
 
+  Future<String> _executeInner(
+    AgentEndpoint endpoint,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) => inner is LocalToolsHost
+      ? (inner as LocalToolsHost).executeForEndpoint(endpoint, tool, arguments)
+      : inner.execute(tool, arguments);
+
   @override
   Future<String> executeWithContext(
     AgentEndpoint endpoint,
@@ -82,7 +90,7 @@ class CodeModeToolHost implements ContextualToolHost {
     ToolExecutionContext context,
   ) async {
     if (!endpoint.usesCodeMode) {
-      return inner.execute(tool, arguments);
+      return _executeInner(endpoint, tool, arguments);
     }
     if (tool.name == CodeModeCatalog.searchToolName) {
       return _executeSearch(endpoint, arguments);
@@ -90,7 +98,7 @@ class CodeModeToolHost implements ContextualToolHost {
     if (tool.name == CodeModeCatalog.executeToolName) {
       return _executeCode(endpoint, arguments, context);
     }
-    return inner.execute(tool, arguments);
+    return _executeInner(endpoint, tool, arguments);
   }
 
   Future<String> _executeSearch(
@@ -256,7 +264,7 @@ class CodeModeToolHost implements ContextualToolHost {
       }
 
       try {
-        final output = await inner.execute(subTool, subArgs);
+        final output = await _executeInner(endpoint, subTool, subArgs);
         traceCalls[callIndex] = traceCalls[callIndex].copyWith(
           status: CodeSubCallStatus.ok,
           durationMs: callWatch.elapsedMilliseconds,

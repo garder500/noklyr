@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Execution policy for tools exposed to a paired `noklyr-mcp` node.
 enum ToolPolicy {
   auto,
@@ -628,6 +630,9 @@ class AgentEndpoint {
     this.extraHeaders = const {},
     this.providerOrder = const [],
     this.projectId,
+    this.visionEndpointId,
+    this.visionModel,
+    this.enableVisualPreview = true,
     required this.createdAt,
   });
 
@@ -665,6 +670,16 @@ class AgentEndpoint {
   /// Id of the Cockpit project this assistant belongs to; null = no project.
   final String? projectId;
 
+  /// Optional dedicated assistant used as an isolated Vision sub-agent to
+  /// inspect WebView screenshots; null = reuse this assistant.
+  final String? visionEndpointId;
+
+  /// Optional vision-capable model ID override when inspecting WebView renders.
+  final String? visionModel;
+
+  /// Whether the `noklyr_preview_render` WebView visual QA tool is exposed.
+  final bool enableVisualPreview;
+
   final DateTime createdAt;
 
   bool get usesCodeMode =>
@@ -696,6 +711,11 @@ class AgentEndpoint {
     List<String>? providerOrder,
     String? projectId,
     bool clearProjectId = false,
+    String? visionEndpointId,
+    bool clearVisionEndpointId = false,
+    String? visionModel,
+    bool clearVisionModel = false,
+    bool? enableVisualPreview,
   }) {
     return AgentEndpoint(
       contextWindow: contextWindow ?? this.contextWindow,
@@ -724,6 +744,13 @@ class AgentEndpoint {
       extraHeaders: extraHeaders ?? this.extraHeaders,
       providerOrder: providerOrder ?? this.providerOrder,
       projectId: clearProjectId ? null : (projectId ?? this.projectId),
+      visionEndpointId: clearVisionEndpointId
+          ? null
+          : (visionEndpointId ?? this.visionEndpointId),
+      visionModel: clearVisionModel
+          ? null
+          : (visionModel ?? this.visionModel),
+      enableVisualPreview: enableVisualPreview ?? this.enableVisualPreview,
       createdAt: createdAt,
     );
   }
@@ -1120,7 +1147,8 @@ enum DashboardPanelKind {
   table,
   statusList,
   keyValue,
-  markdown;
+  markdown,
+  artifact;
 
   String get label => switch (this) {
     DashboardPanelKind.kpi => 'KPI',
@@ -1130,6 +1158,7 @@ enum DashboardPanelKind {
     DashboardPanelKind.statusList => 'ÉTATS',
     DashboardPanelKind.keyValue => 'CHAMPS',
     DashboardPanelKind.markdown => 'TEXTE',
+    DashboardPanelKind.artifact => 'ARTIFACT',
   };
 
   /// Resolves a kind from its wire name. Case, spaces, `_` and `-` are
@@ -1146,6 +1175,7 @@ enum DashboardPanelKind {
       'statuslist' || 'status' || 'services' => DashboardPanelKind.statusList,
       'keyvalue' || 'kv' || 'fields' => DashboardPanelKind.keyValue,
       'markdown' || 'md' || 'text' => DashboardPanelKind.markdown,
+      'artifact' || 'asset' || 'svg' || 'html' => DashboardPanelKind.artifact,
       _ => DashboardPanelKind.kpi,
     };
   }
@@ -1452,6 +1482,207 @@ class MapPin {
   final DateTime createdAt;
 }
 
+/// Transport mode for computed and offline-saved Mini-Map routes.
+enum MapRouteProfile {
+  driving,
+  walking,
+  cycling;
+
+  static MapRouteProfile fromName(String? raw) => MapRouteProfile.values.firstWhere(
+    (v) => v.name == (raw ?? '').trim().toLowerCase(),
+    orElse: () => MapRouteProfile.driving,
+  );
+
+  String get labelFr => switch (this) {
+    MapRouteProfile.driving => 'Voiture',
+    MapRouteProfile.walking => 'À pied',
+    MapRouteProfile.cycling => 'Vélo',
+  };
+
+  String get osrmServerPath => switch (this) {
+    MapRouteProfile.driving => 'routed-car/route/v1/driving',
+    MapRouteProfile.walking => 'routed-foot/route/v1/walking',
+    MapRouteProfile.cycling => 'routed-bike/route/v1/cycling',
+  };
+}
+
+/// Geographic coordinate with an optional display label.
+class MapPoint {
+  const MapPoint({
+    required this.lat,
+    required this.lng,
+    this.label,
+  });
+
+  final double lat;
+  final double lng;
+  final String? label;
+
+  Map<String, dynamic> toJson() => {
+    'lat': lat,
+    'lng': lng,
+    'label': ?label,
+  };
+
+  static MapPoint fromJson(Map<String, dynamic> json) => MapPoint(
+    lat: (json['lat'] as num).toDouble(),
+    lng: (json['lng'] as num).toDouble(),
+    label: json['label'] as String?,
+  );
+
+  List<double> toPair() => [lat, lng];
+
+  static MapPoint fromPair(List<dynamic> pair) => MapPoint(
+    lat: (pair[0] as num).toDouble(),
+    lng: (pair[1] as num).toDouble(),
+  );
+}
+
+/// Turn-by-turn maneuver step along an [OfflineMapRoute].
+class MapRouteStep {
+  const MapRouteStep({
+    required this.instruction,
+    required this.roadName,
+    required this.maneuverType,
+    this.maneuverModifier,
+    this.exitNumber,
+    required this.distanceMeters,
+    required this.durationSeconds,
+    required this.lat,
+    required this.lng,
+  });
+
+  final String instruction;
+  final String roadName;
+  final String maneuverType;
+  final String? maneuverModifier;
+  final int? exitNumber;
+  final double distanceMeters;
+  final double durationSeconds;
+  final double lat;
+  final double lng;
+
+  Map<String, dynamic> toJson() => {
+    'instruction': instruction,
+    'roadName': roadName,
+    'maneuverType': maneuverType,
+    'maneuverModifier': ?maneuverModifier,
+    'exitNumber': ?exitNumber,
+    'distanceMeters': distanceMeters,
+    'durationSeconds': durationSeconds,
+    'lat': lat,
+    'lng': lng,
+  };
+
+  static MapRouteStep fromJson(Map<String, dynamic> json) => MapRouteStep(
+    instruction: json['instruction']?.toString() ?? '',
+    roadName: json['roadName']?.toString() ?? '',
+    maneuverType: json['maneuverType']?.toString() ?? 'continue',
+    maneuverModifier: json['maneuverModifier'] as String?,
+    exitNumber: (json['exitNumber'] as num?)?.toInt(),
+    distanceMeters: (json['distanceMeters'] as num?)?.toDouble() ?? 0.0,
+    durationSeconds: (json['durationSeconds'] as num?)?.toDouble() ?? 0.0,
+    lat: (json['lat'] as num).toDouble(),
+    lng: (json['lng'] as num).toDouble(),
+  );
+}
+
+/// Persisted route with geometry, turn-by-turn steps, and offline tile metadata.
+class OfflineMapRoute {
+  const OfflineMapRoute({
+    required this.id,
+    required this.name,
+    required this.profile,
+    required this.origin,
+    required this.destination,
+    this.waypoints = const [],
+    required this.distanceMeters,
+    required this.durationSeconds,
+    required this.geometry,
+    required this.steps,
+    this.tileKeys = const [],
+    this.tileBytes = 0,
+    this.tileStatus = 'none',
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final MapRouteProfile profile;
+  final MapPoint origin;
+  final MapPoint destination;
+  final List<MapPoint> waypoints;
+  final double distanceMeters;
+  final double durationSeconds;
+  final List<MapPoint> geometry;
+  final List<MapRouteStep> steps;
+  final List<String> tileKeys;
+  final int tileBytes;
+  final String tileStatus;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  int get tileCount => tileKeys.length;
+  bool get isOfflineMapReady => tileStatus == 'ready' && tileKeys.isNotEmpty;
+
+  ({double minLat, double maxLat, double minLng, double maxLng}) get bounds {
+    final pts = geometry.isNotEmpty
+        ? geometry
+        : [origin, ...waypoints, destination];
+    var minLat = pts.first.lat;
+    var maxLat = pts.first.lat;
+    var minLng = pts.first.lng;
+    var maxLng = pts.first.lng;
+    for (final pt in pts) {
+      if (pt.lat < minLat) minLat = pt.lat;
+      if (pt.lat > maxLat) maxLat = pt.lat;
+      if (pt.lng < minLng) minLng = pt.lng;
+      if (pt.lng > maxLng) maxLng = pt.lng;
+    }
+    return (
+      minLat: minLat,
+      maxLat: maxLat,
+      minLng: minLng,
+      maxLng: maxLng,
+    );
+  }
+
+  OfflineMapRoute copyWith({
+    String? id,
+    String? name,
+    MapRouteProfile? profile,
+    MapPoint? origin,
+    MapPoint? destination,
+    List<MapPoint>? waypoints,
+    double? distanceMeters,
+    double? durationSeconds,
+    List<MapPoint>? geometry,
+    List<MapRouteStep>? steps,
+    List<String>? tileKeys,
+    int? tileBytes,
+    String? tileStatus,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => OfflineMapRoute(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    profile: profile ?? this.profile,
+    origin: origin ?? this.origin,
+    destination: destination ?? this.destination,
+    waypoints: waypoints ?? this.waypoints,
+    distanceMeters: distanceMeters ?? this.distanceMeters,
+    durationSeconds: durationSeconds ?? this.durationSeconds,
+    geometry: geometry ?? this.geometry,
+    steps: steps ?? this.steps,
+    tileKeys: tileKeys ?? this.tileKeys,
+    tileBytes: tileBytes ?? this.tileBytes,
+    tileStatus: tileStatus ?? this.tileStatus,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+}
+
 /// AI-generated or starter HTML5/Canvas/JS Mini-Game or interactive Mini-App.
 class MiniGame {
   const MiniGame({
@@ -1462,6 +1693,7 @@ class MiniGame {
     required this.htmlCode,
     this.highScore = 0,
     this.stateJson = '{}',
+    this.configJson = '{}',
     this.createdBy = 'AI',
     required this.updatedAt,
     required this.createdAt,
@@ -1474,6 +1706,7 @@ class MiniGame {
   final String htmlCode;
   final int highScore;
   final String stateJson;
+  final String configJson;
   final String createdBy;
   final DateTime updatedAt;
   final DateTime createdAt;
@@ -1485,6 +1718,7 @@ class MiniGame {
     String? htmlCode,
     int? highScore,
     String? stateJson,
+    String? configJson,
     String? createdBy,
     DateTime? updatedAt,
   }) {
@@ -1496,9 +1730,235 @@ class MiniGame {
       htmlCode: htmlCode ?? this.htmlCode,
       highScore: highScore ?? this.highScore,
       stateJson: stateJson ?? this.stateJson,
+      configJson: configJson ?? this.configJson,
       createdBy: createdBy ?? this.createdBy,
       updatedAt: updatedAt ?? this.updatedAt,
       createdAt: createdAt,
     );
   }
+}
+
+/// Persisted match / save-slot instance for a [MiniGame] ("plusieurs parties").
+class MiniGameMatch {
+  const MiniGameMatch({
+    required this.id,
+    required this.gameId,
+    required this.name,
+    this.status = 'active',
+    this.configJson = '{}',
+    this.stateJson = '{}',
+    this.summary = '',
+    this.score = 0,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String gameId;
+  final String name;
+  final String status; // 'active' | 'finished' | 'archived'
+  final String configJson;
+  final String stateJson;
+  final String summary;
+  final int score;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  MiniGameMatch copyWith({
+    String? name,
+    String? status,
+    String? configJson,
+    String? stateJson,
+    String? summary,
+    int? score,
+    DateTime? updatedAt,
+  }) {
+    return MiniGameMatch(
+      id: id,
+      gameId: gameId,
+      name: name ?? this.name,
+      status: status ?? this.status,
+      configJson: configJson ?? this.configJson,
+      stateJson: stateJson ?? this.stateJson,
+      summary: summary ?? this.summary,
+      score: score ?? this.score,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  /// Decoded payload exposed to `window.NoklyrGame.matches` and `NOKLYR_ACTIVE_MATCH`.
+  Map<String, dynamic> toBridgeMap({bool includeState = true}) => {
+    'id': id,
+    'gameId': gameId,
+    'name': name,
+    'status': status,
+    'config': _decodeObjectJson(configJson),
+    if (includeState) 'state': _decodeObjectJson(stateJson),
+    'summary': summary,
+    'score': score,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+  };
+
+  static Map<String, dynamic> _decodeObjectJson(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return const <String, dynamic>{};
+  }
+}
+
+/// Scope determining where an [AppArtifact] lives and who owns its lifecycle.
+enum ArtifactScope {
+  global,
+  game,
+  project,
+  conversation;
+
+  String get label => switch (this) {
+    ArtifactScope.global => 'Global',
+    ArtifactScope.game => 'Mini-Jeu',
+    ArtifactScope.project => 'Projet',
+    ArtifactScope.conversation => 'Agent',
+  };
+
+  static ArtifactScope fromName(String? raw) {
+    final key = (raw ?? '').trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    return switch (key) {
+      'game' || 'minigame' || 'minigames' => ArtifactScope.game,
+      'project' || 'cockpit' => ArtifactScope.project,
+      'conversation' || 'chat' || 'agent' => ArtifactScope.conversation,
+      'global' || 'app' || 'shared' || '' => ArtifactScope.global,
+      _ => ArtifactScope.global,
+    };
+  }
+}
+
+/// Reusable vault-persisted artifact (SVG, HTML, Markdown, JSON, CSS/JS, media)
+/// usable globally across Noklyr or scoped to a Mini-Game, Project, or Chat.
+class AppArtifact {
+  const AppArtifact({
+    required this.id,
+    this.scope = ArtifactScope.global,
+    this.scopeId = '',
+    required this.name,
+    this.title = '',
+    this.description = '',
+    required this.mimeType,
+    required this.content,
+    this.isBase64 = false,
+    this.sizeBytes = 0,
+    this.sha256 = '',
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final ArtifactScope scope;
+  final String scopeId;
+  final String name;
+  final String title;
+  final String description;
+  final String mimeType;
+  final String content;
+  final bool isBase64;
+  final int sizeBytes;
+  final String sha256;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool get isGlobal => scope == ArtifactScope.global;
+  String get gameId => scope == ArtifactScope.game ? scopeId : '';
+  String get displayTitle => title.trim().isNotEmpty ? title.trim() : name;
+  String get refUri => isGlobal ? 'artifact:@global/$name' : 'artifact:$name';
+  bool get isSvg => mimeType == 'image/svg+xml';
+  bool get isHtml => mimeType == 'text/html';
+  bool get isMarkdown => mimeType == 'text/markdown';
+  bool get isJson => mimeType == 'application/json';
+  bool get isRasterImage => isBase64 && mimeType.startsWith('image/') && !isSvg;
+
+  static final RegExp _validNameRe = RegExp(r'^[a-zA-Z0-9._/\-]+$');
+
+  static String normalizeScopeId(ArtifactScope scope, String? scopeId) =>
+      scope == ArtifactScope.global ? '' : (scopeId?.trim() ?? '');
+
+  static String normalizeName(String raw) {
+    var clean = raw.trim().replaceAll('\\', '/');
+    while (clean.startsWith('./')) {
+      clean = clean.substring(2);
+    }
+    while (clean.startsWith('/')) {
+      clean = clean.substring(1);
+    }
+    if (clean.isEmpty || clean.length > 120 || !_validNameRe.hasMatch(clean)) {
+      throw const FormatException(
+        'Nom d\'artifact invalide (attendu ex. "sprites/hero.svg").',
+      );
+    }
+    final segments = clean.split('/');
+    for (final seg in segments) {
+      if (seg.isEmpty || seg == '.' || seg == '..') {
+        throw const FormatException(
+          'Nom d\'artifact invalide : segment vide ou "."/".." interdit.',
+        );
+      }
+    }
+    return clean;
+  }
+
+  static String inferMimeType(String name) {
+    final lower = name.trim().toLowerCase();
+    if (lower.endsWith('.svg')) return 'image/svg+xml';
+    if (lower.endsWith('.json')) return 'application/json';
+    if (lower.endsWith('.css')) return 'text/css';
+    if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
+      return 'application/javascript';
+    }
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+    if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
+      return 'text/markdown';
+    }
+    if (lower.endsWith('.csv')) return 'text/csv';
+    if (lower.endsWith('.xml')) return 'application/xml';
+    if (lower.endsWith('.yaml') || lower.endsWith('.yml')) return 'text/yaml';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.mp3')) return 'audio/mpeg';
+    if (lower.endsWith('.wav')) return 'audio/wav';
+    if (lower.endsWith('.ogg')) return 'audio/ogg';
+    return 'text/plain';
+  }
+
+  static bool inferIsBase64(String mimeType) {
+    final lower = mimeType.trim().toLowerCase();
+    if (lower == 'image/svg+xml') return false;
+    if (lower.startsWith('image/') ||
+        lower.startsWith('audio/') ||
+        lower.startsWith('font/')) {
+      return true;
+    }
+    return lower == 'application/octet-stream';
+  }
+
+  Map<String, dynamic> toMetaMap() => {
+    'id': id,
+    'scope': scope.name,
+    if (scopeId.isNotEmpty) 'scope_id': scopeId,
+    'name': name,
+    if (title.isNotEmpty) 'title': title,
+    if (description.isNotEmpty) 'description': description,
+    'mime_type': mimeType,
+    'is_base64': isBase64,
+    'size_bytes': sizeBytes,
+    'sha256': sha256,
+    'ref': refUri,
+    'updated_at': updatedAt.toIso8601String(),
+  };
 }

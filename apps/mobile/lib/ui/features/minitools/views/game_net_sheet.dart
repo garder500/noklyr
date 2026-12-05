@@ -32,6 +32,7 @@ class GameNetSheet extends StatefulWidget {
     required this.session,
     required this.game,
     required this.playerName,
+    this.onPlayerNameChanged,
     this.hotspotProbe,
     this.wifiDirectProbe,
     this.requestLocation,
@@ -44,6 +45,7 @@ class GameNetSheet extends StatefulWidget {
   final GameNetSession session;
   final MiniGame game;
   final String playerName;
+  final ValueChanged<String>? onPlayerNameChanged;
   final HotspotProbe? hotspotProbe;
   /// Demande la permission système (Android gate les API Wi-Fi derrière la
   /// proximité/localisation). Injectable pour les tests.
@@ -59,12 +61,14 @@ class GameNetSheet extends StatefulWidget {
     required GameNetSession session,
     required MiniGame game,
     required String playerName,
+    ValueChanged<String>? onPlayerNameChanged,
     NodesRepository? nodesRepository,
   }) => showNoklyrSheet<void>(context: context,
       builder: (_) => GameNetSheet(
         session: session,
         game: game,
         playerName: playerName,
+        onPlayerNameChanged: onPlayerNameChanged,
         nodesRepository: nodesRepository,
       ));
 
@@ -82,18 +86,24 @@ class _GameNetSheetState extends State<GameNetSheet> {
 
   final _code = TextEditingController();
   final _relayUrl = TextEditingController();
+  late final TextEditingController _nameCtrl;
   Uint8List? _qr;
   String? _qrFor, _hotspotReason, _directReason, _relayStatusHint;
-  bool _qrLoading = false, _busy = false, _gone = false;
+  bool _qrLoading = false, _busy = false, _gone = false, _nameDirty = false;
   bool _relayOpen = false, _probingRelay = false, _manualRelay = false;
   bool? _relayHealthy;
+  RelayHealthInfo? _relayHealth;
   List<SshNode> _publicHosts = const <SshNode>[];
   SshNode? _selectedHost;
   String? _deniedHint;
 
+  String get _effectivePlayerName =>
+      RelayPreferences.normalizePlayerName(_nameCtrl.text) ?? widget.playerName;
+
   @override
   void initState() {
     super.initState();
+    _nameCtrl = TextEditingController(text: widget.playerName);
     widget.session.addListener(_onSession);
     _code.addListener(_rebuild);
     _relayUrl.addListener(_rebuild);
@@ -108,6 +118,7 @@ class _GameNetSheetState extends State<GameNetSheet> {
     widget.session.removeListener(_onSession);
     _code.dispose();
     _relayUrl.dispose();
+    _nameCtrl.dispose();
     super.dispose();
   }
 
@@ -115,6 +126,7 @@ class _GameNetSheetState extends State<GameNetSheet> {
     final prefs = widget.relayPreferences ?? RelayPreferences();
     final savedUrl = await prefs.baseUrl();
     final savedNodeId = await prefs.selectedNodeId();
+    final savedPlayerName = await prefs.playerName();
     List<SshNode> allNodes = const <SshNode>[];
     try {
       if (widget.loadNodes != null) {
@@ -141,10 +153,24 @@ class _GameNetSheetState extends State<GameNetSheet> {
       if (_relayUrl.text.trim().isEmpty && savedUrl != null) {
         _relayUrl.text = savedUrl;
       }
+      if (!_nameDirty &&
+          savedPlayerName != null &&
+          _nameCtrl.text.trim() == 'Hôte') {
+        _nameCtrl.text = savedPlayerName;
+        widget.onPlayerNameChanged?.call(savedPlayerName);
+      }
       if (eligible.isEmpty) {
         _manualRelay = true;
       }
     });
+  }
+
+  Future<String> _persistPlayerName() async {
+    final clean = _effectivePlayerName;
+    widget.onPlayerNameChanged?.call(clean);
+    final prefs = widget.relayPreferences ?? RelayPreferences();
+    await prefs.setPlayerName(clean);
+    return clean;
   }
 
   void _rebuild() {
@@ -236,14 +262,16 @@ class _GameNetSheetState extends State<GameNetSheet> {
         return;
       }
     }
+    final name = await _persistPlayerName();
     await _run(() => widget.session.host(
-        gameId: widget.game.id, playerName: widget.playerName, mode: mode));
+        gameId: widget.game.id, playerName: name, mode: mode));
   }
 
   Future<void> _selectHost(SshNode host) async {
     setState(() {
       _selectedHost = host;
       _relayHealthy = null;
+      _relayHealth = null;
       _relayStatusHint = null;
       _deniedHint = null;
     });
@@ -260,14 +288,16 @@ class _GameNetSheetState extends State<GameNetSheet> {
     setState(() {
       _probingRelay = true;
       _relayHealthy = null;
+      _relayHealth = null;
       _relayStatusHint = null;
     });
     final installer = widget.relayInstaller ?? RelayHostInstaller();
-    final healthy = await installer.probeHealth(url);
+    final info = await installer.probeHealthInfo(url);
     if (_gone || !mounted || _selectedHost?.id != host.id) return;
     setState(() {
       _probingRelay = false;
-      _relayHealthy = healthy;
+      _relayHealth = info;
+      _relayHealthy = info?.ok == true;
     });
   }
 
@@ -280,13 +310,15 @@ class _GameNetSheetState extends State<GameNetSheet> {
     }
   }
 
-  Future<void> _installAndHostOnSelected() async {
+  Future<bool> _runRelayHostInstaller({required bool forceUpdate}) async {
     final host = _selectedHost;
-    if (host == null || _busy) return;
+    if (host == null || _busy) return false;
     setState(() {
       _busy = true;
       _deniedHint = null;
-      _relayStatusHint = 'Installation de noklyr-relay sur ${host.label} via SSH…';
+      _relayStatusHint = forceUpdate
+          ? 'Mise à jour de noklyr-relay sur ${host.label} via SSH…'
+          : 'Installation de noklyr-relay sur ${host.label} via SSH…';
     });
     final installer = widget.relayInstaller ?? RelayHostInstaller();
     try {
@@ -294,15 +326,16 @@ class _GameNetSheetState extends State<GameNetSheet> {
       var outcome = await installer.installOnNode(
         node: currentHost,
         repository: widget.nodesRepository,
+        forceUpdate: forceUpdate,
       );
-      if (_gone || !mounted) return;
+      if (_gone || !mounted) return false;
       if (outcome.pendingTofuFirstSeen != null) {
         final info = outcome.pendingTofuFirstSeen!;
         final accepted = await showTofuFirstSeenDialog(context, info);
-        if (_gone || !mounted) return;
+        if (_gone || !mounted) return false;
         if (!accepted) {
           setState(() => _relayStatusHint = 'Empreinte SSH refusée.');
-          return;
+          return false;
         }
         currentHost = currentHost.copyWith(hostKeyFingerprint: info.fingerprint);
         await widget.nodesRepository?.updateNode(currentHost);
@@ -311,14 +344,15 @@ class _GameNetSheetState extends State<GameNetSheet> {
           node: currentHost,
           repository: widget.nodesRepository,
           trustFingerprint: info.fingerprint,
+          forceUpdate: forceUpdate,
         );
       } else if (outcome.pendingTofuMismatch != null) {
         final info = outcome.pendingTofuMismatch!;
         final accepted = await showTofuMismatchDialog(context, info);
-        if (_gone || !mounted) return;
+        if (_gone || !mounted) return false;
         if (!accepted) {
           setState(() => _relayStatusHint = 'Connexion SSH bloquée (empreinte modifiée).');
-          return;
+          return false;
         }
         currentHost =
             currentHost.copyWith(hostKeyFingerprint: info.actualFingerprint);
@@ -328,26 +362,39 @@ class _GameNetSheetState extends State<GameNetSheet> {
           node: currentHost,
           repository: widget.nodesRepository,
           trustFingerprint: info.actualFingerprint,
+          forceUpdate: forceUpdate,
         );
       }
-      if (_gone || !mounted) return;
+      if (_gone || !mounted) return false;
       if (!outcome.ok) {
         setState(() {
-          _relayHealthy = outcome.firewallSuspected ? false : null;
+          _relayHealthy = outcome.firewallSuspected ? false : _relayHealthy;
           _deniedHint = outcome.message;
           _relayStatusHint = null;
         });
-        return;
+        return false;
       }
       setState(() {
         _relayHealthy = true;
+        _relayHealth = outcome.health ?? _relayHealth;
         _relayStatusHint = outcome.message;
       });
+      return true;
     } finally {
       if (!_gone && mounted) setState(() => _busy = false);
     }
-    await _hostRelay(RelayHostInstaller.defaultRelayUrlFor(host));
   }
+
+  Future<void> _installAndHostOnSelected() async {
+    final host = _selectedHost;
+    if (host == null) return;
+    final ok = await _runRelayHostInstaller(forceUpdate: false);
+    if (ok && !_gone && mounted) {
+      await _hostRelay(RelayHostInstaller.defaultRelayUrlFor(host));
+    }
+  }
+
+  Future<void> _updateSelectedRelay() => _runRelayHostInstaller(forceUpdate: true);
 
   Future<void> _hostRelay([String? explicit]) async {
     final raw = explicit ?? _relayUrl.text;
@@ -367,15 +414,19 @@ class _GameNetSheetState extends State<GameNetSheet> {
     }
     final prefs = widget.relayPreferences ?? RelayPreferences();
     await prefs.setBaseUrl(normalized);
+    final name = await _persistPlayerName();
     await _run(() => widget.session.host(
       gameId: widget.game.id,
-      playerName: widget.playerName,
+      playerName: name,
       mode: GameNetMode.relay,
       relayBaseUrl: normalized,
     ));
   }
 
-  Future<void> _join() => _run(() => widget.session.join(code: _code.text.trim(), playerName: widget.playerName));
+  Future<void> _join() async {
+    final name = await _persistPlayerName();
+    await _run(() => widget.session.join(code: _code.text.trim(), playerName: name));
+  }
 
   /// Hotspot et découverte durent des secondes : un seul verrou + spinner.
   Future<void> _run(Future<bool> Function() call) async {
@@ -434,6 +485,30 @@ class _GameNetSheetState extends State<GameNetSheet> {
   }
 
   Widget _choice(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    TextField(
+      key: const Key('game-net-player-name'),
+      controller: _nameCtrl,
+      enabled: !_busy,
+      maxLength: 40,
+      decoration: const InputDecoration(
+        labelText: 'Ton pseudo',
+        hintText: 'Utilisé par défaut pour tes parties',
+        border: OutlineInputBorder(),
+        isDense: true,
+        counterText: '',
+      ),
+      onChanged: (value) {
+        _nameDirty = true;
+        final clean = RelayPreferences.normalizePlayerName(value);
+        if (clean != null) {
+          widget.onPlayerNameChanged?.call(clean);
+          unawaited(
+            (widget.relayPreferences ?? RelayPreferences()).setPlayerName(clean),
+          );
+        }
+      },
+    ),
+    const SizedBox(height: 12),
     const NoklyrSectionHeader(title: 'Héberger une partie'),
     for (final mode in GameNetMode.values) ...[
       _modeTile(context, mode),
@@ -510,7 +585,20 @@ class _GameNetSheetState extends State<GameNetSheet> {
                         label: 'RELAIS ACTIF',
                         tone: NoklyrTone.success,
                         showDot: true),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
+                    if (_relayHealth?.isOutdated == true)
+                      NoklyrStatusPill(
+                        label: _relayHealth?.version != null
+                            ? 'v${_relayHealth!.version} · MAJ'
+                            : 'MAJ dispo',
+                        tone: NoklyrTone.warning,
+                      )
+                    else if (_relayHealth?.version != null)
+                      NoklyrStatusPill(
+                        label: 'v${_relayHealth!.version!}',
+                        tone: NoklyrTone.neutral,
+                      ),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         RelayHostInstaller.defaultRelayUrlFor(selected),
@@ -519,7 +607,17 @@ class _GameNetSheetState extends State<GameNetSheet> {
                         style: mono,
                       ),
                     ),
+                    IconButton(
+                      tooltip: 'Re-vérifier',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy ? null : _probeSelectedRelay,
+                      icon: const Icon(Icons.refresh, size: 17),
+                    ),
                   ]),
+                  if (_relayStatusHint != null) ...[
+                    const SizedBox(height: 4),
+                    Text(_relayStatusHint!, style: small),
+                  ],
                   const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
@@ -532,6 +630,20 @@ class _GameNetSheetState extends State<GameNetSheet> {
                       child: Text('Héberger sur ${selected.label}'),
                     ),
                   ),
+                  if (_relayHealth?.isOutdated == true) ...[
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const Key('game-net-relay-update-btn'),
+                        onPressed: _busy ? null : _updateSelectedRelay,
+                        icon: const Icon(Icons.system_update_alt_outlined,
+                            size: 16),
+                        label: Text(
+                            'Mettre à jour le relais (v$targetRelayVersion)'),
+                      ),
+                    ),
+                  ],
                 ] else ...[
                   Text(
                     _relayStatusHint ??
@@ -633,7 +745,7 @@ class _GameNetSheetState extends State<GameNetSheet> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(widget.game.title, maxLines: 2, overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-      Text('Hébergé par ${widget.playerName} · ${_labels[s.mode]!.$1}', style: small),
+      Text('Hébergé par $_effectivePlayerName · ${_labels[s.mode]!.$1}', style: small),
       const SizedBox(height: 12),
       Center(
         child: _qrLoading
@@ -695,13 +807,25 @@ class _GameNetSheetState extends State<GameNetSheet> {
   );
 
   Widget _players(BuildContext context, GameNetSession s, GameNetRole role) {
-    final seen = <String>{};
-    final rows = [
-      if (role == GameNetRole.host) (widget.playerName, true),
-      if (role != GameNetRole.host && (s.invite?.hostName ?? '').isNotEmpty) (s.invite!.hostName, false),
-      if (role != GameNetRole.host) (widget.playerName, true),
-      for (final p in s.players) (p.name, false),
-    ].where((r) => r.$1.trim().isNotEmpty && seen.add(r.$1)).toList();
+    final seenIds = <String>{};
+    String? hostLabel;
+    for (final p in s.players) {
+      if (p.id == 'host' && p.name.trim().isNotEmpty) {
+        hostLabel = p.name.trim();
+        break;
+      }
+    }
+    hostLabel ??= s.invite?.hostName;
+    final rows = <(String, bool)>[
+      if (role == GameNetRole.host) (_effectivePlayerName, true),
+      if (role != GameNetRole.host && (hostLabel ?? '').trim().isNotEmpty)
+        (hostLabel!.trim(), false),
+      if (role != GameNetRole.host) (_effectivePlayerName, true),
+      for (final p in s.players)
+        if (seenIds.add(p.id) &&
+            !(role != GameNetRole.host && p.id == 'host'))
+          (p.name, false),
+    ].where((r) => r.$1.trim().isNotEmpty).toList();
     final count = s.playerCount;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       NoklyrSectionHeader(title: 'Joueurs', trailing: NoklyrStatusPill(label: '$count ${count > 1 ? 'JOUEURS' : 'JOUEUR'}')),

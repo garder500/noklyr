@@ -1,10 +1,19 @@
 package com.noklyr.noklyr
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import android.util.Log
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -14,9 +23,11 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -25,10 +36,12 @@ import org.json.JSONObject
  * 1. `scrapeUrl`: Renders JS-heavy / SPA web pages and extracts clean text/Markdown.
  * 2. `evalJs`: Executes dynamic async JavaScript snippets in a sandboxed V8/WebView context.
  * 3. `startCodeSession` / `cancelCodeSession`: Hardened bidirectional Code Mode sandbox.
+ * 4. `captureRender`: Offscreen WebView screenshot + console errors + DOM overflow telemetry.
  */
 class WebViewBridge(
     private val context: Context,
     private val channel: MethodChannel? = null,
+    private val activityProvider: (() -> Activity?)? = null,
 ) {
     private class CodeSession(
         val sessionId: String,
@@ -78,6 +91,28 @@ class WebViewBridge(
             "cancelCodeSession" -> {
                 val sessionId = call.argument<String>("sessionId") ?: ""
                 cancelCodeSession(sessionId, result)
+            }
+
+            "captureRender" -> {
+                val html = call.argument<String>("html")
+                val cssWidth = (call.argument<Int>("cssWidth") ?: 390).coerceIn(240, 1024)
+                val cssHeight = (call.argument<Int>("cssHeight") ?: 844).coerceIn(240, 1600)
+                val waitMs = (call.argument<Int>("waitMs") ?: 700).coerceIn(100, 5000)
+                val evalJs = call.argument<String>("evalJs")?.takeIf { it.isNotBlank() }
+                val bgColor = call.argument<Number>("backgroundColor")?.toInt() ?: 0xFF0A0A0A.toInt()
+                if (html.isNullOrBlank()) {
+                    result.error("INVALID_ARG", "html is required", null)
+                    return
+                }
+                captureRender(
+                    html = html,
+                    cssWidth = cssWidth,
+                    cssHeight = cssHeight,
+                    waitMs = waitMs.toLong(),
+                    evalJs = evalJs,
+                    backgroundColor = bgColor,
+                    result = result,
+                )
             }
 
             else -> result.notImplemented()
@@ -549,5 +584,325 @@ class WebViewBridge(
                 result.success(false)
             }
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun captureRender(
+        html: String,
+        cssWidth: Int,
+        cssHeight: Int,
+        waitMs: Long,
+        evalJs: String?,
+        backgroundColor: Int,
+        result: MethodChannel.Result,
+    ) {
+        mainHandler.post {
+            try {
+                WebView.enableSlowWholeDocumentDraw()
+            } catch (_: Throwable) {
+            }
+
+            val activity = activityProvider?.invoke()
+            val hostCtx: Context = activity ?: context
+            val density = hostCtx.resources.displayMetrics.density.coerceIn(1f, 3.5f)
+            val viewWidthPx = (cssWidth * density).toInt().coerceIn(240, 1440)
+            val viewHeightPx = (cssHeight * density).toInt().coerceIn(240, 2800)
+
+            val done = AtomicBoolean(false)
+            val consoleErrors = mutableListOf<String>()
+            val consoleWarnings = mutableListOf<String>()
+            var evalResultText: String? = null
+            var container: FrameLayout? = null
+            val contentRoot = activity?.findViewById<ViewGroup>(android.R.id.content)
+
+            val webView = WebView(hostCtx)
+            webView.alpha = 1.0f
+            webView.setBackgroundColor(backgroundColor)
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            webView.isVerticalScrollBarEnabled = false
+            webView.isHorizontalScrollBarEnabled = false
+
+            val settings = webView.settings
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+
+            if (contentRoot != null) {
+                val frame = object : FrameLayout(hostCtx) {
+                    override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = false
+                    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean = false
+                }
+                frame.alpha = 0.001f
+                frame.isClickable = false
+                frame.isFocusable = false
+                frame.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                frame.addView(webView, FrameLayout.LayoutParams(viewWidthPx, viewHeightPx))
+                contentRoot.addView(frame, ViewGroup.LayoutParams(viewWidthPx, viewHeightPx))
+                container = frame
+            }
+
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(viewWidthPx, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(viewHeightPx, View.MeasureSpec.EXACTLY)
+            webView.measure(widthSpec, heightSpec)
+            webView.layout(0, 0, viewWidthPx, viewHeightPx)
+
+            fun cleanup() {
+                mainHandler.post {
+                    try {
+                        container?.let { frame ->
+                            frame.removeView(webView)
+                            (frame.parent as? ViewGroup)?.removeView(frame)
+                        }
+                        webView.stopLoading()
+                        webView.destroy()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            val timeoutRunnable = Runnable {
+                if (done.compareAndSet(false, true)) {
+                    cleanup()
+                    result.error("PREVIEW_TIMEOUT", "WebView captureRender timed out", null)
+                }
+            }
+            mainHandler.postDelayed(timeoutRunnable, 12000L)
+
+            fun finishWithBitmap(domMetricsJson: String) {
+                if (!done.compareAndSet(false, true)) return
+                mainHandler.removeCallbacks(timeoutRunnable)
+                try {
+                    val maxEdge = 960
+                    val scale = minOf(
+                        1.0f,
+                        maxEdge.toFloat() / maxOf(viewWidthPx, viewHeightPx).toFloat(),
+                    )
+                    val outW = (viewWidthPx * scale).toInt().coerceAtLeast(1)
+                    val outH = (viewHeightPx * scale).toInt().coerceAtLeast(1)
+
+                    val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bmp)
+                    canvas.drawColor(backgroundColor)
+                    canvas.save()
+                    canvas.scale(scale, scale)
+                    webView.measure(widthSpec, heightSpec)
+                    webView.layout(0, 0, viewWidthPx, viewHeightPx)
+                    webView.draw(canvas)
+                    canvas.restore()
+
+                    val nonBlankPercent = computeNonBlankPercent(bmp, backgroundColor)
+                    val baos = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.PNG, 90, baos)
+                    bmp.recycle()
+                    val pngBase64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+                    cleanup()
+                    result.success(
+                        mapOf(
+                            "pngBase64" to pngBase64,
+                            "width" to outW,
+                            "height" to outH,
+                            "cssWidth" to cssWidth,
+                            "cssHeight" to cssHeight,
+                            "nonBlankPercent" to nonBlankPercent,
+                            "consoleErrors" to consoleErrors.toList(),
+                            "consoleWarnings" to consoleWarnings.toList(),
+                            "domMetricsJson" to domMetricsJson,
+                            "evalResult" to evalResultText,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    cleanup()
+                    result.error("PREVIEW_CAPTURE_ERROR", e.message ?: "Bitmap capture failed", null)
+                }
+            }
+
+            fun snapshotAfterSync(domMetricsJson: String) {
+                webView.invalidate()
+                val synced = AtomicBoolean(false)
+                fun triggerDraw() {
+                    if (!synced.compareAndSet(false, true) || done.get()) return
+                    mainHandler.postDelayed({ finishWithBitmap(domMetricsJson) }, 80L)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    try {
+                        webView.postVisualStateCallback(
+                            1L,
+                            object : WebView.VisualStateCallback() {
+                                override fun onComplete(requestId: Long) {
+                                    triggerDraw()
+                                }
+                            },
+                        )
+                        mainHandler.postDelayed({ triggerDraw() }, 300L)
+                    } catch (_: Throwable) {
+                        triggerDraw()
+                    }
+                } else {
+                    triggerDraw()
+                }
+            }
+
+            val domProbeJs = """
+                (function() {
+                  try {
+                    const docEl = document.documentElement;
+                    const body = document.body;
+                    const sw = Math.max(docEl ? docEl.scrollWidth : 0, body ? body.scrollWidth : 0);
+                    const cw = docEl ? docEl.clientWidth : window.innerWidth;
+                    const sh = Math.max(docEl ? docEl.scrollHeight : 0, body ? body.scrollHeight : 0);
+                    const ch = docEl ? docEl.clientHeight : window.innerHeight;
+                    const imgs = Array.from(document.querySelectorAll('img'));
+                    const broken = imgs.filter(img => !img.complete || img.naturalWidth === 0).length;
+                    const text = body ? (body.innerText || body.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 600) : '';
+                    return JSON.stringify({
+                      scrollWidth: sw,
+                      clientWidth: cw,
+                      scrollHeight: sh,
+                      clientHeight: ch,
+                      horizontalOverflowPx: Math.max(0, sw - cw),
+                      canvasCount: document.querySelectorAll('canvas').length,
+                      svgCount: document.querySelectorAll('svg').length,
+                      imgCount: imgs.length,
+                      brokenImages: broken,
+                      visibleTextExcerpt: text,
+                      bootErrors: Array.isArray(window.__noklyrPreviewErrors) ? window.__noklyrPreviewErrors : []
+                    });
+                  } catch (e) {
+                    return JSON.stringify({ error: String(e) });
+                  }
+                })();
+            """.trimIndent()
+
+            fun probeDomAndCapture() {
+                if (done.get()) return
+                webView.evaluateJavascript(domProbeJs) { raw ->
+                    val domJson = if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                        try {
+                            JSONObject("{\"v\":$raw}").getString("v")
+                        } catch (_: Exception) {
+                            "{}"
+                        }
+                    } else {
+                        raw ?: "{}"
+                    }
+                    snapshotAfterSync(domJson)
+                }
+            }
+
+            webView.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    val msg = consoleMessage?.message()?.trim().orEmpty()
+                    if (msg.isNotEmpty()) {
+                        when (consoleMessage?.messageLevel()) {
+                            ConsoleMessage.MessageLevel.ERROR ->
+                                if (consoleErrors.size < 30) consoleErrors.add(msg)
+                            ConsoleMessage.MessageLevel.WARNING ->
+                                if (consoleWarnings.size < 20) consoleWarnings.add(msg)
+                            else -> {}
+                        }
+                    }
+                    return true
+                }
+            }
+
+            webView.webViewClient = object : WebViewClient() {
+                private var settled = false
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString() ?: return null
+                    if ((reqUrl.startsWith("http://") || reqUrl.startsWith("https://")) &&
+                        !reqUrl.startsWith("https://noklyr.local/")
+                    ) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            204,
+                            "No Content",
+                            emptyMap(),
+                            ByteArrayInputStream(ByteArray(0)),
+                        )
+                    }
+                    return null
+                }
+
+                override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                    if (settled || done.get()) return
+                    settled = true
+                    mainHandler.postDelayed({
+                        if (done.get()) return@postDelayed
+                        if (evalJs != null) {
+                            val safeScript = JSONObject.quote(evalJs)
+                            val evalWrapper = """
+                                (function() {
+                                  try {
+                                    const res = eval($safeScript);
+                                    return res === undefined ? 'ok' : (typeof res === 'string' ? res : JSON.stringify(res));
+                                  } catch (e) {
+                                    return 'EVAL_ERROR: ' + (e && e.message ? e.message : String(e));
+                                  }
+                                })();
+                            """.trimIndent()
+                            webView.evaluateJavascript(evalWrapper) { rawEval ->
+                                evalResultText = if (rawEval != null && rawEval.startsWith("\"") && rawEval.endsWith("\"")) {
+                                    try {
+                                        JSONObject("{\"v\":$rawEval}").getString("v")
+                                    } catch (_: Exception) {
+                                        rawEval
+                                    }
+                                } else {
+                                    rawEval
+                                }
+                                mainHandler.postDelayed({ probeDomAndCapture() }, 250L)
+                            }
+                        } else {
+                            probeDomAndCapture()
+                        }
+                    }, waitMs)
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame == true && consoleErrors.size < 30) {
+                        consoleErrors.add(error?.description?.toString() ?: "Main frame load error")
+                    }
+                }
+            }
+
+            webView.loadDataWithBaseURL("https://noklyr.local/", html, "text/html", "UTF-8", null)
+        }
+    }
+
+    private fun computeNonBlankPercent(bmp: Bitmap, bgColor: Int): Int {
+        val bgR = Color.red(bgColor)
+        val bgG = Color.green(bgColor)
+        val bgB = Color.blue(bgColor)
+        val cols = 24
+        val rows = 24
+        var total = 0
+        var nonBlank = 0
+        for (yStep in 0 until rows) {
+            val y = ((yStep + 0.5f) * bmp.height / rows).toInt().coerceIn(0, bmp.height - 1)
+            for (xStep in 0 until cols) {
+                val x = ((xStep + 0.5f) * bmp.width / cols).toInt().coerceIn(0, bmp.width - 1)
+                val px = bmp.getPixel(x, y)
+                val diff = kotlin.math.abs(Color.red(px) - bgR) +
+                    kotlin.math.abs(Color.green(px) - bgG) +
+                    kotlin.math.abs(Color.blue(px) - bgB)
+                total++
+                if (diff > 24) nonBlank++
+            }
+        }
+        return if (total == 0) 0 else ((nonBlank * 100.0) / total).toInt().coerceIn(0, 100)
     }
 }

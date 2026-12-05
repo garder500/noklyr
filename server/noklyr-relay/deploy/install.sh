@@ -174,7 +174,7 @@ RELAY_PUBLIC_BASE_URL=https://relay.example.com
 RELAY_MAX_ROOMS=20
 RELAY_MAX_GUESTS=8
 RELAY_CREATIONS_PER_MINUTE=5
-RELAY_MAX_PAGE_BYTES=524288
+RELAY_MAX_PAGE_BYTES=2097152
 RELAY_MAX_FRAME_BYTES=65536
 RELAY_HOST_GRACE_SECS=30
 RELAY_IDLE_TTL_SECS=7200
@@ -403,6 +403,10 @@ mkdir -p "$ETC_DIR"
 chmod 0755 "$ETC_DIR"
 if [ -f "$TARGET_ENV" ]; then
   ok "configuration existante préservée : ${TARGET_ENV}"
+  if grep -q '^RELAY_MAX_PAGE_BYTES=524288$' "$TARGET_ENV" 2>/dev/null; then
+    upsert_env_key "$TARGET_ENV" "RELAY_MAX_PAGE_BYTES" "2097152"
+    ok "RELAY_MAX_PAGE_BYTES relevé à 2097152 (2 Mio)"
+  fi
 else
   if [ -n "$ENV_TEMPLATE" ] && [ -f "$ENV_TEMPLATE" ]; then
     install -m 0644 "$ENV_TEMPLATE" "$TARGET_ENV"

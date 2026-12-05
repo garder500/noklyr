@@ -72,6 +72,14 @@ class CockpitRepository {
           ..where((t) => t.projectId.equals(id)))
         .write(const AgentEndpointsTableCompanion(projectId: Value(null)));
     await (_db.delete(
+      _db.artifactsTable,
+    )..where(
+          (t) =>
+              t.scope.equals(ArtifactScope.project.name) &
+              t.scopeId.equals(id),
+        ))
+        .go();
+    await (_db.delete(
       _db.dashboardPanelsTable,
     )..where((t) => t.projectId.equals(id))).go();
     await (_db.delete(_db.projectsTable)..where((t) => t.id.equals(id))).go();

@@ -232,7 +232,11 @@ impl Relay {
         if room.host.is_some() {
             return AttachHost::Busy;
         }
-        let _ = outbox.send(Frame::Json(json!({ "t": "welcome", "id": HOST_ID })));
+        let _ = outbox.send(Frame::Json(json!({
+            "t": "welcome",
+            "id": HOST_ID,
+            "name": room.host_name.clone(),
+        })));
         room.host = Some((conn, outbox));
         room.host_gone_at = None;
         room.last_activity = Instant::now();
@@ -261,14 +265,44 @@ impl Relay {
         }
         let id = format!("g{}", room.next_guest);
         room.next_guest += 1;
-        let _ = outbox.send(Frame::Json(json!({ "t": "welcome", "id": id })));
+        let resolved_name = unique_guest_name(room, name, None);
+        let _ = outbox.send(Frame::Json(json!({
+            "t": "welcome",
+            "id": id,
+            "name": resolved_name,
+        })));
         room.guests.insert(
             id.clone(),
-            Guest { id: id.clone(), name: clean_name(name), conn, outbox },
+            Guest { id: id.clone(), name: resolved_name, conn, outbox },
         );
         room.last_activity = Instant::now();
         broadcast_players(room);
         AttachGuest::Ok { id }
+    }
+
+    /// Renomme un invité connecté en garantissant l'unicité de son pseudo dans
+    /// la salle, puis diffuse la liste mise à jour à tous les pairs.
+    pub fn rename_guest(&self, room_id: &str, guest_id: &str, conn: u64, name: &str) -> bool {
+        let mut inner = self.lock();
+        let Some(room) = inner.rooms.get_mut(room_id) else {
+            return false;
+        };
+        let valid_conn = room.guests.get(guest_id).map(|g| g.conn) == Some(conn);
+        if !valid_conn {
+            return false;
+        }
+        let resolved = unique_guest_name(room, name, Some(guest_id));
+        if let Some(guest) = room.guests.get_mut(guest_id) {
+            guest.name = resolved.clone();
+            let _ = guest.outbox.send(Frame::Json(json!({
+                "t": "renamed",
+                "id": guest_id,
+                "name": resolved,
+            })));
+        }
+        room.last_activity = Instant::now();
+        broadcast_players(room);
+        true
     }
 
     /// Relaie une trame `msg` d'invité ; `from` est toujours réécrit avec
@@ -446,6 +480,32 @@ fn clean_name(raw: &str) -> String {
     } else {
         name
     }
+}
+
+fn unique_guest_name(room: &Room, raw: &str, ignore_id: Option<&str>) -> String {
+    let base = clean_name(raw);
+    let is_taken = |candidate: &str| -> bool {
+        let needle = candidate.to_lowercase();
+        if room.host_name.to_lowercase() == needle {
+            return true;
+        }
+        room.guests.values().any(|g| {
+            ignore_id != Some(g.id.as_str()) && g.name.to_lowercase() == needle
+        })
+    };
+    if !is_taken(&base) {
+        return base;
+    }
+    for index in 2usize..=999 {
+        let suffix = format!(" {index}");
+        let max_stem = NAME_MAX.saturating_sub(suffix.chars().count());
+        let stem: String = base.chars().take(max_stem).collect();
+        let candidate = format!("{}{}", stem.trim_end(), suffix);
+        if !is_taken(&candidate) {
+            return candidate;
+        }
+    }
+    base
 }
 
 fn token_eq(presented: &str, expected: &str) -> bool {

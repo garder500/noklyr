@@ -39,7 +39,7 @@ impl Default for Config {
             max_rooms: 20,
             max_guests: 8,
             creations_per_minute: 5,
-            max_page_bytes: 512 * 1024,
+            max_page_bytes: 2 * 1024 * 1024,
             max_frame_bytes: 64 * 1024,
             host_grace: Duration::from_secs(30),
             idle_ttl: Duration::from_secs(2 * 60 * 60),

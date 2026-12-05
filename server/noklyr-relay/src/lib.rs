@@ -4,6 +4,7 @@
 
 pub mod config;
 pub mod error;
+pub mod pages;
 pub mod rooms;
 pub mod routes;
 pub mod ws;

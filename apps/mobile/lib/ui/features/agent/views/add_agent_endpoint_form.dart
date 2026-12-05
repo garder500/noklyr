@@ -26,6 +26,12 @@ class AgentEndpointFormFields extends StatelessWidget {
     required this.onDismissFetchError,
     required this.onDismissFormError,
     required this.onSave,
+    this.availableVisionEndpoints = const [],
+    this.fetchedVisionModels = const [],
+    this.fetchingVisionModels = false,
+    this.visionFetchError,
+    this.onFetchVisionModels,
+    this.onDismissVisionFetchError,
   });
 
   final AgentEndpointFormController form;
@@ -39,6 +45,12 @@ class AgentEndpointFormFields extends StatelessWidget {
   final VoidCallback onDismissFetchError;
   final VoidCallback onDismissFormError;
   final VoidCallback onSave;
+  final List<AgentEndpoint> availableVisionEndpoints;
+  final List<RemoteModelInfo> fetchedVisionModels;
+  final bool fetchingVisionModels;
+  final String? visionFetchError;
+  final VoidCallback? onFetchVisionModels;
+  final VoidCallback? onDismissVisionFetchError;
 
   @override
   Widget build(BuildContext context) {
@@ -183,6 +195,35 @@ class AgentEndpointFormFields extends StatelessWidget {
             mcpServers: mcpServers,
             selectedMcpIds: form.mcpIds,
             onToggleMcp: form.toggleMcp,
+          ),
+        if (!form.isGateway)
+          visualPreviewSection(
+            context,
+            enableVisualPreview: form.enableVisualPreview,
+            onVisualPreviewChanged: form.setVisualPreview,
+            visionEndpointId: form.visionEndpointId,
+            onVisionEndpointChanged: form.selectVisionEndpoint,
+            availableVisionEndpoints: availableVisionEndpoints,
+            visionModelCtrl: form.visionModel,
+            fetchedVisionModels: fetchedVisionModels,
+            fetchingVisionModels: fetchingVisionModels,
+            visionFetchError: visionFetchError,
+            onFetchVisionModels: onFetchVisionModels,
+            onDismissVisionFetchError: onDismissVisionFetchError,
+            onSelectVisionModel: form.setVisionModel,
+          ),
+        if (!form.isGateway)
+          contextAndStyleSection(
+            context,
+            isLocal: form.isLocal,
+            responseStyle: form.responseStyle,
+            onResponseStyleChanged: form.selectResponseStyle,
+            contextWindowCtrl: form.contextWindow,
+            autoCompactEnabled: form.autoCompactEnabled,
+            onAutoCompactChanged: form.setAutoCompact,
+            autoCompactThresholdPercent: form.autoCompactThresholdPercent,
+            onThresholdChanged: form.setAutoCompactThreshold,
+            compactionModelCtrl: form.compactionModel,
           ),
         const SizedBox(height: 18),
         SizedBox(

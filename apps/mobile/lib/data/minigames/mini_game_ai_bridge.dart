@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' show Brightness, Color;
 
 import 'package:flutter/foundation.dart';
+import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -257,17 +258,44 @@ class MiniGameAiBridge extends ChangeNotifier {
   }
 }
 
-/// Injects theme CSS tokens, Top Score sync, and the `window.GameAI` /
-/// `window.NoklyrGame` bridges into mini-game HTML before loading in WebView.
+/// Injects theme CSS tokens, Top Score sync, persistent Config & multi-Match
+/// state, and the `window.GameAI` / `window.NoklyrGame` bridges into mini-game
+/// HTML before loading in WebView.
 class MiniGameBridgeInjector {
   const MiniGameBridgeInjector._();
+
+  static String _safeJsonLiteral(Object? value) =>
+      jsonEncode(value).replaceAll('<', '\\u003c');
+
+  static Map<String, dynamic> _decodeObject(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return const <String, dynamic>{};
+  }
 
   static String inject(
     MiniGame game, {
     required Brightness brightness,
     required MiniGameAiBridge aiBridge,
+    MiniGameMatch? activeMatch,
+    List<MiniGameMatch> matches = const [],
+    List<AppArtifact> artifacts = const [],
+    List<AppArtifact> globalArtifacts = const [],
+    bool neutralizeSafeAreaInsets = true,
   }) {
-    final safeState = game.stateJson.trim().isEmpty ? '{}' : game.stateJson;
+    final initialStateObj = _decodeObject(
+      activeMatch != null ? activeMatch.stateJson : game.stateJson,
+    );
+    final configObj = _decodeObject(game.configJson);
+    final activeMatchObj = activeMatch?.toBridgeMap();
+    final matchesListObj = [
+      for (final m in matches) m.toBridgeMap(includeState: false),
+    ];
     final isDark = brightness == Brightness.dark;
     final sem = isDark ? NoklyrSemanticColors.dark : NoklyrSemanticColors.light;
 
@@ -291,12 +319,17 @@ class MiniGameBridgeInjector {
 <script data-noklyr-bridge>
 (function() {
   window.NOKLYR_HIGH_SCORE = ${game.highScore};
-  window.NOKLYR_INITIAL_STATE = $safeState;
+  window.NOKLYR_INITIAL_STATE = ${_safeJsonLiteral(initialStateObj)};
+  window.NOKLYR_GAME_CONFIG = ${_safeJsonLiteral(configObj)};
+  window.NOKLYR_ACTIVE_MATCH = ${_safeJsonLiteral(activeMatchObj)};
+  window.NOKLYR_MATCHES = ${_safeJsonLiteral(matchesListObj)};
   window.NOKLYR_THEME = ${jsonEncode(isDark ? 'dark' : 'light')};
 
   const pendingAi = new Map();
+  const pendingGame = new Map();
   const loadingListeners = new Set();
   let nextReqId = 1;
+  let nextGameReqId = 1;
   let aiBusy = false;
 
   window.__noklyrAiResolve = function(reqId, result) {
@@ -309,6 +342,42 @@ class MiniGameBridgeInjector {
     } catch (_) {
       resolver({ ok: false, engine: 'fallback', text: '', data: null, error: 'Bridge decode failed' });
     }
+  };
+
+  window.__noklyrGameResolve = function(reqId, result) {
+    const entry = pendingGame.get(String(reqId));
+    if (!entry) return;
+    pendingGame.delete(String(reqId));
+    try {
+      const parsed = typeof result === 'string' ? JSON.parse(result) : result;
+      if (parsed && parsed.__noklyrError) {
+        entry.reject(new Error(String(parsed.__noklyrError)));
+      } else {
+        entry.resolve(parsed);
+      }
+    } catch (e) {
+      entry.reject(e);
+    }
+  };
+
+  window.__noklyrSyncConfig = function(cfg) {
+    window.NOKLYR_GAME_CONFIG = (cfg && typeof cfg === 'object') ? cfg : {};
+    try {
+      window.dispatchEvent(new CustomEvent('noklyr:config', { detail: { config: window.NOKLYR_GAME_CONFIG } }));
+    } catch (_) {}
+  };
+
+  window.__noklyrSyncMatches = function(active, list) {
+    window.NOKLYR_ACTIVE_MATCH = (active && typeof active === 'object') ? active : null;
+    window.NOKLYR_MATCHES = Array.isArray(list) ? list : [];
+    if (window.NOKLYR_ACTIVE_MATCH && window.NOKLYR_ACTIVE_MATCH.state && typeof window.NOKLYR_ACTIVE_MATCH.state === 'object') {
+      window.NOKLYR_INITIAL_STATE = window.NOKLYR_ACTIVE_MATCH.state;
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('noklyr:match', {
+        detail: { match: window.NOKLYR_ACTIVE_MATCH, matches: window.NOKLYR_MATCHES }
+      }));
+    } catch (_) {}
   };
 
   window.__noklyrAiLoading = function(busy) {
@@ -353,6 +422,19 @@ class MiniGameBridgeInjector {
     });
   };
 
+  const callGameAsync = function(action, extra) {
+    const reqId = String(nextGameReqId++);
+    return new Promise((resolve, reject) => {
+      if (typeof NoklyrGameBridge === 'undefined') {
+        reject(new Error('NoklyrGameBridge unavailable'));
+        return;
+      }
+      pendingGame.set(reqId, { resolve, reject });
+      const payload = Object.assign({ action: action, reqId: reqId }, extra || {});
+      NoklyrGameBridge.postMessage(JSON.stringify(payload));
+    });
+  };
+
   window.GameAI = {
     ask: (prompt, opts) => askInternal('ask', prompt, opts),
     askJson: (prompt, opts) => askInternal('askJson', prompt, opts),
@@ -367,6 +449,43 @@ class MiniGameBridgeInjector {
       if (typeof fn === 'function') loadingListeners.add(fn);
       return () => loadingListeners.delete(fn);
     }
+  };
+
+  const matchesApi = {
+    listSync: () => Array.isArray(window.NOKLYR_MATCHES) ? window.NOKLYR_MATCHES.slice() : [],
+    list: () => {
+      if (typeof NoklyrGameBridge === 'undefined') return Promise.resolve(matchesApi.listSync());
+      return callGameAsync('listMatches');
+    },
+    current: () => window.NOKLYR_ACTIVE_MATCH || null,
+    create: (opts) => {
+      const o = (opts && typeof opts === 'object') ? opts : {};
+      return callGameAsync('createMatch', {
+        name: o.name || 'Partie',
+        status: o.status || 'active',
+        config: o.config !== undefined ? o.config : undefined,
+        state: o.state !== undefined ? o.state : undefined,
+        summary: o.summary || '',
+        score: o.score || 0
+      });
+    },
+    load: (matchId) => callGameAsync('loadMatch', { matchId: String(matchId || '') }),
+    save: (patch) => {
+      const p = (patch && typeof patch === 'object') ? patch : {};
+      if (window.NOKLYR_ACTIVE_MATCH && p.state && typeof p.state === 'object') {
+        window.NOKLYR_INITIAL_STATE = p.state;
+      }
+      return callGameAsync('saveMatch', {
+        matchId: p.id ? String(p.id) : (window.NOKLYR_ACTIVE_MATCH ? window.NOKLYR_ACTIVE_MATCH.id : null),
+        name: p.name,
+        status: p.status,
+        config: p.config,
+        state: p.state,
+        summary: p.summary,
+        score: p.score
+      });
+    },
+    delete: (matchId) => callGameAsync('deleteMatch', { matchId: String(matchId || '') })
   };
 
   window.NoklyrGame = {
@@ -389,22 +508,46 @@ class MiniGameBridgeInjector {
       }
     },
     saveState: (state) => {
+      const safe = (state && typeof state === 'object') ? state : {};
+      window.NOKLYR_INITIAL_STATE = safe;
       if (typeof NoklyrGameBridge !== 'undefined') {
-        NoklyrGameBridge.postMessage(JSON.stringify({ action: 'saveState', state: state }));
+        NoklyrGameBridge.postMessage(JSON.stringify({ action: 'saveState', state: safe }));
       }
     },
     loadState: () => window.NOKLYR_INITIAL_STATE || {},
+    getConfig: () => window.NOKLYR_GAME_CONFIG || {},
+    saveConfig: (config) => {
+      const safe = (config && typeof config === 'object') ? config : {};
+      window.NOKLYR_GAME_CONFIG = safe;
+      if (typeof NoklyrGameBridge === 'undefined') return Promise.resolve(safe);
+      return callGameAsync('saveConfig', { config: safe });
+    },
+    getMatch: () => matchesApi.current(),
+    listMatches: () => matchesApi.list(),
+    createMatch: (opts) => matchesApi.create(opts),
+    loadMatch: (id) => matchesApi.load(id),
+    saveMatch: (patch) => matchesApi.save(patch),
+    deleteMatch: (id) => matchesApi.delete(id),
+    matches: matchesApi,
     haptic: () => {
       if (typeof NoklyrGameBridge !== 'undefined') {
         NoklyrGameBridge.postMessage(JSON.stringify({ action: 'haptic' }));
       }
     },
-    ai: window.GameAI
+    ai: window.GameAI,
+    assets: window.NoklyrAssets || null
   };
 })();
 </script>''';
 
-    final html = game.htmlCode;
+    final bundled = MiniGameArtifactBundler.bundle(
+      game.htmlCode,
+      artifacts,
+      globalArtifacts: globalArtifacts,
+    );
+    final html = neutralizeSafeAreaInsets
+        ? _neutralizeWebViewSafeArea(bundled.html)
+        : bundled.html;
     final injection = '$cssVars\n$bridgeScript';
     final headMatch =
         RegExp(r'<head\b[^>]*>', caseSensitive: false).firstMatch(html);
@@ -412,6 +555,67 @@ class MiniGameBridgeInjector {
       return '${html.substring(0, headMatch.end)}\n$injection\n${html.substring(headMatch.end)}';
     }
     return '$injection\n$html';
+  }
+
+  /// Strips `viewport-fit=cover` and replaces CSS `env(safe-area-inset-*)`
+  /// calls with `0px` so the host Scaffold/SafeArea handles system bars once.
+  static String _neutralizeWebViewSafeArea(String html) {
+    var out = html.replaceAllMapped(
+      RegExp(
+        r'''<meta\b[^>]*name\s*=\s*["']viewport["'][^>]*>''',
+        caseSensitive: false,
+      ),
+      (m) => m
+          .group(0)!
+          .replaceAll(
+            RegExp(r'\s*,\s*viewport-fit\s*=\s*cover\b', caseSensitive: false),
+            '',
+          )
+          .replaceAll(
+            RegExp(r'\bviewport-fit\s*=\s*cover\s*,\s*', caseSensitive: false),
+            '',
+          )
+          .replaceAll(
+            RegExp(r'\bviewport-fit\s*=\s*cover\b', caseSensitive: false),
+            '',
+          ),
+    );
+
+    final envStart = RegExp(
+      r'\benv\(\s*safe-area-inset-(?:top|bottom|left|right)\b',
+      caseSensitive: false,
+    );
+    final buf = StringBuffer();
+    var cursor = 0;
+    while (cursor < out.length) {
+      final m = envStart.firstMatch(out.substring(cursor));
+      if (m == null) {
+        buf.write(out.substring(cursor));
+        break;
+      }
+      final absStart = cursor + m.start;
+      buf.write(out.substring(cursor, absStart));
+      final openIdx = out.indexOf('(', absStart);
+      var i = openIdx + 1;
+      var depth = 1;
+      while (i < out.length && depth > 0) {
+        final code = out.codeUnitAt(i);
+        if (code == 0x28) {
+          depth++;
+        } else if (code == 0x29) {
+          depth--;
+        }
+        i++;
+      }
+      if (depth == 0) {
+        buf.write('0px');
+        cursor = i;
+      } else {
+        buf.write(out.substring(absStart, openIdx + 1));
+        cursor = openIdx + 1;
+      }
+    }
+    return buf.toString();
   }
 
   static String _hex(Color c) {

@@ -3057,6 +3057,42 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _visionEndpointIdMeta = const VerificationMeta(
+    'visionEndpointId',
+  );
+  @override
+  late final GeneratedColumn<String> visionEndpointId = GeneratedColumn<String>(
+    'vision_endpoint_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _visionModelMeta = const VerificationMeta(
+    'visionModel',
+  );
+  @override
+  late final GeneratedColumn<String> visionModel = GeneratedColumn<String>(
+    'vision_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _enableVisualPreviewMeta =
+      const VerificationMeta('enableVisualPreview');
+  @override
+  late final GeneratedColumn<bool> enableVisualPreview = GeneratedColumn<bool>(
+    'enable_visual_preview',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enable_visual_preview" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -3092,6 +3128,9 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     extraHeadersJson,
     providerOrderJson,
     projectId,
+    visionEndpointId,
+    visionModel,
+    enableVisualPreview,
     createdAt,
   ];
   @override
@@ -3285,6 +3324,33 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         projectId.isAcceptableOrUnknown(data['project_id']!, _projectIdMeta),
       );
     }
+    if (data.containsKey('vision_endpoint_id')) {
+      context.handle(
+        _visionEndpointIdMeta,
+        visionEndpointId.isAcceptableOrUnknown(
+          data['vision_endpoint_id']!,
+          _visionEndpointIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('vision_model')) {
+      context.handle(
+        _visionModelMeta,
+        visionModel.isAcceptableOrUnknown(
+          data['vision_model']!,
+          _visionModelMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enable_visual_preview')) {
+      context.handle(
+        _enableVisualPreviewMeta,
+        enableVisualPreview.isAcceptableOrUnknown(
+          data['enable_visual_preview']!,
+          _enableVisualPreviewMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -3393,6 +3459,18 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.string,
         data['${effectivePrefix}project_id'],
       ),
+      visionEndpointId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vision_endpoint_id'],
+      ),
+      visionModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vision_model'],
+      ),
+      enableVisualPreview: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enable_visual_preview'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -3438,6 +3516,15 @@ class AgentEndpointsTableData extends DataClass
 
   /// Owning Cockpit project; null = assistant not attached to a project.
   final String? projectId;
+
+  /// Dedicated assistant used for isolated WebView screenshot Vision reviews.
+  final String? visionEndpointId;
+
+  /// Optional Vision model override for WebView screenshot reviews.
+  final String? visionModel;
+
+  /// Exposes `noklyr_preview_render` in this assistant's tool catalog.
+  final bool enableVisualPreview;
   final DateTime createdAt;
   const AgentEndpointsTableData({
     required this.id,
@@ -3462,6 +3549,9 @@ class AgentEndpointsTableData extends DataClass
     required this.extraHeadersJson,
     required this.providerOrderJson,
     this.projectId,
+    this.visionEndpointId,
+    this.visionModel,
+    required this.enableVisualPreview,
     required this.createdAt,
   });
   @override
@@ -3505,6 +3595,13 @@ class AgentEndpointsTableData extends DataClass
     if (!nullToAbsent || projectId != null) {
       map['project_id'] = Variable<String>(projectId);
     }
+    if (!nullToAbsent || visionEndpointId != null) {
+      map['vision_endpoint_id'] = Variable<String>(visionEndpointId);
+    }
+    if (!nullToAbsent || visionModel != null) {
+      map['vision_model'] = Variable<String>(visionModel);
+    }
+    map['enable_visual_preview'] = Variable<bool>(enableVisualPreview);
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -3545,6 +3642,13 @@ class AgentEndpointsTableData extends DataClass
       projectId: projectId == null && nullToAbsent
           ? const Value.absent()
           : Value(projectId),
+      visionEndpointId: visionEndpointId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(visionEndpointId),
+      visionModel: visionModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(visionModel),
+      enableVisualPreview: Value(enableVisualPreview),
       createdAt: Value(createdAt),
     );
   }
@@ -3585,6 +3689,11 @@ class AgentEndpointsTableData extends DataClass
       extraHeadersJson: serializer.fromJson<String>(json['extraHeadersJson']),
       providerOrderJson: serializer.fromJson<String>(json['providerOrderJson']),
       projectId: serializer.fromJson<String?>(json['projectId']),
+      visionEndpointId: serializer.fromJson<String?>(json['visionEndpointId']),
+      visionModel: serializer.fromJson<String?>(json['visionModel']),
+      enableVisualPreview: serializer.fromJson<bool>(
+        json['enableVisualPreview'],
+      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -3618,6 +3727,9 @@ class AgentEndpointsTableData extends DataClass
       'extraHeadersJson': serializer.toJson<String>(extraHeadersJson),
       'providerOrderJson': serializer.toJson<String>(providerOrderJson),
       'projectId': serializer.toJson<String?>(projectId),
+      'visionEndpointId': serializer.toJson<String?>(visionEndpointId),
+      'visionModel': serializer.toJson<String?>(visionModel),
+      'enableVisualPreview': serializer.toJson<bool>(enableVisualPreview),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -3645,6 +3757,9 @@ class AgentEndpointsTableData extends DataClass
     String? extraHeadersJson,
     String? providerOrderJson,
     Value<String?> projectId = const Value.absent(),
+    Value<String?> visionEndpointId = const Value.absent(),
+    Value<String?> visionModel = const Value.absent(),
+    bool? enableVisualPreview,
     DateTime? createdAt,
   }) => AgentEndpointsTableData(
     id: id ?? this.id,
@@ -3676,6 +3791,11 @@ class AgentEndpointsTableData extends DataClass
     extraHeadersJson: extraHeadersJson ?? this.extraHeadersJson,
     providerOrderJson: providerOrderJson ?? this.providerOrderJson,
     projectId: projectId.present ? projectId.value : this.projectId,
+    visionEndpointId: visionEndpointId.present
+        ? visionEndpointId.value
+        : this.visionEndpointId,
+    visionModel: visionModel.present ? visionModel.value : this.visionModel,
+    enableVisualPreview: enableVisualPreview ?? this.enableVisualPreview,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
@@ -3730,6 +3850,15 @@ class AgentEndpointsTableData extends DataClass
           ? data.providerOrderJson.value
           : this.providerOrderJson,
       projectId: data.projectId.present ? data.projectId.value : this.projectId,
+      visionEndpointId: data.visionEndpointId.present
+          ? data.visionEndpointId.value
+          : this.visionEndpointId,
+      visionModel: data.visionModel.present
+          ? data.visionModel.value
+          : this.visionModel,
+      enableVisualPreview: data.enableVisualPreview.present
+          ? data.enableVisualPreview.value
+          : this.enableVisualPreview,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -3759,6 +3888,9 @@ class AgentEndpointsTableData extends DataClass
           ..write('extraHeadersJson: $extraHeadersJson, ')
           ..write('providerOrderJson: $providerOrderJson, ')
           ..write('projectId: $projectId, ')
+          ..write('visionEndpointId: $visionEndpointId, ')
+          ..write('visionModel: $visionModel, ')
+          ..write('enableVisualPreview: $enableVisualPreview, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -3788,6 +3920,9 @@ class AgentEndpointsTableData extends DataClass
     extraHeadersJson,
     providerOrderJson,
     projectId,
+    visionEndpointId,
+    visionModel,
+    enableVisualPreview,
     createdAt,
   ]);
   @override
@@ -3817,6 +3952,9 @@ class AgentEndpointsTableData extends DataClass
           other.extraHeadersJson == this.extraHeadersJson &&
           other.providerOrderJson == this.providerOrderJson &&
           other.projectId == this.projectId &&
+          other.visionEndpointId == this.visionEndpointId &&
+          other.visionModel == this.visionModel &&
+          other.enableVisualPreview == this.enableVisualPreview &&
           other.createdAt == this.createdAt);
 }
 
@@ -3844,6 +3982,9 @@ class AgentEndpointsTableCompanion
   final Value<String> extraHeadersJson;
   final Value<String> providerOrderJson;
   final Value<String?> projectId;
+  final Value<String?> visionEndpointId;
+  final Value<String?> visionModel;
+  final Value<bool> enableVisualPreview;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentEndpointsTableCompanion({
@@ -3869,6 +4010,9 @@ class AgentEndpointsTableCompanion
     this.extraHeadersJson = const Value.absent(),
     this.providerOrderJson = const Value.absent(),
     this.projectId = const Value.absent(),
+    this.visionEndpointId = const Value.absent(),
+    this.visionModel = const Value.absent(),
+    this.enableVisualPreview = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -3895,6 +4039,9 @@ class AgentEndpointsTableCompanion
     this.extraHeadersJson = const Value.absent(),
     this.providerOrderJson = const Value.absent(),
     this.projectId = const Value.absent(),
+    this.visionEndpointId = const Value.absent(),
+    this.visionModel = const Value.absent(),
+    this.enableVisualPreview = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -3925,6 +4072,9 @@ class AgentEndpointsTableCompanion
     Expression<String>? extraHeadersJson,
     Expression<String>? providerOrderJson,
     Expression<String>? projectId,
+    Expression<String>? visionEndpointId,
+    Expression<String>? visionModel,
+    Expression<bool>? enableVisualPreview,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -3957,6 +4107,10 @@ class AgentEndpointsTableCompanion
       if (extraHeadersJson != null) 'extra_headers_json': extraHeadersJson,
       if (providerOrderJson != null) 'provider_order_json': providerOrderJson,
       if (projectId != null) 'project_id': projectId,
+      if (visionEndpointId != null) 'vision_endpoint_id': visionEndpointId,
+      if (visionModel != null) 'vision_model': visionModel,
+      if (enableVisualPreview != null)
+        'enable_visual_preview': enableVisualPreview,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3985,6 +4139,9 @@ class AgentEndpointsTableCompanion
     Value<String>? extraHeadersJson,
     Value<String>? providerOrderJson,
     Value<String?>? projectId,
+    Value<String?>? visionEndpointId,
+    Value<String?>? visionModel,
+    Value<bool>? enableVisualPreview,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -4014,6 +4171,9 @@ class AgentEndpointsTableCompanion
       extraHeadersJson: extraHeadersJson ?? this.extraHeadersJson,
       providerOrderJson: providerOrderJson ?? this.providerOrderJson,
       projectId: projectId ?? this.projectId,
+      visionEndpointId: visionEndpointId ?? this.visionEndpointId,
+      visionModel: visionModel ?? this.visionModel,
+      enableVisualPreview: enableVisualPreview ?? this.enableVisualPreview,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -4094,6 +4254,15 @@ class AgentEndpointsTableCompanion
     if (projectId.present) {
       map['project_id'] = Variable<String>(projectId.value);
     }
+    if (visionEndpointId.present) {
+      map['vision_endpoint_id'] = Variable<String>(visionEndpointId.value);
+    }
+    if (visionModel.present) {
+      map['vision_model'] = Variable<String>(visionModel.value);
+    }
+    if (enableVisualPreview.present) {
+      map['enable_visual_preview'] = Variable<bool>(enableVisualPreview.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -4128,6 +4297,9 @@ class AgentEndpointsTableCompanion
           ..write('extraHeadersJson: $extraHeadersJson, ')
           ..write('providerOrderJson: $providerOrderJson, ')
           ..write('projectId: $projectId, ')
+          ..write('visionEndpointId: $visionEndpointId, ')
+          ..write('visionModel: $visionModel, ')
+          ..write('enableVisualPreview: $enableVisualPreview, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -10741,6 +10913,1069 @@ class MapPinsTableCompanion extends UpdateCompanion<MapPinsTableData> {
   }
 }
 
+class $OfflineMapRoutesTableTable extends OfflineMapRoutesTable
+    with TableInfo<$OfflineMapRoutesTableTable, OfflineMapRoutesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OfflineMapRoutesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _profileMeta = const VerificationMeta(
+    'profile',
+  );
+  @override
+  late final GeneratedColumn<String> profile = GeneratedColumn<String>(
+    'profile',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('driving'),
+  );
+  static const VerificationMeta _originLabelMeta = const VerificationMeta(
+    'originLabel',
+  );
+  @override
+  late final GeneratedColumn<String> originLabel = GeneratedColumn<String>(
+    'origin_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _originLatMeta = const VerificationMeta(
+    'originLat',
+  );
+  @override
+  late final GeneratedColumn<double> originLat = GeneratedColumn<double>(
+    'origin_lat',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _originLngMeta = const VerificationMeta(
+    'originLng',
+  );
+  @override
+  late final GeneratedColumn<double> originLng = GeneratedColumn<double>(
+    'origin_lng',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _destLabelMeta = const VerificationMeta(
+    'destLabel',
+  );
+  @override
+  late final GeneratedColumn<String> destLabel = GeneratedColumn<String>(
+    'dest_label',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _destLatMeta = const VerificationMeta(
+    'destLat',
+  );
+  @override
+  late final GeneratedColumn<double> destLat = GeneratedColumn<double>(
+    'dest_lat',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _destLngMeta = const VerificationMeta(
+    'destLng',
+  );
+  @override
+  late final GeneratedColumn<double> destLng = GeneratedColumn<double>(
+    'dest_lng',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _waypointsJsonMeta = const VerificationMeta(
+    'waypointsJson',
+  );
+  @override
+  late final GeneratedColumn<String> waypointsJson = GeneratedColumn<String>(
+    'waypoints_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _distanceMetersMeta = const VerificationMeta(
+    'distanceMeters',
+  );
+  @override
+  late final GeneratedColumn<double> distanceMeters = GeneratedColumn<double>(
+    'distance_meters',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _durationSecondsMeta = const VerificationMeta(
+    'durationSeconds',
+  );
+  @override
+  late final GeneratedColumn<double> durationSeconds = GeneratedColumn<double>(
+    'duration_seconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _geometryJsonMeta = const VerificationMeta(
+    'geometryJson',
+  );
+  @override
+  late final GeneratedColumn<String> geometryJson = GeneratedColumn<String>(
+    'geometry_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _stepsJsonMeta = const VerificationMeta(
+    'stepsJson',
+  );
+  @override
+  late final GeneratedColumn<String> stepsJson = GeneratedColumn<String>(
+    'steps_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _tileKeysJsonMeta = const VerificationMeta(
+    'tileKeysJson',
+  );
+  @override
+  late final GeneratedColumn<String> tileKeysJson = GeneratedColumn<String>(
+    'tile_keys_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _tileBytesMeta = const VerificationMeta(
+    'tileBytes',
+  );
+  @override
+  late final GeneratedColumn<int> tileBytes = GeneratedColumn<int>(
+    'tile_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _tileStatusMeta = const VerificationMeta(
+    'tileStatus',
+  );
+  @override
+  late final GeneratedColumn<String> tileStatus = GeneratedColumn<String>(
+    'tile_status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('none'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    profile,
+    originLabel,
+    originLat,
+    originLng,
+    destLabel,
+    destLat,
+    destLng,
+    waypointsJson,
+    distanceMeters,
+    durationSeconds,
+    geometryJson,
+    stepsJson,
+    tileKeysJson,
+    tileBytes,
+    tileStatus,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'offline_map_routes_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OfflineMapRoutesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('profile')) {
+      context.handle(
+        _profileMeta,
+        profile.isAcceptableOrUnknown(data['profile']!, _profileMeta),
+      );
+    }
+    if (data.containsKey('origin_label')) {
+      context.handle(
+        _originLabelMeta,
+        originLabel.isAcceptableOrUnknown(
+          data['origin_label']!,
+          _originLabelMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_originLabelMeta);
+    }
+    if (data.containsKey('origin_lat')) {
+      context.handle(
+        _originLatMeta,
+        originLat.isAcceptableOrUnknown(data['origin_lat']!, _originLatMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_originLatMeta);
+    }
+    if (data.containsKey('origin_lng')) {
+      context.handle(
+        _originLngMeta,
+        originLng.isAcceptableOrUnknown(data['origin_lng']!, _originLngMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_originLngMeta);
+    }
+    if (data.containsKey('dest_label')) {
+      context.handle(
+        _destLabelMeta,
+        destLabel.isAcceptableOrUnknown(data['dest_label']!, _destLabelMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_destLabelMeta);
+    }
+    if (data.containsKey('dest_lat')) {
+      context.handle(
+        _destLatMeta,
+        destLat.isAcceptableOrUnknown(data['dest_lat']!, _destLatMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_destLatMeta);
+    }
+    if (data.containsKey('dest_lng')) {
+      context.handle(
+        _destLngMeta,
+        destLng.isAcceptableOrUnknown(data['dest_lng']!, _destLngMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_destLngMeta);
+    }
+    if (data.containsKey('waypoints_json')) {
+      context.handle(
+        _waypointsJsonMeta,
+        waypointsJson.isAcceptableOrUnknown(
+          data['waypoints_json']!,
+          _waypointsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('distance_meters')) {
+      context.handle(
+        _distanceMetersMeta,
+        distanceMeters.isAcceptableOrUnknown(
+          data['distance_meters']!,
+          _distanceMetersMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_distanceMetersMeta);
+    }
+    if (data.containsKey('duration_seconds')) {
+      context.handle(
+        _durationSecondsMeta,
+        durationSeconds.isAcceptableOrUnknown(
+          data['duration_seconds']!,
+          _durationSecondsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_durationSecondsMeta);
+    }
+    if (data.containsKey('geometry_json')) {
+      context.handle(
+        _geometryJsonMeta,
+        geometryJson.isAcceptableOrUnknown(
+          data['geometry_json']!,
+          _geometryJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('steps_json')) {
+      context.handle(
+        _stepsJsonMeta,
+        stepsJson.isAcceptableOrUnknown(data['steps_json']!, _stepsJsonMeta),
+      );
+    }
+    if (data.containsKey('tile_keys_json')) {
+      context.handle(
+        _tileKeysJsonMeta,
+        tileKeysJson.isAcceptableOrUnknown(
+          data['tile_keys_json']!,
+          _tileKeysJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tile_bytes')) {
+      context.handle(
+        _tileBytesMeta,
+        tileBytes.isAcceptableOrUnknown(data['tile_bytes']!, _tileBytesMeta),
+      );
+    }
+    if (data.containsKey('tile_status')) {
+      context.handle(
+        _tileStatusMeta,
+        tileStatus.isAcceptableOrUnknown(data['tile_status']!, _tileStatusMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OfflineMapRoutesTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OfflineMapRoutesTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      profile: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}profile'],
+      )!,
+      originLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}origin_label'],
+      )!,
+      originLat: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}origin_lat'],
+      )!,
+      originLng: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}origin_lng'],
+      )!,
+      destLabel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}dest_label'],
+      )!,
+      destLat: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}dest_lat'],
+      )!,
+      destLng: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}dest_lng'],
+      )!,
+      waypointsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}waypoints_json'],
+      )!,
+      distanceMeters: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}distance_meters'],
+      )!,
+      durationSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}duration_seconds'],
+      )!,
+      geometryJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}geometry_json'],
+      )!,
+      stepsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}steps_json'],
+      )!,
+      tileKeysJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tile_keys_json'],
+      )!,
+      tileBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}tile_bytes'],
+      )!,
+      tileStatus: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tile_status'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $OfflineMapRoutesTableTable createAlias(String alias) {
+    return $OfflineMapRoutesTableTable(attachedDatabase, alias);
+  }
+}
+
+class OfflineMapRoutesTableData extends DataClass
+    implements Insertable<OfflineMapRoutesTableData> {
+  final String id;
+  final String name;
+  final String profile;
+  final String originLabel;
+  final double originLat;
+  final double originLng;
+  final String destLabel;
+  final double destLat;
+  final double destLng;
+  final String waypointsJson;
+  final double distanceMeters;
+  final double durationSeconds;
+  final String geometryJson;
+  final String stepsJson;
+  final String tileKeysJson;
+  final int tileBytes;
+  final String tileStatus;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const OfflineMapRoutesTableData({
+    required this.id,
+    required this.name,
+    required this.profile,
+    required this.originLabel,
+    required this.originLat,
+    required this.originLng,
+    required this.destLabel,
+    required this.destLat,
+    required this.destLng,
+    required this.waypointsJson,
+    required this.distanceMeters,
+    required this.durationSeconds,
+    required this.geometryJson,
+    required this.stepsJson,
+    required this.tileKeysJson,
+    required this.tileBytes,
+    required this.tileStatus,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['profile'] = Variable<String>(profile);
+    map['origin_label'] = Variable<String>(originLabel);
+    map['origin_lat'] = Variable<double>(originLat);
+    map['origin_lng'] = Variable<double>(originLng);
+    map['dest_label'] = Variable<String>(destLabel);
+    map['dest_lat'] = Variable<double>(destLat);
+    map['dest_lng'] = Variable<double>(destLng);
+    map['waypoints_json'] = Variable<String>(waypointsJson);
+    map['distance_meters'] = Variable<double>(distanceMeters);
+    map['duration_seconds'] = Variable<double>(durationSeconds);
+    map['geometry_json'] = Variable<String>(geometryJson);
+    map['steps_json'] = Variable<String>(stepsJson);
+    map['tile_keys_json'] = Variable<String>(tileKeysJson);
+    map['tile_bytes'] = Variable<int>(tileBytes);
+    map['tile_status'] = Variable<String>(tileStatus);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  OfflineMapRoutesTableCompanion toCompanion(bool nullToAbsent) {
+    return OfflineMapRoutesTableCompanion(
+      id: Value(id),
+      name: Value(name),
+      profile: Value(profile),
+      originLabel: Value(originLabel),
+      originLat: Value(originLat),
+      originLng: Value(originLng),
+      destLabel: Value(destLabel),
+      destLat: Value(destLat),
+      destLng: Value(destLng),
+      waypointsJson: Value(waypointsJson),
+      distanceMeters: Value(distanceMeters),
+      durationSeconds: Value(durationSeconds),
+      geometryJson: Value(geometryJson),
+      stepsJson: Value(stepsJson),
+      tileKeysJson: Value(tileKeysJson),
+      tileBytes: Value(tileBytes),
+      tileStatus: Value(tileStatus),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory OfflineMapRoutesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OfflineMapRoutesTableData(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      profile: serializer.fromJson<String>(json['profile']),
+      originLabel: serializer.fromJson<String>(json['originLabel']),
+      originLat: serializer.fromJson<double>(json['originLat']),
+      originLng: serializer.fromJson<double>(json['originLng']),
+      destLabel: serializer.fromJson<String>(json['destLabel']),
+      destLat: serializer.fromJson<double>(json['destLat']),
+      destLng: serializer.fromJson<double>(json['destLng']),
+      waypointsJson: serializer.fromJson<String>(json['waypointsJson']),
+      distanceMeters: serializer.fromJson<double>(json['distanceMeters']),
+      durationSeconds: serializer.fromJson<double>(json['durationSeconds']),
+      geometryJson: serializer.fromJson<String>(json['geometryJson']),
+      stepsJson: serializer.fromJson<String>(json['stepsJson']),
+      tileKeysJson: serializer.fromJson<String>(json['tileKeysJson']),
+      tileBytes: serializer.fromJson<int>(json['tileBytes']),
+      tileStatus: serializer.fromJson<String>(json['tileStatus']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'profile': serializer.toJson<String>(profile),
+      'originLabel': serializer.toJson<String>(originLabel),
+      'originLat': serializer.toJson<double>(originLat),
+      'originLng': serializer.toJson<double>(originLng),
+      'destLabel': serializer.toJson<String>(destLabel),
+      'destLat': serializer.toJson<double>(destLat),
+      'destLng': serializer.toJson<double>(destLng),
+      'waypointsJson': serializer.toJson<String>(waypointsJson),
+      'distanceMeters': serializer.toJson<double>(distanceMeters),
+      'durationSeconds': serializer.toJson<double>(durationSeconds),
+      'geometryJson': serializer.toJson<String>(geometryJson),
+      'stepsJson': serializer.toJson<String>(stepsJson),
+      'tileKeysJson': serializer.toJson<String>(tileKeysJson),
+      'tileBytes': serializer.toJson<int>(tileBytes),
+      'tileStatus': serializer.toJson<String>(tileStatus),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  OfflineMapRoutesTableData copyWith({
+    String? id,
+    String? name,
+    String? profile,
+    String? originLabel,
+    double? originLat,
+    double? originLng,
+    String? destLabel,
+    double? destLat,
+    double? destLng,
+    String? waypointsJson,
+    double? distanceMeters,
+    double? durationSeconds,
+    String? geometryJson,
+    String? stepsJson,
+    String? tileKeysJson,
+    int? tileBytes,
+    String? tileStatus,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => OfflineMapRoutesTableData(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    profile: profile ?? this.profile,
+    originLabel: originLabel ?? this.originLabel,
+    originLat: originLat ?? this.originLat,
+    originLng: originLng ?? this.originLng,
+    destLabel: destLabel ?? this.destLabel,
+    destLat: destLat ?? this.destLat,
+    destLng: destLng ?? this.destLng,
+    waypointsJson: waypointsJson ?? this.waypointsJson,
+    distanceMeters: distanceMeters ?? this.distanceMeters,
+    durationSeconds: durationSeconds ?? this.durationSeconds,
+    geometryJson: geometryJson ?? this.geometryJson,
+    stepsJson: stepsJson ?? this.stepsJson,
+    tileKeysJson: tileKeysJson ?? this.tileKeysJson,
+    tileBytes: tileBytes ?? this.tileBytes,
+    tileStatus: tileStatus ?? this.tileStatus,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  OfflineMapRoutesTableData copyWithCompanion(
+    OfflineMapRoutesTableCompanion data,
+  ) {
+    return OfflineMapRoutesTableData(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      profile: data.profile.present ? data.profile.value : this.profile,
+      originLabel: data.originLabel.present
+          ? data.originLabel.value
+          : this.originLabel,
+      originLat: data.originLat.present ? data.originLat.value : this.originLat,
+      originLng: data.originLng.present ? data.originLng.value : this.originLng,
+      destLabel: data.destLabel.present ? data.destLabel.value : this.destLabel,
+      destLat: data.destLat.present ? data.destLat.value : this.destLat,
+      destLng: data.destLng.present ? data.destLng.value : this.destLng,
+      waypointsJson: data.waypointsJson.present
+          ? data.waypointsJson.value
+          : this.waypointsJson,
+      distanceMeters: data.distanceMeters.present
+          ? data.distanceMeters.value
+          : this.distanceMeters,
+      durationSeconds: data.durationSeconds.present
+          ? data.durationSeconds.value
+          : this.durationSeconds,
+      geometryJson: data.geometryJson.present
+          ? data.geometryJson.value
+          : this.geometryJson,
+      stepsJson: data.stepsJson.present ? data.stepsJson.value : this.stepsJson,
+      tileKeysJson: data.tileKeysJson.present
+          ? data.tileKeysJson.value
+          : this.tileKeysJson,
+      tileBytes: data.tileBytes.present ? data.tileBytes.value : this.tileBytes,
+      tileStatus: data.tileStatus.present
+          ? data.tileStatus.value
+          : this.tileStatus,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineMapRoutesTableData(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('profile: $profile, ')
+          ..write('originLabel: $originLabel, ')
+          ..write('originLat: $originLat, ')
+          ..write('originLng: $originLng, ')
+          ..write('destLabel: $destLabel, ')
+          ..write('destLat: $destLat, ')
+          ..write('destLng: $destLng, ')
+          ..write('waypointsJson: $waypointsJson, ')
+          ..write('distanceMeters: $distanceMeters, ')
+          ..write('durationSeconds: $durationSeconds, ')
+          ..write('geometryJson: $geometryJson, ')
+          ..write('stepsJson: $stepsJson, ')
+          ..write('tileKeysJson: $tileKeysJson, ')
+          ..write('tileBytes: $tileBytes, ')
+          ..write('tileStatus: $tileStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    profile,
+    originLabel,
+    originLat,
+    originLng,
+    destLabel,
+    destLat,
+    destLng,
+    waypointsJson,
+    distanceMeters,
+    durationSeconds,
+    geometryJson,
+    stepsJson,
+    tileKeysJson,
+    tileBytes,
+    tileStatus,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OfflineMapRoutesTableData &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.profile == this.profile &&
+          other.originLabel == this.originLabel &&
+          other.originLat == this.originLat &&
+          other.originLng == this.originLng &&
+          other.destLabel == this.destLabel &&
+          other.destLat == this.destLat &&
+          other.destLng == this.destLng &&
+          other.waypointsJson == this.waypointsJson &&
+          other.distanceMeters == this.distanceMeters &&
+          other.durationSeconds == this.durationSeconds &&
+          other.geometryJson == this.geometryJson &&
+          other.stepsJson == this.stepsJson &&
+          other.tileKeysJson == this.tileKeysJson &&
+          other.tileBytes == this.tileBytes &&
+          other.tileStatus == this.tileStatus &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class OfflineMapRoutesTableCompanion
+    extends UpdateCompanion<OfflineMapRoutesTableData> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> profile;
+  final Value<String> originLabel;
+  final Value<double> originLat;
+  final Value<double> originLng;
+  final Value<String> destLabel;
+  final Value<double> destLat;
+  final Value<double> destLng;
+  final Value<String> waypointsJson;
+  final Value<double> distanceMeters;
+  final Value<double> durationSeconds;
+  final Value<String> geometryJson;
+  final Value<String> stepsJson;
+  final Value<String> tileKeysJson;
+  final Value<int> tileBytes;
+  final Value<String> tileStatus;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const OfflineMapRoutesTableCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.profile = const Value.absent(),
+    this.originLabel = const Value.absent(),
+    this.originLat = const Value.absent(),
+    this.originLng = const Value.absent(),
+    this.destLabel = const Value.absent(),
+    this.destLat = const Value.absent(),
+    this.destLng = const Value.absent(),
+    this.waypointsJson = const Value.absent(),
+    this.distanceMeters = const Value.absent(),
+    this.durationSeconds = const Value.absent(),
+    this.geometryJson = const Value.absent(),
+    this.stepsJson = const Value.absent(),
+    this.tileKeysJson = const Value.absent(),
+    this.tileBytes = const Value.absent(),
+    this.tileStatus = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OfflineMapRoutesTableCompanion.insert({
+    required String id,
+    required String name,
+    this.profile = const Value.absent(),
+    required String originLabel,
+    required double originLat,
+    required double originLng,
+    required String destLabel,
+    required double destLat,
+    required double destLng,
+    this.waypointsJson = const Value.absent(),
+    required double distanceMeters,
+    required double durationSeconds,
+    this.geometryJson = const Value.absent(),
+    this.stepsJson = const Value.absent(),
+    this.tileKeysJson = const Value.absent(),
+    this.tileBytes = const Value.absent(),
+    this.tileStatus = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       originLabel = Value(originLabel),
+       originLat = Value(originLat),
+       originLng = Value(originLng),
+       destLabel = Value(destLabel),
+       destLat = Value(destLat),
+       destLng = Value(destLng),
+       distanceMeters = Value(distanceMeters),
+       durationSeconds = Value(durationSeconds),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<OfflineMapRoutesTableData> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? profile,
+    Expression<String>? originLabel,
+    Expression<double>? originLat,
+    Expression<double>? originLng,
+    Expression<String>? destLabel,
+    Expression<double>? destLat,
+    Expression<double>? destLng,
+    Expression<String>? waypointsJson,
+    Expression<double>? distanceMeters,
+    Expression<double>? durationSeconds,
+    Expression<String>? geometryJson,
+    Expression<String>? stepsJson,
+    Expression<String>? tileKeysJson,
+    Expression<int>? tileBytes,
+    Expression<String>? tileStatus,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (profile != null) 'profile': profile,
+      if (originLabel != null) 'origin_label': originLabel,
+      if (originLat != null) 'origin_lat': originLat,
+      if (originLng != null) 'origin_lng': originLng,
+      if (destLabel != null) 'dest_label': destLabel,
+      if (destLat != null) 'dest_lat': destLat,
+      if (destLng != null) 'dest_lng': destLng,
+      if (waypointsJson != null) 'waypoints_json': waypointsJson,
+      if (distanceMeters != null) 'distance_meters': distanceMeters,
+      if (durationSeconds != null) 'duration_seconds': durationSeconds,
+      if (geometryJson != null) 'geometry_json': geometryJson,
+      if (stepsJson != null) 'steps_json': stepsJson,
+      if (tileKeysJson != null) 'tile_keys_json': tileKeysJson,
+      if (tileBytes != null) 'tile_bytes': tileBytes,
+      if (tileStatus != null) 'tile_status': tileStatus,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OfflineMapRoutesTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? profile,
+    Value<String>? originLabel,
+    Value<double>? originLat,
+    Value<double>? originLng,
+    Value<String>? destLabel,
+    Value<double>? destLat,
+    Value<double>? destLng,
+    Value<String>? waypointsJson,
+    Value<double>? distanceMeters,
+    Value<double>? durationSeconds,
+    Value<String>? geometryJson,
+    Value<String>? stepsJson,
+    Value<String>? tileKeysJson,
+    Value<int>? tileBytes,
+    Value<String>? tileStatus,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return OfflineMapRoutesTableCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      profile: profile ?? this.profile,
+      originLabel: originLabel ?? this.originLabel,
+      originLat: originLat ?? this.originLat,
+      originLng: originLng ?? this.originLng,
+      destLabel: destLabel ?? this.destLabel,
+      destLat: destLat ?? this.destLat,
+      destLng: destLng ?? this.destLng,
+      waypointsJson: waypointsJson ?? this.waypointsJson,
+      distanceMeters: distanceMeters ?? this.distanceMeters,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      geometryJson: geometryJson ?? this.geometryJson,
+      stepsJson: stepsJson ?? this.stepsJson,
+      tileKeysJson: tileKeysJson ?? this.tileKeysJson,
+      tileBytes: tileBytes ?? this.tileBytes,
+      tileStatus: tileStatus ?? this.tileStatus,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (profile.present) {
+      map['profile'] = Variable<String>(profile.value);
+    }
+    if (originLabel.present) {
+      map['origin_label'] = Variable<String>(originLabel.value);
+    }
+    if (originLat.present) {
+      map['origin_lat'] = Variable<double>(originLat.value);
+    }
+    if (originLng.present) {
+      map['origin_lng'] = Variable<double>(originLng.value);
+    }
+    if (destLabel.present) {
+      map['dest_label'] = Variable<String>(destLabel.value);
+    }
+    if (destLat.present) {
+      map['dest_lat'] = Variable<double>(destLat.value);
+    }
+    if (destLng.present) {
+      map['dest_lng'] = Variable<double>(destLng.value);
+    }
+    if (waypointsJson.present) {
+      map['waypoints_json'] = Variable<String>(waypointsJson.value);
+    }
+    if (distanceMeters.present) {
+      map['distance_meters'] = Variable<double>(distanceMeters.value);
+    }
+    if (durationSeconds.present) {
+      map['duration_seconds'] = Variable<double>(durationSeconds.value);
+    }
+    if (geometryJson.present) {
+      map['geometry_json'] = Variable<String>(geometryJson.value);
+    }
+    if (stepsJson.present) {
+      map['steps_json'] = Variable<String>(stepsJson.value);
+    }
+    if (tileKeysJson.present) {
+      map['tile_keys_json'] = Variable<String>(tileKeysJson.value);
+    }
+    if (tileBytes.present) {
+      map['tile_bytes'] = Variable<int>(tileBytes.value);
+    }
+    if (tileStatus.present) {
+      map['tile_status'] = Variable<String>(tileStatus.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OfflineMapRoutesTableCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('profile: $profile, ')
+          ..write('originLabel: $originLabel, ')
+          ..write('originLat: $originLat, ')
+          ..write('originLng: $originLng, ')
+          ..write('destLabel: $destLabel, ')
+          ..write('destLat: $destLat, ')
+          ..write('destLng: $destLng, ')
+          ..write('waypointsJson: $waypointsJson, ')
+          ..write('distanceMeters: $distanceMeters, ')
+          ..write('durationSeconds: $durationSeconds, ')
+          ..write('geometryJson: $geometryJson, ')
+          ..write('stepsJson: $stepsJson, ')
+          ..write('tileKeysJson: $tileKeysJson, ')
+          ..write('tileBytes: $tileBytes, ')
+          ..write('tileStatus: $tileStatus, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $MiniGamesTableTable extends MiniGamesTable
     with TableInfo<$MiniGamesTableTable, MiniGamesTableData> {
   @override
@@ -10823,6 +12058,18 @@ class $MiniGamesTableTable extends MiniGamesTable
     requiredDuringInsert: false,
     defaultValue: const Constant('{}'),
   );
+  static const VerificationMeta _configJsonMeta = const VerificationMeta(
+    'configJson',
+  );
+  @override
+  late final GeneratedColumn<String> configJson = GeneratedColumn<String>(
+    'config_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
   );
@@ -10866,6 +12113,7 @@ class $MiniGamesTableTable extends MiniGamesTable
     htmlCode,
     highScore,
     stateJson,
+    configJson,
     createdBy,
     updatedAt,
     createdAt,
@@ -10932,6 +12180,12 @@ class $MiniGamesTableTable extends MiniGamesTable
         stateJson.isAcceptableOrUnknown(data['state_json']!, _stateJsonMeta),
       );
     }
+    if (data.containsKey('config_json')) {
+      context.handle(
+        _configJsonMeta,
+        configJson.isAcceptableOrUnknown(data['config_json']!, _configJsonMeta),
+      );
+    }
     if (data.containsKey('created_by')) {
       context.handle(
         _createdByMeta,
@@ -10991,6 +12245,10 @@ class $MiniGamesTableTable extends MiniGamesTable
         DriftSqlType.string,
         data['${effectivePrefix}state_json'],
       )!,
+      configJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}config_json'],
+      )!,
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -11021,6 +12279,7 @@ class MiniGamesTableData extends DataClass
   final String htmlCode;
   final int highScore;
   final String stateJson;
+  final String configJson;
   final String createdBy;
   final DateTime updatedAt;
   final DateTime createdAt;
@@ -11032,6 +12291,7 @@ class MiniGamesTableData extends DataClass
     required this.htmlCode,
     required this.highScore,
     required this.stateJson,
+    required this.configJson,
     required this.createdBy,
     required this.updatedAt,
     required this.createdAt,
@@ -11046,6 +12306,7 @@ class MiniGamesTableData extends DataClass
     map['html_code'] = Variable<String>(htmlCode);
     map['high_score'] = Variable<int>(highScore);
     map['state_json'] = Variable<String>(stateJson);
+    map['config_json'] = Variable<String>(configJson);
     map['created_by'] = Variable<String>(createdBy);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -11061,6 +12322,7 @@ class MiniGamesTableData extends DataClass
       htmlCode: Value(htmlCode),
       highScore: Value(highScore),
       stateJson: Value(stateJson),
+      configJson: Value(configJson),
       createdBy: Value(createdBy),
       updatedAt: Value(updatedAt),
       createdAt: Value(createdAt),
@@ -11080,6 +12342,7 @@ class MiniGamesTableData extends DataClass
       htmlCode: serializer.fromJson<String>(json['htmlCode']),
       highScore: serializer.fromJson<int>(json['highScore']),
       stateJson: serializer.fromJson<String>(json['stateJson']),
+      configJson: serializer.fromJson<String>(json['configJson']),
       createdBy: serializer.fromJson<String>(json['createdBy']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -11096,6 +12359,7 @@ class MiniGamesTableData extends DataClass
       'htmlCode': serializer.toJson<String>(htmlCode),
       'highScore': serializer.toJson<int>(highScore),
       'stateJson': serializer.toJson<String>(stateJson),
+      'configJson': serializer.toJson<String>(configJson),
       'createdBy': serializer.toJson<String>(createdBy),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -11110,6 +12374,7 @@ class MiniGamesTableData extends DataClass
     String? htmlCode,
     int? highScore,
     String? stateJson,
+    String? configJson,
     String? createdBy,
     DateTime? updatedAt,
     DateTime? createdAt,
@@ -11121,6 +12386,7 @@ class MiniGamesTableData extends DataClass
     htmlCode: htmlCode ?? this.htmlCode,
     highScore: highScore ?? this.highScore,
     stateJson: stateJson ?? this.stateJson,
+    configJson: configJson ?? this.configJson,
     createdBy: createdBy ?? this.createdBy,
     updatedAt: updatedAt ?? this.updatedAt,
     createdAt: createdAt ?? this.createdAt,
@@ -11136,6 +12402,9 @@ class MiniGamesTableData extends DataClass
       htmlCode: data.htmlCode.present ? data.htmlCode.value : this.htmlCode,
       highScore: data.highScore.present ? data.highScore.value : this.highScore,
       stateJson: data.stateJson.present ? data.stateJson.value : this.stateJson,
+      configJson: data.configJson.present
+          ? data.configJson.value
+          : this.configJson,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
@@ -11152,6 +12421,7 @@ class MiniGamesTableData extends DataClass
           ..write('htmlCode: $htmlCode, ')
           ..write('highScore: $highScore, ')
           ..write('stateJson: $stateJson, ')
+          ..write('configJson: $configJson, ')
           ..write('createdBy: $createdBy, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('createdAt: $createdAt')
@@ -11168,6 +12438,7 @@ class MiniGamesTableData extends DataClass
     htmlCode,
     highScore,
     stateJson,
+    configJson,
     createdBy,
     updatedAt,
     createdAt,
@@ -11183,6 +12454,7 @@ class MiniGamesTableData extends DataClass
           other.htmlCode == this.htmlCode &&
           other.highScore == this.highScore &&
           other.stateJson == this.stateJson &&
+          other.configJson == this.configJson &&
           other.createdBy == this.createdBy &&
           other.updatedAt == this.updatedAt &&
           other.createdAt == this.createdAt);
@@ -11196,6 +12468,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
   final Value<String> htmlCode;
   final Value<int> highScore;
   final Value<String> stateJson;
+  final Value<String> configJson;
   final Value<String> createdBy;
   final Value<DateTime> updatedAt;
   final Value<DateTime> createdAt;
@@ -11208,6 +12481,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
     this.htmlCode = const Value.absent(),
     this.highScore = const Value.absent(),
     this.stateJson = const Value.absent(),
+    this.configJson = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -11221,6 +12495,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
     required String htmlCode,
     this.highScore = const Value.absent(),
     this.stateJson = const Value.absent(),
+    this.configJson = const Value.absent(),
     this.createdBy = const Value.absent(),
     required DateTime updatedAt,
     required DateTime createdAt,
@@ -11239,6 +12514,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
     Expression<String>? htmlCode,
     Expression<int>? highScore,
     Expression<String>? stateJson,
+    Expression<String>? configJson,
     Expression<String>? createdBy,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? createdAt,
@@ -11252,6 +12528,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
       if (htmlCode != null) 'html_code': htmlCode,
       if (highScore != null) 'high_score': highScore,
       if (stateJson != null) 'state_json': stateJson,
+      if (configJson != null) 'config_json': configJson,
       if (createdBy != null) 'created_by': createdBy,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (createdAt != null) 'created_at': createdAt,
@@ -11267,6 +12544,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
     Value<String>? htmlCode,
     Value<int>? highScore,
     Value<String>? stateJson,
+    Value<String>? configJson,
     Value<String>? createdBy,
     Value<DateTime>? updatedAt,
     Value<DateTime>? createdAt,
@@ -11280,6 +12558,7 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
       htmlCode: htmlCode ?? this.htmlCode,
       highScore: highScore ?? this.highScore,
       stateJson: stateJson ?? this.stateJson,
+      configJson: configJson ?? this.configJson,
       createdBy: createdBy ?? this.createdBy,
       updatedAt: updatedAt ?? this.updatedAt,
       createdAt: createdAt ?? this.createdAt,
@@ -11311,6 +12590,9 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
     if (stateJson.present) {
       map['state_json'] = Variable<String>(stateJson.value);
     }
+    if (configJson.present) {
+      map['config_json'] = Variable<String>(configJson.value);
+    }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
     }
@@ -11336,9 +12618,1348 @@ class MiniGamesTableCompanion extends UpdateCompanion<MiniGamesTableData> {
           ..write('htmlCode: $htmlCode, ')
           ..write('highScore: $highScore, ')
           ..write('stateJson: $stateJson, ')
+          ..write('configJson: $configJson, ')
           ..write('createdBy: $createdBy, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MiniGameMatchesTableTable extends MiniGameMatchesTable
+    with TableInfo<$MiniGameMatchesTableTable, MiniGameMatchesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MiniGameMatchesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _gameIdMeta = const VerificationMeta('gameId');
+  @override
+  late final GeneratedColumn<String> gameId = GeneratedColumn<String>(
+    'game_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('active'),
+  );
+  static const VerificationMeta _configJsonMeta = const VerificationMeta(
+    'configJson',
+  );
+  @override
+  late final GeneratedColumn<String> configJson = GeneratedColumn<String>(
+    'config_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _stateJsonMeta = const VerificationMeta(
+    'stateJson',
+  );
+  @override
+  late final GeneratedColumn<String> stateJson = GeneratedColumn<String>(
+    'state_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _summaryMeta = const VerificationMeta(
+    'summary',
+  );
+  @override
+  late final GeneratedColumn<String> summary = GeneratedColumn<String>(
+    'summary',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _scoreMeta = const VerificationMeta('score');
+  @override
+  late final GeneratedColumn<int> score = GeneratedColumn<int>(
+    'score',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    gameId,
+    name,
+    status,
+    configJson,
+    stateJson,
+    summary,
+    score,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'mini_game_matches_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MiniGameMatchesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('game_id')) {
+      context.handle(
+        _gameIdMeta,
+        gameId.isAcceptableOrUnknown(data['game_id']!, _gameIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_gameIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('config_json')) {
+      context.handle(
+        _configJsonMeta,
+        configJson.isAcceptableOrUnknown(data['config_json']!, _configJsonMeta),
+      );
+    }
+    if (data.containsKey('state_json')) {
+      context.handle(
+        _stateJsonMeta,
+        stateJson.isAcceptableOrUnknown(data['state_json']!, _stateJsonMeta),
+      );
+    }
+    if (data.containsKey('summary')) {
+      context.handle(
+        _summaryMeta,
+        summary.isAcceptableOrUnknown(data['summary']!, _summaryMeta),
+      );
+    }
+    if (data.containsKey('score')) {
+      context.handle(
+        _scoreMeta,
+        score.isAcceptableOrUnknown(data['score']!, _scoreMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MiniGameMatchesTableData map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MiniGameMatchesTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      gameId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}game_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      configJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}config_json'],
+      )!,
+      stateJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state_json'],
+      )!,
+      summary: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}summary'],
+      )!,
+      score: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}score'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $MiniGameMatchesTableTable createAlias(String alias) {
+    return $MiniGameMatchesTableTable(attachedDatabase, alias);
+  }
+}
+
+class MiniGameMatchesTableData extends DataClass
+    implements Insertable<MiniGameMatchesTableData> {
+  final String id;
+  final String gameId;
+  final String name;
+  final String status;
+  final String configJson;
+  final String stateJson;
+  final String summary;
+  final int score;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const MiniGameMatchesTableData({
+    required this.id,
+    required this.gameId,
+    required this.name,
+    required this.status,
+    required this.configJson,
+    required this.stateJson,
+    required this.summary,
+    required this.score,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['game_id'] = Variable<String>(gameId);
+    map['name'] = Variable<String>(name);
+    map['status'] = Variable<String>(status);
+    map['config_json'] = Variable<String>(configJson);
+    map['state_json'] = Variable<String>(stateJson);
+    map['summary'] = Variable<String>(summary);
+    map['score'] = Variable<int>(score);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  MiniGameMatchesTableCompanion toCompanion(bool nullToAbsent) {
+    return MiniGameMatchesTableCompanion(
+      id: Value(id),
+      gameId: Value(gameId),
+      name: Value(name),
+      status: Value(status),
+      configJson: Value(configJson),
+      stateJson: Value(stateJson),
+      summary: Value(summary),
+      score: Value(score),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory MiniGameMatchesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MiniGameMatchesTableData(
+      id: serializer.fromJson<String>(json['id']),
+      gameId: serializer.fromJson<String>(json['gameId']),
+      name: serializer.fromJson<String>(json['name']),
+      status: serializer.fromJson<String>(json['status']),
+      configJson: serializer.fromJson<String>(json['configJson']),
+      stateJson: serializer.fromJson<String>(json['stateJson']),
+      summary: serializer.fromJson<String>(json['summary']),
+      score: serializer.fromJson<int>(json['score']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'gameId': serializer.toJson<String>(gameId),
+      'name': serializer.toJson<String>(name),
+      'status': serializer.toJson<String>(status),
+      'configJson': serializer.toJson<String>(configJson),
+      'stateJson': serializer.toJson<String>(stateJson),
+      'summary': serializer.toJson<String>(summary),
+      'score': serializer.toJson<int>(score),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  MiniGameMatchesTableData copyWith({
+    String? id,
+    String? gameId,
+    String? name,
+    String? status,
+    String? configJson,
+    String? stateJson,
+    String? summary,
+    int? score,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => MiniGameMatchesTableData(
+    id: id ?? this.id,
+    gameId: gameId ?? this.gameId,
+    name: name ?? this.name,
+    status: status ?? this.status,
+    configJson: configJson ?? this.configJson,
+    stateJson: stateJson ?? this.stateJson,
+    summary: summary ?? this.summary,
+    score: score ?? this.score,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  MiniGameMatchesTableData copyWithCompanion(
+    MiniGameMatchesTableCompanion data,
+  ) {
+    return MiniGameMatchesTableData(
+      id: data.id.present ? data.id.value : this.id,
+      gameId: data.gameId.present ? data.gameId.value : this.gameId,
+      name: data.name.present ? data.name.value : this.name,
+      status: data.status.present ? data.status.value : this.status,
+      configJson: data.configJson.present
+          ? data.configJson.value
+          : this.configJson,
+      stateJson: data.stateJson.present ? data.stateJson.value : this.stateJson,
+      summary: data.summary.present ? data.summary.value : this.summary,
+      score: data.score.present ? data.score.value : this.score,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MiniGameMatchesTableData(')
+          ..write('id: $id, ')
+          ..write('gameId: $gameId, ')
+          ..write('name: $name, ')
+          ..write('status: $status, ')
+          ..write('configJson: $configJson, ')
+          ..write('stateJson: $stateJson, ')
+          ..write('summary: $summary, ')
+          ..write('score: $score, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    gameId,
+    name,
+    status,
+    configJson,
+    stateJson,
+    summary,
+    score,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MiniGameMatchesTableData &&
+          other.id == this.id &&
+          other.gameId == this.gameId &&
+          other.name == this.name &&
+          other.status == this.status &&
+          other.configJson == this.configJson &&
+          other.stateJson == this.stateJson &&
+          other.summary == this.summary &&
+          other.score == this.score &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class MiniGameMatchesTableCompanion
+    extends UpdateCompanion<MiniGameMatchesTableData> {
+  final Value<String> id;
+  final Value<String> gameId;
+  final Value<String> name;
+  final Value<String> status;
+  final Value<String> configJson;
+  final Value<String> stateJson;
+  final Value<String> summary;
+  final Value<int> score;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const MiniGameMatchesTableCompanion({
+    this.id = const Value.absent(),
+    this.gameId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.status = const Value.absent(),
+    this.configJson = const Value.absent(),
+    this.stateJson = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.score = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MiniGameMatchesTableCompanion.insert({
+    required String id,
+    required String gameId,
+    required String name,
+    this.status = const Value.absent(),
+    this.configJson = const Value.absent(),
+    this.stateJson = const Value.absent(),
+    this.summary = const Value.absent(),
+    this.score = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       gameId = Value(gameId),
+       name = Value(name),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<MiniGameMatchesTableData> custom({
+    Expression<String>? id,
+    Expression<String>? gameId,
+    Expression<String>? name,
+    Expression<String>? status,
+    Expression<String>? configJson,
+    Expression<String>? stateJson,
+    Expression<String>? summary,
+    Expression<int>? score,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (gameId != null) 'game_id': gameId,
+      if (name != null) 'name': name,
+      if (status != null) 'status': status,
+      if (configJson != null) 'config_json': configJson,
+      if (stateJson != null) 'state_json': stateJson,
+      if (summary != null) 'summary': summary,
+      if (score != null) 'score': score,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MiniGameMatchesTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? gameId,
+    Value<String>? name,
+    Value<String>? status,
+    Value<String>? configJson,
+    Value<String>? stateJson,
+    Value<String>? summary,
+    Value<int>? score,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return MiniGameMatchesTableCompanion(
+      id: id ?? this.id,
+      gameId: gameId ?? this.gameId,
+      name: name ?? this.name,
+      status: status ?? this.status,
+      configJson: configJson ?? this.configJson,
+      stateJson: stateJson ?? this.stateJson,
+      summary: summary ?? this.summary,
+      score: score ?? this.score,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (gameId.present) {
+      map['game_id'] = Variable<String>(gameId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (configJson.present) {
+      map['config_json'] = Variable<String>(configJson.value);
+    }
+    if (stateJson.present) {
+      map['state_json'] = Variable<String>(stateJson.value);
+    }
+    if (summary.present) {
+      map['summary'] = Variable<String>(summary.value);
+    }
+    if (score.present) {
+      map['score'] = Variable<int>(score.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MiniGameMatchesTableCompanion(')
+          ..write('id: $id, ')
+          ..write('gameId: $gameId, ')
+          ..write('name: $name, ')
+          ..write('status: $status, ')
+          ..write('configJson: $configJson, ')
+          ..write('stateJson: $stateJson, ')
+          ..write('summary: $summary, ')
+          ..write('score: $score, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ArtifactsTableTable extends ArtifactsTable
+    with TableInfo<$ArtifactsTableTable, ArtifactsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ArtifactsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _scopeMeta = const VerificationMeta('scope');
+  @override
+  late final GeneratedColumn<String> scope = GeneratedColumn<String>(
+    'scope',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('global'),
+  );
+  static const VerificationMeta _scopeIdMeta = const VerificationMeta(
+    'scopeId',
+  );
+  @override
+  late final GeneratedColumn<String> scopeId = GeneratedColumn<String>(
+    'scope_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _mimeTypeMeta = const VerificationMeta(
+    'mimeType',
+  );
+  @override
+  late final GeneratedColumn<String> mimeType = GeneratedColumn<String>(
+    'mime_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isBase64Meta = const VerificationMeta(
+    'isBase64',
+  );
+  @override
+  late final GeneratedColumn<bool> isBase64 = GeneratedColumn<bool>(
+    'is_base64',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_base64" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
+    'sizeBytes',
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _sha256Meta = const VerificationMeta('sha256');
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    scope,
+    scopeId,
+    name,
+    title,
+    description,
+    mimeType,
+    content,
+    isBase64,
+    sizeBytes,
+    sha256,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'artifacts_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ArtifactsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('scope')) {
+      context.handle(
+        _scopeMeta,
+        scope.isAcceptableOrUnknown(data['scope']!, _scopeMeta),
+      );
+    }
+    if (data.containsKey('scope_id')) {
+      context.handle(
+        _scopeIdMeta,
+        scopeId.isAcceptableOrUnknown(data['scope_id']!, _scopeIdMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mime_type')) {
+      context.handle(
+        _mimeTypeMeta,
+        mimeType.isAcceptableOrUnknown(data['mime_type']!, _mimeTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_mimeTypeMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    if (data.containsKey('is_base64')) {
+      context.handle(
+        _isBase64Meta,
+        isBase64.isAcceptableOrUnknown(data['is_base64']!, _isBase64Meta),
+      );
+    }
+    if (data.containsKey('size_bytes')) {
+      context.handle(
+        _sizeBytesMeta,
+        sizeBytes.isAcceptableOrUnknown(data['size_bytes']!, _sizeBytesMeta),
+      );
+    }
+    if (data.containsKey('sha256')) {
+      context.handle(
+        _sha256Meta,
+        sha256.isAcceptableOrUnknown(data['sha256']!, _sha256Meta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ArtifactsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ArtifactsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      scope: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}scope'],
+      )!,
+      scopeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}scope_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      mimeType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mime_type'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+      isBase64: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_base64'],
+      )!,
+      sizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size_bytes'],
+      )!,
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ArtifactsTableTable createAlias(String alias) {
+    return $ArtifactsTableTable(attachedDatabase, alias);
+  }
+}
+
+class ArtifactsTableData extends DataClass
+    implements Insertable<ArtifactsTableData> {
+  final String id;
+  final String scope;
+  final String scopeId;
+  final String name;
+  final String title;
+  final String description;
+  final String mimeType;
+  final String content;
+  final bool isBase64;
+  final int sizeBytes;
+  final String sha256;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const ArtifactsTableData({
+    required this.id,
+    required this.scope,
+    required this.scopeId,
+    required this.name,
+    required this.title,
+    required this.description,
+    required this.mimeType,
+    required this.content,
+    required this.isBase64,
+    required this.sizeBytes,
+    required this.sha256,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['scope'] = Variable<String>(scope);
+    map['scope_id'] = Variable<String>(scopeId);
+    map['name'] = Variable<String>(name);
+    map['title'] = Variable<String>(title);
+    map['description'] = Variable<String>(description);
+    map['mime_type'] = Variable<String>(mimeType);
+    map['content'] = Variable<String>(content);
+    map['is_base64'] = Variable<bool>(isBase64);
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    map['sha256'] = Variable<String>(sha256);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  ArtifactsTableCompanion toCompanion(bool nullToAbsent) {
+    return ArtifactsTableCompanion(
+      id: Value(id),
+      scope: Value(scope),
+      scopeId: Value(scopeId),
+      name: Value(name),
+      title: Value(title),
+      description: Value(description),
+      mimeType: Value(mimeType),
+      content: Value(content),
+      isBase64: Value(isBase64),
+      sizeBytes: Value(sizeBytes),
+      sha256: Value(sha256),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory ArtifactsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ArtifactsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      scope: serializer.fromJson<String>(json['scope']),
+      scopeId: serializer.fromJson<String>(json['scopeId']),
+      name: serializer.fromJson<String>(json['name']),
+      title: serializer.fromJson<String>(json['title']),
+      description: serializer.fromJson<String>(json['description']),
+      mimeType: serializer.fromJson<String>(json['mimeType']),
+      content: serializer.fromJson<String>(json['content']),
+      isBase64: serializer.fromJson<bool>(json['isBase64']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+      sha256: serializer.fromJson<String>(json['sha256']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'scope': serializer.toJson<String>(scope),
+      'scopeId': serializer.toJson<String>(scopeId),
+      'name': serializer.toJson<String>(name),
+      'title': serializer.toJson<String>(title),
+      'description': serializer.toJson<String>(description),
+      'mimeType': serializer.toJson<String>(mimeType),
+      'content': serializer.toJson<String>(content),
+      'isBase64': serializer.toJson<bool>(isBase64),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+      'sha256': serializer.toJson<String>(sha256),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  ArtifactsTableData copyWith({
+    String? id,
+    String? scope,
+    String? scopeId,
+    String? name,
+    String? title,
+    String? description,
+    String? mimeType,
+    String? content,
+    bool? isBase64,
+    int? sizeBytes,
+    String? sha256,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => ArtifactsTableData(
+    id: id ?? this.id,
+    scope: scope ?? this.scope,
+    scopeId: scopeId ?? this.scopeId,
+    name: name ?? this.name,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    mimeType: mimeType ?? this.mimeType,
+    content: content ?? this.content,
+    isBase64: isBase64 ?? this.isBase64,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+    sha256: sha256 ?? this.sha256,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  ArtifactsTableData copyWithCompanion(ArtifactsTableCompanion data) {
+    return ArtifactsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      scope: data.scope.present ? data.scope.value : this.scope,
+      scopeId: data.scopeId.present ? data.scopeId.value : this.scopeId,
+      name: data.name.present ? data.name.value : this.name,
+      title: data.title.present ? data.title.value : this.title,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
+      content: data.content.present ? data.content.value : this.content,
+      isBase64: data.isBase64.present ? data.isBase64.value : this.isBase64,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ArtifactsTableData(')
+          ..write('id: $id, ')
+          ..write('scope: $scope, ')
+          ..write('scopeId: $scopeId, ')
+          ..write('name: $name, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('content: $content, ')
+          ..write('isBase64: $isBase64, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('sha256: $sha256, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    scope,
+    scopeId,
+    name,
+    title,
+    description,
+    mimeType,
+    content,
+    isBase64,
+    sizeBytes,
+    sha256,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ArtifactsTableData &&
+          other.id == this.id &&
+          other.scope == this.scope &&
+          other.scopeId == this.scopeId &&
+          other.name == this.name &&
+          other.title == this.title &&
+          other.description == this.description &&
+          other.mimeType == this.mimeType &&
+          other.content == this.content &&
+          other.isBase64 == this.isBase64 &&
+          other.sizeBytes == this.sizeBytes &&
+          other.sha256 == this.sha256 &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
+  final Value<String> id;
+  final Value<String> scope;
+  final Value<String> scopeId;
+  final Value<String> name;
+  final Value<String> title;
+  final Value<String> description;
+  final Value<String> mimeType;
+  final Value<String> content;
+  final Value<bool> isBase64;
+  final Value<int> sizeBytes;
+  final Value<String> sha256;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const ArtifactsTableCompanion({
+    this.id = const Value.absent(),
+    this.scope = const Value.absent(),
+    this.scopeId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.title = const Value.absent(),
+    this.description = const Value.absent(),
+    this.mimeType = const Value.absent(),
+    this.content = const Value.absent(),
+    this.isBase64 = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ArtifactsTableCompanion.insert({
+    required String id,
+    this.scope = const Value.absent(),
+    this.scopeId = const Value.absent(),
+    required String name,
+    this.title = const Value.absent(),
+    this.description = const Value.absent(),
+    required String mimeType,
+    required String content,
+    this.isBase64 = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       mimeType = Value(mimeType),
+       content = Value(content),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<ArtifactsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? scope,
+    Expression<String>? scopeId,
+    Expression<String>? name,
+    Expression<String>? title,
+    Expression<String>? description,
+    Expression<String>? mimeType,
+    Expression<String>? content,
+    Expression<bool>? isBase64,
+    Expression<int>? sizeBytes,
+    Expression<String>? sha256,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (scope != null) 'scope': scope,
+      if (scopeId != null) 'scope_id': scopeId,
+      if (name != null) 'name': name,
+      if (title != null) 'title': title,
+      if (description != null) 'description': description,
+      if (mimeType != null) 'mime_type': mimeType,
+      if (content != null) 'content': content,
+      if (isBase64 != null) 'is_base64': isBase64,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (sha256 != null) 'sha256': sha256,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ArtifactsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? scope,
+    Value<String>? scopeId,
+    Value<String>? name,
+    Value<String>? title,
+    Value<String>? description,
+    Value<String>? mimeType,
+    Value<String>? content,
+    Value<bool>? isBase64,
+    Value<int>? sizeBytes,
+    Value<String>? sha256,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return ArtifactsTableCompanion(
+      id: id ?? this.id,
+      scope: scope ?? this.scope,
+      scopeId: scopeId ?? this.scopeId,
+      name: name ?? this.name,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      mimeType: mimeType ?? this.mimeType,
+      content: content ?? this.content,
+      isBase64: isBase64 ?? this.isBase64,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      sha256: sha256 ?? this.sha256,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (scope.present) {
+      map['scope'] = Variable<String>(scope.value);
+    }
+    if (scopeId.present) {
+      map['scope_id'] = Variable<String>(scopeId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (mimeType.present) {
+      map['mime_type'] = Variable<String>(mimeType.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (isBase64.present) {
+      map['is_base64'] = Variable<bool>(isBase64.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ArtifactsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('scope: $scope, ')
+          ..write('scopeId: $scopeId, ')
+          ..write('name: $name, ')
+          ..write('title: $title, ')
+          ..write('description: $description, ')
+          ..write('mimeType: $mimeType, ')
+          ..write('content: $content, ')
+          ..write('isBase64: $isBase64, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('sha256: $sha256, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -11379,7 +14000,12 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   late final $DynamicToolsTableTable dynamicToolsTable =
       $DynamicToolsTableTable(this);
   late final $MapPinsTableTable mapPinsTable = $MapPinsTableTable(this);
+  late final $OfflineMapRoutesTableTable offlineMapRoutesTable =
+      $OfflineMapRoutesTableTable(this);
   late final $MiniGamesTableTable miniGamesTable = $MiniGamesTableTable(this);
+  late final $MiniGameMatchesTableTable miniGameMatchesTable =
+      $MiniGameMatchesTableTable(this);
+  late final $ArtifactsTableTable artifactsTable = $ArtifactsTableTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -11401,7 +14027,10 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
     apiConnectorsTable,
     dynamicToolsTable,
     mapPinsTable,
+    offlineMapRoutesTable,
     miniGamesTable,
+    miniGameMatchesTable,
+    artifactsTable,
   ];
 }
 
@@ -12835,6 +15464,9 @@ typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
       Value<String> extraHeadersJson,
       Value<String> providerOrderJson,
       Value<String?> projectId,
+      Value<String?> visionEndpointId,
+      Value<String?> visionModel,
+      Value<bool> enableVisualPreview,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -12862,6 +15494,9 @@ typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
       Value<String> extraHeadersJson,
       Value<String> providerOrderJson,
       Value<String?> projectId,
+      Value<String?> visionEndpointId,
+      Value<String?> visionModel,
+      Value<bool> enableVisualPreview,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -12982,6 +15617,21 @@ class $$AgentEndpointsTableTableFilterComposer
 
   ColumnFilters<String> get projectId => $composableBuilder(
     column: $table.projectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get visionEndpointId => $composableBuilder(
+    column: $table.visionEndpointId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get visionModel => $composableBuilder(
+    column: $table.visionModel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enableVisualPreview => $composableBuilder(
+    column: $table.enableVisualPreview,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13110,6 +15760,21 @@ class $$AgentEndpointsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get visionEndpointId => $composableBuilder(
+    column: $table.visionEndpointId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get visionModel => $composableBuilder(
+    column: $table.visionModel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enableVisualPreview => $composableBuilder(
+    column: $table.enableVisualPreview,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -13219,6 +15884,21 @@ class $$AgentEndpointsTableTableAnnotationComposer
   GeneratedColumn<String> get projectId =>
       $composableBuilder(column: $table.projectId, builder: (column) => column);
 
+  GeneratedColumn<String> get visionEndpointId => $composableBuilder(
+    column: $table.visionEndpointId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get visionModel => $composableBuilder(
+    column: $table.visionModel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enableVisualPreview => $composableBuilder(
+    column: $table.enableVisualPreview,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -13288,6 +15968,9 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String> extraHeadersJson = const Value.absent(),
                 Value<String> providerOrderJson = const Value.absent(),
                 Value<String?> projectId = const Value.absent(),
+                Value<String?> visionEndpointId = const Value.absent(),
+                Value<String?> visionModel = const Value.absent(),
+                Value<bool> enableVisualPreview = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion(
@@ -13313,6 +15996,9 @@ class $$AgentEndpointsTableTableTableManager
                 extraHeadersJson: extraHeadersJson,
                 providerOrderJson: providerOrderJson,
                 projectId: projectId,
+                visionEndpointId: visionEndpointId,
+                visionModel: visionModel,
+                enableVisualPreview: enableVisualPreview,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -13340,6 +16026,9 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String> extraHeadersJson = const Value.absent(),
                 Value<String> providerOrderJson = const Value.absent(),
                 Value<String?> projectId = const Value.absent(),
+                Value<String?> visionEndpointId = const Value.absent(),
+                Value<String?> visionModel = const Value.absent(),
+                Value<bool> enableVisualPreview = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion.insert(
@@ -13365,6 +16054,9 @@ class $$AgentEndpointsTableTableTableManager
                 extraHeadersJson: extraHeadersJson,
                 providerOrderJson: providerOrderJson,
                 projectId: projectId,
+                visionEndpointId: visionEndpointId,
+                visionModel: visionModel,
+                enableVisualPreview: enableVisualPreview,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -16866,6 +19558,517 @@ typedef $$MapPinsTableTableProcessedTableManager =
       MapPinsTableData,
       PrefetchHooks Function()
     >;
+typedef $$OfflineMapRoutesTableTableCreateCompanionBuilder =
+    OfflineMapRoutesTableCompanion Function({
+      required String id,
+      required String name,
+      Value<String> profile,
+      required String originLabel,
+      required double originLat,
+      required double originLng,
+      required String destLabel,
+      required double destLat,
+      required double destLng,
+      Value<String> waypointsJson,
+      required double distanceMeters,
+      required double durationSeconds,
+      Value<String> geometryJson,
+      Value<String> stepsJson,
+      Value<String> tileKeysJson,
+      Value<int> tileBytes,
+      Value<String> tileStatus,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$OfflineMapRoutesTableTableUpdateCompanionBuilder =
+    OfflineMapRoutesTableCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> profile,
+      Value<String> originLabel,
+      Value<double> originLat,
+      Value<double> originLng,
+      Value<String> destLabel,
+      Value<double> destLat,
+      Value<double> destLng,
+      Value<String> waypointsJson,
+      Value<double> distanceMeters,
+      Value<double> durationSeconds,
+      Value<String> geometryJson,
+      Value<String> stepsJson,
+      Value<String> tileKeysJson,
+      Value<int> tileBytes,
+      Value<String> tileStatus,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$OfflineMapRoutesTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $OfflineMapRoutesTableTable> {
+  $$OfflineMapRoutesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get profile => $composableBuilder(
+    column: $table.profile,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get originLabel => $composableBuilder(
+    column: $table.originLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get originLat => $composableBuilder(
+    column: $table.originLat,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get originLng => $composableBuilder(
+    column: $table.originLng,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get destLabel => $composableBuilder(
+    column: $table.destLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get destLat => $composableBuilder(
+    column: $table.destLat,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get destLng => $composableBuilder(
+    column: $table.destLng,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get waypointsJson => $composableBuilder(
+    column: $table.waypointsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get distanceMeters => $composableBuilder(
+    column: $table.distanceMeters,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get durationSeconds => $composableBuilder(
+    column: $table.durationSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get geometryJson => $composableBuilder(
+    column: $table.geometryJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stepsJson => $composableBuilder(
+    column: $table.stepsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tileKeysJson => $composableBuilder(
+    column: $table.tileKeysJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get tileBytes => $composableBuilder(
+    column: $table.tileBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tileStatus => $composableBuilder(
+    column: $table.tileStatus,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OfflineMapRoutesTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $OfflineMapRoutesTableTable> {
+  $$OfflineMapRoutesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get profile => $composableBuilder(
+    column: $table.profile,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get originLabel => $composableBuilder(
+    column: $table.originLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get originLat => $composableBuilder(
+    column: $table.originLat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get originLng => $composableBuilder(
+    column: $table.originLng,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get destLabel => $composableBuilder(
+    column: $table.destLabel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get destLat => $composableBuilder(
+    column: $table.destLat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get destLng => $composableBuilder(
+    column: $table.destLng,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get waypointsJson => $composableBuilder(
+    column: $table.waypointsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get distanceMeters => $composableBuilder(
+    column: $table.distanceMeters,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get durationSeconds => $composableBuilder(
+    column: $table.durationSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get geometryJson => $composableBuilder(
+    column: $table.geometryJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stepsJson => $composableBuilder(
+    column: $table.stepsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tileKeysJson => $composableBuilder(
+    column: $table.tileKeysJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get tileBytes => $composableBuilder(
+    column: $table.tileBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tileStatus => $composableBuilder(
+    column: $table.tileStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OfflineMapRoutesTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $OfflineMapRoutesTableTable> {
+  $$OfflineMapRoutesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get profile =>
+      $composableBuilder(column: $table.profile, builder: (column) => column);
+
+  GeneratedColumn<String> get originLabel => $composableBuilder(
+    column: $table.originLabel,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get originLat =>
+      $composableBuilder(column: $table.originLat, builder: (column) => column);
+
+  GeneratedColumn<double> get originLng =>
+      $composableBuilder(column: $table.originLng, builder: (column) => column);
+
+  GeneratedColumn<String> get destLabel =>
+      $composableBuilder(column: $table.destLabel, builder: (column) => column);
+
+  GeneratedColumn<double> get destLat =>
+      $composableBuilder(column: $table.destLat, builder: (column) => column);
+
+  GeneratedColumn<double> get destLng =>
+      $composableBuilder(column: $table.destLng, builder: (column) => column);
+
+  GeneratedColumn<String> get waypointsJson => $composableBuilder(
+    column: $table.waypointsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get distanceMeters => $composableBuilder(
+    column: $table.distanceMeters,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get durationSeconds => $composableBuilder(
+    column: $table.durationSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get geometryJson => $composableBuilder(
+    column: $table.geometryJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get stepsJson =>
+      $composableBuilder(column: $table.stepsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get tileKeysJson => $composableBuilder(
+    column: $table.tileKeysJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get tileBytes =>
+      $composableBuilder(column: $table.tileBytes, builder: (column) => column);
+
+  GeneratedColumn<String> get tileStatus => $composableBuilder(
+    column: $table.tileStatus,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$OfflineMapRoutesTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $OfflineMapRoutesTableTable,
+          OfflineMapRoutesTableData,
+          $$OfflineMapRoutesTableTableFilterComposer,
+          $$OfflineMapRoutesTableTableOrderingComposer,
+          $$OfflineMapRoutesTableTableAnnotationComposer,
+          $$OfflineMapRoutesTableTableCreateCompanionBuilder,
+          $$OfflineMapRoutesTableTableUpdateCompanionBuilder,
+          (
+            OfflineMapRoutesTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $OfflineMapRoutesTableTable,
+              OfflineMapRoutesTableData
+            >,
+          ),
+          OfflineMapRoutesTableData,
+          PrefetchHooks Function()
+        > {
+  $$OfflineMapRoutesTableTableTableManager(
+    _$NoklyrDatabase db,
+    $OfflineMapRoutesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OfflineMapRoutesTableTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$OfflineMapRoutesTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$OfflineMapRoutesTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> profile = const Value.absent(),
+                Value<String> originLabel = const Value.absent(),
+                Value<double> originLat = const Value.absent(),
+                Value<double> originLng = const Value.absent(),
+                Value<String> destLabel = const Value.absent(),
+                Value<double> destLat = const Value.absent(),
+                Value<double> destLng = const Value.absent(),
+                Value<String> waypointsJson = const Value.absent(),
+                Value<double> distanceMeters = const Value.absent(),
+                Value<double> durationSeconds = const Value.absent(),
+                Value<String> geometryJson = const Value.absent(),
+                Value<String> stepsJson = const Value.absent(),
+                Value<String> tileKeysJson = const Value.absent(),
+                Value<int> tileBytes = const Value.absent(),
+                Value<String> tileStatus = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OfflineMapRoutesTableCompanion(
+                id: id,
+                name: name,
+                profile: profile,
+                originLabel: originLabel,
+                originLat: originLat,
+                originLng: originLng,
+                destLabel: destLabel,
+                destLat: destLat,
+                destLng: destLng,
+                waypointsJson: waypointsJson,
+                distanceMeters: distanceMeters,
+                durationSeconds: durationSeconds,
+                geometryJson: geometryJson,
+                stepsJson: stepsJson,
+                tileKeysJson: tileKeysJson,
+                tileBytes: tileBytes,
+                tileStatus: tileStatus,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String> profile = const Value.absent(),
+                required String originLabel,
+                required double originLat,
+                required double originLng,
+                required String destLabel,
+                required double destLat,
+                required double destLng,
+                Value<String> waypointsJson = const Value.absent(),
+                required double distanceMeters,
+                required double durationSeconds,
+                Value<String> geometryJson = const Value.absent(),
+                Value<String> stepsJson = const Value.absent(),
+                Value<String> tileKeysJson = const Value.absent(),
+                Value<int> tileBytes = const Value.absent(),
+                Value<String> tileStatus = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => OfflineMapRoutesTableCompanion.insert(
+                id: id,
+                name: name,
+                profile: profile,
+                originLabel: originLabel,
+                originLat: originLat,
+                originLng: originLng,
+                destLabel: destLabel,
+                destLat: destLat,
+                destLng: destLng,
+                waypointsJson: waypointsJson,
+                distanceMeters: distanceMeters,
+                durationSeconds: durationSeconds,
+                geometryJson: geometryJson,
+                stepsJson: stepsJson,
+                tileKeysJson: tileKeysJson,
+                tileBytes: tileBytes,
+                tileStatus: tileStatus,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $OfflineMapRoutesTableTable,
+                    OfflineMapRoutesTableData
+                  >(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $OfflineMapRoutesTableTable,
+                    OfflineMapRoutesTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OfflineMapRoutesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $OfflineMapRoutesTableTable,
+      OfflineMapRoutesTableData,
+      $$OfflineMapRoutesTableTableFilterComposer,
+      $$OfflineMapRoutesTableTableOrderingComposer,
+      $$OfflineMapRoutesTableTableAnnotationComposer,
+      $$OfflineMapRoutesTableTableCreateCompanionBuilder,
+      $$OfflineMapRoutesTableTableUpdateCompanionBuilder,
+      (
+        OfflineMapRoutesTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $OfflineMapRoutesTableTable,
+          OfflineMapRoutesTableData
+        >,
+      ),
+      OfflineMapRoutesTableData,
+      PrefetchHooks Function()
+    >;
 typedef $$MiniGamesTableTableCreateCompanionBuilder =
     MiniGamesTableCompanion Function({
       required String id,
@@ -16875,6 +20078,7 @@ typedef $$MiniGamesTableTableCreateCompanionBuilder =
       required String htmlCode,
       Value<int> highScore,
       Value<String> stateJson,
+      Value<String> configJson,
       Value<String> createdBy,
       required DateTime updatedAt,
       required DateTime createdAt,
@@ -16889,6 +20093,7 @@ typedef $$MiniGamesTableTableUpdateCompanionBuilder =
       Value<String> htmlCode,
       Value<int> highScore,
       Value<String> stateJson,
+      Value<String> configJson,
       Value<String> createdBy,
       Value<DateTime> updatedAt,
       Value<DateTime> createdAt,
@@ -16936,6 +20141,11 @@ class $$MiniGamesTableTableFilterComposer
 
   ColumnFilters<String> get stateJson => $composableBuilder(
     column: $table.stateJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get configJson => $composableBuilder(
+    column: $table.configJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -16999,6 +20209,11 @@ class $$MiniGamesTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get configJson => $composableBuilder(
+    column: $table.configJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -17046,6 +20261,11 @@ class $$MiniGamesTableTableAnnotationComposer
 
   GeneratedColumn<String> get stateJson =>
       $composableBuilder(column: $table.stateJson, builder: (column) => column);
+
+  GeneratedColumn<String> get configJson => $composableBuilder(
+    column: $table.configJson,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
@@ -17101,6 +20321,7 @@ class $$MiniGamesTableTableTableManager
                 Value<String> htmlCode = const Value.absent(),
                 Value<int> highScore = const Value.absent(),
                 Value<String> stateJson = const Value.absent(),
+                Value<String> configJson = const Value.absent(),
                 Value<String> createdBy = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -17113,6 +20334,7 @@ class $$MiniGamesTableTableTableManager
                 htmlCode: htmlCode,
                 highScore: highScore,
                 stateJson: stateJson,
+                configJson: configJson,
                 createdBy: createdBy,
                 updatedAt: updatedAt,
                 createdAt: createdAt,
@@ -17127,6 +20349,7 @@ class $$MiniGamesTableTableTableManager
                 required String htmlCode,
                 Value<int> highScore = const Value.absent(),
                 Value<String> stateJson = const Value.absent(),
+                Value<String> configJson = const Value.absent(),
                 Value<String> createdBy = const Value.absent(),
                 required DateTime updatedAt,
                 required DateTime createdAt,
@@ -17139,6 +20362,7 @@ class $$MiniGamesTableTableTableManager
                 htmlCode: htmlCode,
                 highScore: highScore,
                 stateJson: stateJson,
+                configJson: configJson,
                 createdBy: createdBy,
                 updatedAt: updatedAt,
                 createdAt: createdAt,
@@ -17180,6 +20404,704 @@ typedef $$MiniGamesTableTableProcessedTableManager =
         >,
       ),
       MiniGamesTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$MiniGameMatchesTableTableCreateCompanionBuilder =
+    MiniGameMatchesTableCompanion Function({
+      required String id,
+      required String gameId,
+      required String name,
+      Value<String> status,
+      Value<String> configJson,
+      Value<String> stateJson,
+      Value<String> summary,
+      Value<int> score,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$MiniGameMatchesTableTableUpdateCompanionBuilder =
+    MiniGameMatchesTableCompanion Function({
+      Value<String> id,
+      Value<String> gameId,
+      Value<String> name,
+      Value<String> status,
+      Value<String> configJson,
+      Value<String> stateJson,
+      Value<String> summary,
+      Value<int> score,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$MiniGameMatchesTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $MiniGameMatchesTableTable> {
+  $$MiniGameMatchesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get gameId => $composableBuilder(
+    column: $table.gameId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get configJson => $composableBuilder(
+    column: $table.configJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stateJson => $composableBuilder(
+    column: $table.stateJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get summary => $composableBuilder(
+    column: $table.summary,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get score => $composableBuilder(
+    column: $table.score,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MiniGameMatchesTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $MiniGameMatchesTableTable> {
+  $$MiniGameMatchesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get gameId => $composableBuilder(
+    column: $table.gameId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get configJson => $composableBuilder(
+    column: $table.configJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stateJson => $composableBuilder(
+    column: $table.stateJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get summary => $composableBuilder(
+    column: $table.summary,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get score => $composableBuilder(
+    column: $table.score,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MiniGameMatchesTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $MiniGameMatchesTableTable> {
+  $$MiniGameMatchesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get gameId =>
+      $composableBuilder(column: $table.gameId, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get configJson => $composableBuilder(
+    column: $table.configJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get stateJson =>
+      $composableBuilder(column: $table.stateJson, builder: (column) => column);
+
+  GeneratedColumn<String> get summary =>
+      $composableBuilder(column: $table.summary, builder: (column) => column);
+
+  GeneratedColumn<int> get score =>
+      $composableBuilder(column: $table.score, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$MiniGameMatchesTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $MiniGameMatchesTableTable,
+          MiniGameMatchesTableData,
+          $$MiniGameMatchesTableTableFilterComposer,
+          $$MiniGameMatchesTableTableOrderingComposer,
+          $$MiniGameMatchesTableTableAnnotationComposer,
+          $$MiniGameMatchesTableTableCreateCompanionBuilder,
+          $$MiniGameMatchesTableTableUpdateCompanionBuilder,
+          (
+            MiniGameMatchesTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $MiniGameMatchesTableTable,
+              MiniGameMatchesTableData
+            >,
+          ),
+          MiniGameMatchesTableData,
+          PrefetchHooks Function()
+        > {
+  $$MiniGameMatchesTableTableTableManager(
+    _$NoklyrDatabase db,
+    $MiniGameMatchesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MiniGameMatchesTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MiniGameMatchesTableTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$MiniGameMatchesTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> gameId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String> configJson = const Value.absent(),
+                Value<String> stateJson = const Value.absent(),
+                Value<String> summary = const Value.absent(),
+                Value<int> score = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MiniGameMatchesTableCompanion(
+                id: id,
+                gameId: gameId,
+                name: name,
+                status: status,
+                configJson: configJson,
+                stateJson: stateJson,
+                summary: summary,
+                score: score,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String gameId,
+                required String name,
+                Value<String> status = const Value.absent(),
+                Value<String> configJson = const Value.absent(),
+                Value<String> stateJson = const Value.absent(),
+                Value<String> summary = const Value.absent(),
+                Value<int> score = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => MiniGameMatchesTableCompanion.insert(
+                id: id,
+                gameId: gameId,
+                name: name,
+                status: status,
+                configJson: configJson,
+                stateJson: stateJson,
+                summary: summary,
+                score: score,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $MiniGameMatchesTableTable,
+                    MiniGameMatchesTableData
+                  >(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $MiniGameMatchesTableTable,
+                    MiniGameMatchesTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MiniGameMatchesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $MiniGameMatchesTableTable,
+      MiniGameMatchesTableData,
+      $$MiniGameMatchesTableTableFilterComposer,
+      $$MiniGameMatchesTableTableOrderingComposer,
+      $$MiniGameMatchesTableTableAnnotationComposer,
+      $$MiniGameMatchesTableTableCreateCompanionBuilder,
+      $$MiniGameMatchesTableTableUpdateCompanionBuilder,
+      (
+        MiniGameMatchesTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $MiniGameMatchesTableTable,
+          MiniGameMatchesTableData
+        >,
+      ),
+      MiniGameMatchesTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$ArtifactsTableTableCreateCompanionBuilder =
+    ArtifactsTableCompanion Function({
+      required String id,
+      Value<String> scope,
+      Value<String> scopeId,
+      required String name,
+      Value<String> title,
+      Value<String> description,
+      required String mimeType,
+      required String content,
+      Value<bool> isBase64,
+      Value<int> sizeBytes,
+      Value<String> sha256,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$ArtifactsTableTableUpdateCompanionBuilder =
+    ArtifactsTableCompanion Function({
+      Value<String> id,
+      Value<String> scope,
+      Value<String> scopeId,
+      Value<String> name,
+      Value<String> title,
+      Value<String> description,
+      Value<String> mimeType,
+      Value<String> content,
+      Value<bool> isBase64,
+      Value<int> sizeBytes,
+      Value<String> sha256,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$ArtifactsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $ArtifactsTableTable> {
+  $$ArtifactsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get scope => $composableBuilder(
+    column: $table.scope,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get scopeId => $composableBuilder(
+    column: $table.scopeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isBase64 => $composableBuilder(
+    column: $table.isBase64,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ArtifactsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $ArtifactsTableTable> {
+  $$ArtifactsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get scope => $composableBuilder(
+    column: $table.scope,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get scopeId => $composableBuilder(
+    column: $table.scopeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mimeType => $composableBuilder(
+    column: $table.mimeType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isBase64 => $composableBuilder(
+    column: $table.isBase64,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ArtifactsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $ArtifactsTableTable> {
+  $$ArtifactsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get scope =>
+      $composableBuilder(column: $table.scope, builder: (column) => column);
+
+  GeneratedColumn<String> get scopeId =>
+      $composableBuilder(column: $table.scopeId, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mimeType =>
+      $composableBuilder(column: $table.mimeType, builder: (column) => column);
+
+  GeneratedColumn<String> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<bool> get isBase64 =>
+      $composableBuilder(column: $table.isBase64, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$ArtifactsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $ArtifactsTableTable,
+          ArtifactsTableData,
+          $$ArtifactsTableTableFilterComposer,
+          $$ArtifactsTableTableOrderingComposer,
+          $$ArtifactsTableTableAnnotationComposer,
+          $$ArtifactsTableTableCreateCompanionBuilder,
+          $$ArtifactsTableTableUpdateCompanionBuilder,
+          (
+            ArtifactsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $ArtifactsTableTable,
+              ArtifactsTableData
+            >,
+          ),
+          ArtifactsTableData,
+          PrefetchHooks Function()
+        > {
+  $$ArtifactsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $ArtifactsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ArtifactsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ArtifactsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ArtifactsTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> scope = const Value.absent(),
+                Value<String> scopeId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> mimeType = const Value.absent(),
+                Value<String> content = const Value.absent(),
+                Value<bool> isBase64 = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<String> sha256 = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ArtifactsTableCompanion(
+                id: id,
+                scope: scope,
+                scopeId: scopeId,
+                name: name,
+                title: title,
+                description: description,
+                mimeType: mimeType,
+                content: content,
+                isBase64: isBase64,
+                sizeBytes: sizeBytes,
+                sha256: sha256,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> scope = const Value.absent(),
+                Value<String> scopeId = const Value.absent(),
+                required String name,
+                Value<String> title = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                required String mimeType,
+                required String content,
+                Value<bool> isBase64 = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<String> sha256 = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ArtifactsTableCompanion.insert(
+                id: id,
+                scope: scope,
+                scopeId: scopeId,
+                name: name,
+                title: title,
+                description: description,
+                mimeType: mimeType,
+                content: content,
+                isBase64: isBase64,
+                sizeBytes: sizeBytes,
+                sha256: sha256,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ArtifactsTableTable, ArtifactsTableData>(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $ArtifactsTableTable,
+                    ArtifactsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ArtifactsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $ArtifactsTableTable,
+      ArtifactsTableData,
+      $$ArtifactsTableTableFilterComposer,
+      $$ArtifactsTableTableOrderingComposer,
+      $$ArtifactsTableTableAnnotationComposer,
+      $$ArtifactsTableTableCreateCompanionBuilder,
+      $$ArtifactsTableTableUpdateCompanionBuilder,
+      (
+        ArtifactsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $ArtifactsTableTable,
+          ArtifactsTableData
+        >,
+      ),
+      ArtifactsTableData,
       PrefetchHooks Function()
     >;
 
@@ -17224,6 +21146,12 @@ class $NoklyrDatabaseManager {
       $$DynamicToolsTableTableTableManager(_db, _db.dynamicToolsTable);
   $$MapPinsTableTableTableManager get mapPinsTable =>
       $$MapPinsTableTableTableManager(_db, _db.mapPinsTable);
+  $$OfflineMapRoutesTableTableTableManager get offlineMapRoutesTable =>
+      $$OfflineMapRoutesTableTableTableManager(_db, _db.offlineMapRoutesTable);
   $$MiniGamesTableTableTableManager get miniGamesTable =>
       $$MiniGamesTableTableTableManager(_db, _db.miniGamesTable);
+  $$MiniGameMatchesTableTableTableManager get miniGameMatchesTable =>
+      $$MiniGameMatchesTableTableTableManager(_db, _db.miniGameMatchesTable);
+  $$ArtifactsTableTableTableManager get artifactsTable =>
+      $$ArtifactsTableTableTableManager(_db, _db.artifactsTable);
 }

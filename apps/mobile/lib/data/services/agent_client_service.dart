@@ -61,11 +61,23 @@ final class AgentReasoningDeltaEvent extends AgentStreamEvent {
 }
 
 /// Reasoning ("thinking") of the response, to persist with its tool calls
-/// so it can be replayed after a restart (DeepSeek, Kimi, Qwen, GLM...).
+/// so it can be replayed after a restart (DeepSeek, Kimi, Qwen, GLM, Anthropic...).
 final class AgentReasoningEvent extends AgentStreamEvent {
-  const AgentReasoningEvent({required this.field, required this.text});
+  const AgentReasoningEvent({
+    required this.field,
+    required this.text,
+    this.blocks,
+  });
   final String field;
   final String text;
+  final List<Map<String, dynamic>>? blocks;
+}
+
+/// Non-text streaming activity (tool argument streaming, SSE keepalives) used
+/// to update live progress status and keep the inactivity watchdog alive.
+final class AgentActivityEvent extends AgentStreamEvent {
+  const AgentActivityEvent(this.status);
+  final String status;
 }
 
 class AgentUsageEvent extends AgentStreamEvent {
@@ -292,6 +304,21 @@ class AgentClientService {
   // 1. Anthropic Messages API (with 3-breakpoint Prompt Caching)
   // ---------------------------------------------------------------------------
 
+  /// Recommended output token ceiling for Anthropic requests when streaming
+  /// replies, large Code Mode scripts, or extended thinking traces.
+  static int defaultAnthropicMaxTokens(AgentEndpoint endpoint) {
+    final m = (endpoint.model ?? '').toLowerCase();
+    if (m.contains('claude-3-7') ||
+        m.contains('claude-3.7') ||
+        m.contains('claude-sonnet-4') ||
+        m.contains('claude-opus-4') ||
+        m.contains('claude-haiku-4') ||
+        m.contains('claude-4')) {
+      return 16384;
+    }
+    return 8192;
+  }
+
   /// Builds the Anthropic `/v1/messages` request payload with deterministic
   /// `cache_control: {"type": "ephemeral"}` breakpoints on:
   /// (1) the last tool definition, (2) the system prompt, (3) the penultimate message.
@@ -348,13 +375,16 @@ class AgentClientService {
           messages.add({
             'role': 'user',
             'content': <Map<String, dynamic>>[
-              <String, dynamic>{'type': 'text', 'text': text},
+              if (text.trim().isNotEmpty)
+                <String, dynamic>{'type': 'text', 'text': text},
             ],
           });
         case TAssistant():
-          // One assistant turn: text + every tool call of the step, then ONE
-          // user turn with all their results (legacy rows: one call each).
+          // One assistant turn: thinking blocks (when captured) + text + every
+          // tool call of the step, then ONE user turn with all their results.
           final blocks = <Map<String, dynamic>>[
+            if (e.anthropicThinkingBlocks != null)
+              for (final tb in e.anthropicThinkingBlocks!) tb,
             if (e.text.isNotEmpty)
               <String, dynamic>{'type': 'text', 'text': e.text},
             for (final c in e.calls) toolUse(c),
@@ -400,14 +430,29 @@ class AgentClientService {
       }
     }
 
-    // Breakpoint #3: mark the penultimate message block for ephemeral prefix caching.
+    // Anthropic rejects empty `text` blocks and empty `user` message content.
+    for (final m in messages) {
+      if (m['role'] == 'user') {
+        final blocks = m['content'] as List<dynamic>;
+        if (blocks.isEmpty) {
+          blocks.add(<String, dynamic>{'type': 'text', 'text': '(empty)'});
+        }
+      }
+    }
+
+    // Breakpoint #3: mark the last non-thinking block of the penultimate message.
     if (messages.length >= 2) {
       final targetMsg = messages[messages.length - 2];
       final blocks = targetMsg['content'] as List<dynamic>;
-      if (blocks.isNotEmpty && blocks.last is Map<String, dynamic>) {
-        (blocks.last as Map<String, dynamic>)['cache_control'] = {
-          'type': 'ephemeral',
-        };
+      for (var idx = blocks.length - 1; idx >= 0; idx--) {
+        final blk = blocks[idx];
+        if (blk is Map<String, dynamic>) {
+          final blockType = blk['type']?.toString();
+          if (blockType != 'thinking' && blockType != 'redacted_thinking') {
+            blk['cache_control'] = {'type': 'ephemeral'};
+            break;
+          }
+        }
       }
     }
 
@@ -435,6 +480,7 @@ class AgentClientService {
     List<HarnessToolDefinition> tools = const [],
     List<AgentAttachment> latestAttachments = const [],
     String? systemPromptSuffix,
+    int? maxTokens,
   }) async* {
     final uri = _resolveAnthropicUri(endpoint.baseUrl);
     final request = http.Request('POST', uri)
@@ -455,6 +501,7 @@ class AgentClientService {
         tools: tools,
         latestAttachments: latestAttachments,
         systemPromptSuffix: systemPromptSuffix,
+        maxTokens: maxTokens ?? defaultAnthropicMaxTokens(endpoint),
       ),
     );
 
@@ -465,11 +512,98 @@ class AgentClientService {
       return;
     }
 
-    String? activeToolId;
-    String? activeToolName;
-    String? stopReason;
-    final activeToolInputBuf = StringBuffer();
+    final blocks = <int, _AnthropicStreamBlock>{};
+    final completedThinkingBlocks = <Map<String, dynamic>>[];
     final thinkingBuf = StringBuffer();
+    final thinkParser = ThinkTagStreamParser();
+    final rawBodyBuf = StringBuffer();
+    var activeBlockIdx = 0;
+    var sawSseData = false;
+    String? lastEventName;
+    String? stopReason;
+    var lastActivityAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+    AgentActivityEvent? throttledActivity(String label) {
+      final now = DateTime.now();
+      if (now.difference(lastActivityAt) < const Duration(milliseconds: 500)) {
+        return null;
+      }
+      lastActivityAt = now;
+      return AgentActivityEvent(label);
+    }
+
+    List<AgentStreamEvent> emitTextThroughParser(String chunk) {
+      if (chunk.isEmpty) return const [];
+      final out = <AgentStreamEvent>[];
+      for (final seg in thinkParser.addChunk(chunk)) {
+        if (seg.text.isEmpty) continue;
+        if (seg.isThinking) {
+          thinkingBuf.write(seg.text);
+          out.add(AgentReasoningDeltaEvent(field: 'thinking', delta: seg.text));
+        } else {
+          out.add(AgentTextDeltaEvent(seg.text));
+        }
+      }
+      return out;
+    }
+
+    List<AgentStreamEvent> flushParserTail() {
+      final out = <AgentStreamEvent>[];
+      for (final seg in thinkParser.flush()) {
+        if (seg.text.isEmpty) continue;
+        if (seg.isThinking) {
+          thinkingBuf.write(seg.text);
+          out.add(AgentReasoningDeltaEvent(field: 'thinking', delta: seg.text));
+        } else {
+          out.add(AgentTextDeltaEvent(seg.text));
+        }
+      }
+      return out;
+    }
+
+    void recordThinkingBlock(_AnthropicStreamBlock block) {
+      if (block.recordedThinking) return;
+      if (block.type == 'thinking') {
+        final sig = block.signatureBuf.toString();
+        if (sig.isNotEmpty) {
+          block.recordedThinking = true;
+          completedThinkingBlocks.add({
+            'type': 'thinking',
+            'thinking': block.thinkingBuf.toString(),
+            'signature': sig,
+          });
+        }
+      } else if (block.type == 'redacted_thinking') {
+        final data = block.redactedData ?? '';
+        if (data.isNotEmpty) {
+          block.recordedThinking = true;
+          completedThinkingBlocks.add({
+            'type': 'redacted_thinking',
+            'data': data,
+          });
+        }
+      }
+    }
+
+    AgentToolCallEvent? finishToolBlock(_AnthropicStreamBlock block) {
+      if (block.emittedTool ||
+          block.type != 'tool_use' ||
+          block.name == null ||
+          block.name!.isEmpty) {
+        return null;
+      }
+      block.emittedTool = true;
+      final inputStr = block.inputBuf.isNotEmpty
+          ? block.inputBuf.toString()
+          : (block.initialInput != null && block.initialInput!.isNotEmpty
+                ? jsonEncode(block.initialInput)
+                : '{}');
+      return AgentToolCallEvent(
+        toolCallId: block.id,
+        name: block.name!,
+        input: inputStr,
+      );
+    }
 
     final lineStream = response.stream
         .transform(utf8.decoder)
@@ -477,14 +611,34 @@ class AgentClientService {
 
     await for (final rawLine in lineStream) {
       final line = rawLine.trim();
-      if (!line.startsWith('data:')) continue;
+      if (line.isEmpty) {
+        lastEventName = null;
+        continue;
+      }
+      if (line.startsWith('event:')) {
+        lastEventName = line.substring(6).trim();
+        continue;
+      }
+      if (!line.startsWith('data:')) {
+        if (!sawSseData && rawBodyBuf.length < 65536) {
+          rawBodyBuf.writeln(rawLine);
+        }
+        continue;
+      }
+      sawSseData = true;
       final payload = line.substring(5).trim();
       if (payload.isEmpty || payload == '[DONE]') continue;
 
       try {
         final decoded = jsonDecode(payload);
         if (decoded is! Map<String, dynamic>) continue;
-        final type = decoded['type'] as String?;
+        final type = (decoded['type'] as String?) ?? lastEventName;
+
+        if (type == 'error' ||
+            (decoded['error'] != null && type == null)) {
+          yield AgentErrorEvent(_formatApiError(decoded['error'] ?? decoded));
+          return;
+        }
 
         switch (type) {
           case 'message_start':
@@ -503,47 +657,97 @@ class AgentClientService {
             }
 
           case 'content_block_start':
-            final block = decoded['content_block'];
-            if (block is Map<String, dynamic> && block['type'] == 'tool_use') {
-              activeToolId = block['id']?.toString();
-              activeToolName = block['name']?.toString();
-              activeToolInputBuf.clear();
+            final idx = (decoded['index'] as num?)?.toInt() ?? activeBlockIdx;
+            activeBlockIdx = idx;
+            final rawBlock = decoded['content_block'];
+            if (rawBlock is! Map<String, dynamic>) break;
+            final blockType = rawBlock['type']?.toString() ?? 'unknown';
+            final sb = _AnthropicStreamBlock(type: blockType);
+            blocks[idx] = sb;
+            if (blockType == 'tool_use') {
+              sb.id = rawBlock['id']?.toString();
+              sb.name = rawBlock['name']?.toString();
+              final initIn = rawBlock['input'];
+              if (initIn is Map<String, dynamic> && initIn.isNotEmpty) {
+                sb.initialInput = initIn;
+              }
+              yield AgentActivityEvent('Préparation de ${sb.name ?? 'outil'}…');
+            } else if (blockType == 'text') {
+              final initial = rawBlock['text']?.toString() ?? '';
+              for (final ev in emitTextThroughParser(initial)) {
+                yield ev;
+              }
+            } else if (blockType == 'thinking') {
+              final initial = rawBlock['thinking']?.toString() ?? '';
+              final sig = rawBlock['signature']?.toString() ?? '';
+              if (sig.isNotEmpty) sb.signatureBuf.write(sig);
+              if (initial.isNotEmpty) {
+                sb.thinkingBuf.write(initial);
+                thinkingBuf.write(initial);
+                yield AgentReasoningDeltaEvent(
+                  field: 'thinking',
+                  delta: initial,
+                );
+              } else {
+                final act = throttledActivity('Réflexion…');
+                if (act != null) yield act;
+              }
+            } else if (blockType == 'redacted_thinking') {
+              sb.redactedData = rawBlock['data']?.toString();
+              final act = throttledActivity('Réflexion (protégée)…');
+              if (act != null) yield act;
+            } else {
+              final act = throttledActivity('Traitement…');
+              if (act != null) yield act;
             }
 
           case 'content_block_delta':
+            final idx = (decoded['index'] as num?)?.toInt() ?? activeBlockIdx;
+            final sb = blocks.putIfAbsent(
+              idx,
+              () => _AnthropicStreamBlock(type: 'unknown'),
+            );
             final delta = decoded['delta'];
-            if (delta is Map<String, dynamic>) {
-              if (delta['type'] == 'text_delta') {
-                final text = delta['text']?.toString() ?? '';
-                if (text.isNotEmpty) yield AgentTextDeltaEvent(text);
-              } else if (delta['type'] == 'thinking_delta') {
-                final text = delta['thinking']?.toString() ?? '';
-                if (text.isNotEmpty) {
-                  thinkingBuf.write(text);
-                  yield AgentReasoningDeltaEvent(
-                    field: 'thinking',
-                    delta: text,
-                  );
-                }
-              } else if (delta['type'] == 'input_json_delta') {
-                activeToolInputBuf.write(
-                  delta['partial_json']?.toString() ?? '',
+            if (delta is! Map<String, dynamic>) break;
+            final deltaType = delta['type']?.toString();
+            if (deltaType == 'text_delta') {
+              final text = delta['text']?.toString() ?? '';
+              for (final ev in emitTextThroughParser(text)) {
+                yield ev;
+              }
+            } else if (deltaType == 'thinking_delta') {
+              final text = delta['thinking']?.toString() ?? '';
+              if (text.isNotEmpty) {
+                sb.type = 'thinking';
+                sb.thinkingBuf.write(text);
+                thinkingBuf.write(text);
+                yield AgentReasoningDeltaEvent(
+                  field: 'thinking',
+                  delta: text,
                 );
               }
+            } else if (deltaType == 'signature_delta') {
+              final sig = delta['signature']?.toString() ?? '';
+              if (sig.isNotEmpty) {
+                sb.signatureBuf.write(sig);
+                final act = throttledActivity('Réflexion…');
+                if (act != null) yield act;
+              }
+            } else if (deltaType == 'input_json_delta') {
+              sb.inputBuf.write(delta['partial_json']?.toString() ?? '');
+              final act = throttledActivity(
+                'Préparation de ${sb.name ?? 'outil'}…',
+              );
+              if (act != null) yield act;
             }
 
           case 'content_block_stop':
-            if (activeToolName != null) {
-              yield AgentToolCallEvent(
-                toolCallId: activeToolId,
-                name: activeToolName,
-                input: activeToolInputBuf.isEmpty
-                    ? '{}'
-                    : activeToolInputBuf.toString(),
-              );
-              activeToolId = null;
-              activeToolName = null;
-              activeToolInputBuf.clear();
+            final idx = (decoded['index'] as num?)?.toInt() ?? activeBlockIdx;
+            final sb = blocks[idx];
+            if (sb != null) {
+              recordThinkingBlock(sb);
+              final toolEv = finishToolBlock(sb);
+              if (toolEv != null) yield toolEv;
             }
 
           case 'message_delta':
@@ -559,48 +763,120 @@ class AgentClientService {
               );
             }
 
+          case 'ping':
+            final act = throttledActivity('En attente de la réponse…');
+            if (act != null) yield act;
+
           case 'message_stop':
-            if (activeToolName != null && stopReason == 'max_tokens') {
-              yield AgentToolCallEvent(
-                toolCallId: activeToolId,
-                name: activeToolName,
-                input: activeToolInputBuf.isEmpty
-                    ? '{}'
-                    : activeToolInputBuf.toString(),
-              );
-              activeToolId = null;
-              activeToolName = null;
-              activeToolInputBuf.clear();
+            for (final ev in flushParserTail()) {
+              yield ev;
             }
-            if (thinkingBuf.isNotEmpty) {
+            for (final sb in blocks.values) {
+              recordThinkingBlock(sb);
+              final toolEv = finishToolBlock(sb);
+              if (toolEv != null) yield toolEv;
+            }
+            if (thinkingBuf.isNotEmpty || completedThinkingBlocks.isNotEmpty) {
               yield AgentReasoningEvent(
                 field: 'thinking',
                 text: thinkingBuf.toString(),
+                blocks: completedThinkingBlocks.isEmpty
+                    ? null
+                    : List<Map<String, dynamic>>.unmodifiable(
+                        completedThinkingBlocks,
+                      ),
               );
             }
             yield AgentDoneEvent(stopReason: stopReason);
-            return;
-
-          case 'error':
-            final err = decoded['error'];
-            yield AgentErrorEvent(err?.toString() ?? 'Anthropic stream error');
             return;
         }
       } catch (_) {
         // Ignore non-JSON SSE keepalives.
       }
     }
-    if (activeToolName != null && stopReason == 'max_tokens') {
-      yield AgentToolCallEvent(
-        toolCallId: activeToolId,
-        name: activeToolName,
-        input: activeToolInputBuf.isEmpty ? '{}' : activeToolInputBuf.toString(),
-      );
+
+    // Fallback: some Anthropic-compatible proxies return HTTP 200 with a single
+    // JSON message/error object instead of text/event-stream SSE frames.
+    if (!sawSseData && rawBodyBuf.isNotEmpty) {
+      final rawText = rawBodyBuf.toString().trim();
+      try {
+        final decoded = jsonDecode(rawText);
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['error'] != null || decoded['type'] == 'error') {
+            yield AgentErrorEvent(_formatApiError(decoded['error'] ?? decoded));
+            return;
+          }
+          if (decoded['usage'] is Map<String, dynamic>) {
+            final u = decoded['usage'] as Map<String, dynamic>;
+            yield AgentUsageEvent(
+              inputTokens: (u['input_tokens'] as num?)?.toInt() ?? 0,
+              outputTokens: (u['output_tokens'] as num?)?.toInt() ?? 0,
+              cacheReadTokens:
+                  (u['cache_read_input_tokens'] as num?)?.toInt() ?? 0,
+              cacheCreationTokens:
+                  (u['cache_creation_input_tokens'] as num?)?.toInt() ?? 0,
+            );
+          }
+          final content = decoded['content'];
+          if (content is List) {
+            for (final item in content.whereType<Map<String, dynamic>>()) {
+              final bType = item['type']?.toString();
+              if (bType == 'thinking') {
+                final t = item['thinking']?.toString() ?? '';
+                final sig = item['signature']?.toString() ?? '';
+                if (t.isNotEmpty) thinkingBuf.write(t);
+                if (sig.isNotEmpty) {
+                  completedThinkingBlocks.add({
+                    'type': 'thinking',
+                    'thinking': t,
+                    'signature': sig,
+                  });
+                }
+              } else if (bType == 'redacted_thinking') {
+                final data = item['data']?.toString() ?? '';
+                if (data.isNotEmpty) {
+                  completedThinkingBlocks.add({
+                    'type': 'redacted_thinking',
+                    'data': data,
+                  });
+                }
+              } else if (bType == 'text') {
+                final t = item['text']?.toString() ?? '';
+                for (final ev in emitTextThroughParser(t)) {
+                  yield ev;
+                }
+              } else if (bType == 'tool_use') {
+                final name = item['name']?.toString() ?? '';
+                if (name.isNotEmpty) {
+                  yield AgentToolCallEvent(
+                    toolCallId: item['id']?.toString(),
+                    name: name,
+                    input: jsonEncode(item['input'] ?? const <String, dynamic>{}),
+                  );
+                }
+              }
+            }
+          }
+          stopReason ??= decoded['stop_reason']?.toString();
+        }
+      } catch (_) {}
     }
-    if (thinkingBuf.isNotEmpty) {
+
+    for (final ev in flushParserTail()) {
+      yield ev;
+    }
+    for (final sb in blocks.values) {
+      recordThinkingBlock(sb);
+      final toolEv = finishToolBlock(sb);
+      if (toolEv != null) yield toolEv;
+    }
+    if (thinkingBuf.isNotEmpty || completedThinkingBlocks.isNotEmpty) {
       yield AgentReasoningEvent(
         field: 'thinking',
         text: thinkingBuf.toString(),
+        blocks: completedThinkingBlocks.isEmpty
+            ? null
+            : List<Map<String, dynamic>>.unmodifiable(completedThinkingBlocks),
       );
     }
     yield AgentDoneEvent(stopReason: stopReason);
@@ -790,8 +1066,36 @@ class AgentClientService {
     // Accumulate streamed OpenAI tool_calls by index before emitting complete calls.
     final pendingCalls = <int, ({String id, String name, StringBuffer args})>{};
     final reasoning = StringBuffer();
+    final thinkParser = ThinkTagStreamParser();
+    final rawBodyBuf = StringBuffer();
     var reasoningField = 'reasoning_content';
+    var sawSseData = false;
     String? finishReason;
+    var lastActivityAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+    AgentActivityEvent? throttledActivity(String label) {
+      final now = DateTime.now();
+      if (now.difference(lastActivityAt) < const Duration(milliseconds: 500)) {
+        return null;
+      }
+      lastActivityAt = now;
+      return AgentActivityEvent(label);
+    }
+
+    List<AgentStreamEvent> emitOpenAiText(String chunk) {
+      if (chunk.isEmpty) return const [];
+      final out = <AgentStreamEvent>[];
+      for (final seg in thinkParser.addChunk(chunk)) {
+        if (seg.text.isEmpty) continue;
+        if (seg.isThinking) {
+          reasoning.write(seg.text);
+          out.add(AgentReasoningDeltaEvent(field: reasoningField, delta: seg.text));
+        } else {
+          out.add(AgentTextDeltaEvent(seg.text));
+        }
+      }
+      return out;
+    }
 
     final lineStream = response.stream
         .transform(utf8.decoder)
@@ -799,7 +1103,13 @@ class AgentClientService {
 
     await for (final line in lineStream) {
       final trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
+      if (!trimmed.startsWith('data:')) {
+        if (!sawSseData && rawBodyBuf.length < 65536) {
+          rawBodyBuf.writeln(line);
+        }
+        continue;
+      }
+      sawSseData = true;
       final payload = trimmed.substring(5).trim();
       if (payload.isEmpty) continue;
       if (payload == '[DONE]') break;
@@ -807,6 +1117,11 @@ class AgentClientService {
       try {
         final decoded = jsonDecode(payload);
         if (decoded is! Map<String, dynamic>) continue;
+
+        if (decoded['error'] != null) {
+          yield AgentErrorEvent(_formatApiError(decoded['error']));
+          return;
+        }
 
         final usage = decoded['usage'];
         if (usage is Map<String, dynamic>) {
@@ -839,7 +1154,9 @@ class AgentClientService {
 
         final content = delta['content'];
         if (content is String && content.isNotEmpty) {
-          yield AgentTextDeltaEvent(content);
+          for (final ev in emitOpenAiText(content)) {
+            yield ev;
+          }
         }
 
         for (final field in const ['reasoning_content', 'reasoning']) {
@@ -851,6 +1168,18 @@ class AgentClientService {
           }
         }
 
+        final details = delta['reasoning_details'];
+        if (details is List) {
+          for (final item in details.whereType<Map<String, dynamic>>()) {
+            final text = (item['text'] ?? item['summary'])?.toString() ?? '';
+            if (text.isNotEmpty) {
+              reasoning.write(text);
+              reasoningField = 'reasoning';
+              yield AgentReasoningDeltaEvent(field: 'reasoning', delta: text);
+            }
+          }
+        }
+
         final toolCalls = delta['tool_calls'];
         if (toolCalls is List) {
           for (final tc in toolCalls.whereType<Map<String, dynamic>>()) {
@@ -858,20 +1187,84 @@ class AgentClientService {
             final fn = tc['function'] as Map<String, dynamic>?;
             final existing = pendingCalls[idx];
             if (existing == null) {
+              final name = fn?['name']?.toString() ?? 'tool';
               pendingCalls[idx] = (
                 id: tc['id']?.toString() ?? 'call_$idx',
-                name: fn?['name']?.toString() ?? 'tool',
+                name: name,
                 args: StringBuffer(fn?['arguments']?.toString() ?? ''),
               );
+              final act = throttledActivity('Préparation de $name…');
+              if (act != null) yield act;
             } else {
               if (fn?['arguments'] != null) {
                 existing.args.write(fn!['arguments'].toString());
+                final act = throttledActivity(
+                  'Préparation de ${existing.name}…',
+                );
+                if (act != null) yield act;
               }
             }
           }
         }
       } catch (_) {
         continue;
+      }
+    }
+
+    if (!sawSseData && rawBodyBuf.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawBodyBuf.toString().trim());
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['error'] != null) {
+            yield AgentErrorEvent(_formatApiError(decoded['error']));
+            return;
+          }
+          final choices = decoded['choices'];
+          if (choices is List && choices.isNotEmpty) {
+            final first = choices.first as Map<String, dynamic>;
+            finishReason ??= first['finish_reason']?.toString();
+            final msg = first['message'];
+            if (msg is Map<String, dynamic>) {
+              for (final field in const ['reasoning_content', 'reasoning']) {
+                final r = msg[field];
+                if (r is String && r.isNotEmpty) {
+                  reasoning.write(r);
+                  reasoningField = field;
+                  yield AgentReasoningDeltaEvent(field: field, delta: r);
+                }
+              }
+              final text = msg['content'];
+              if (text is String && text.isNotEmpty) {
+                for (final ev in emitOpenAiText(text)) {
+                  yield ev;
+                }
+              }
+              final tcs = msg['tool_calls'];
+              if (tcs is List) {
+                for (final tc in tcs.whereType<Map<String, dynamic>>()) {
+                  final fn = tc['function'] as Map<String, dynamic>?;
+                  final name = fn?['name']?.toString() ?? 'tool';
+                  final idx = pendingCalls.length;
+                  pendingCalls[idx] = (
+                    id: tc['id']?.toString() ?? 'call_$idx',
+                    name: name,
+                    args: StringBuffer(fn?['arguments']?.toString() ?? ''),
+                  );
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (final seg in thinkParser.flush()) {
+      if (seg.text.isEmpty) continue;
+      if (seg.isThinking) {
+        reasoning.write(seg.text);
+        yield AgentReasoningDeltaEvent(field: reasoningField, delta: seg.text);
+      } else {
+        yield AgentTextDeltaEvent(seg.text);
       }
     }
 
@@ -996,6 +1389,7 @@ class AgentClientService {
     required AgentEndpoint endpoint,
     required String system,
     required String user,
+    List<AgentAttachment> attachments = const [],
   }) async {
     switch (endpoint.kind) {
       case AgentBackendKind.localOnDevice:
@@ -1020,8 +1414,16 @@ class AgentClientService {
           createdAt: DateTime.now(),
         );
         final stream = endpoint.kind == AgentBackendKind.anthropic
-            ? streamAnthropic(endpoint: ep, history: [msg])
-            : streamOpenAiCompatible(endpoint: ep, history: [msg]);
+            ? streamAnthropic(
+                endpoint: ep,
+                history: [msg],
+                latestAttachments: attachments,
+              )
+            : streamOpenAiCompatible(
+                endpoint: ep,
+                history: [msg],
+                latestAttachments: attachments,
+              );
         final buf = StringBuffer();
         await for (final ev in stream) {
           if (ev is AgentTextDeltaEvent) buf.write(ev.delta);
@@ -1595,4 +1997,37 @@ class AgentClientService {
       return null;
     }
   }
+
+  static String _formatApiError(Object? raw) {
+    if (raw is Map) {
+      final msg = raw['message']?.toString().trim();
+      final type = raw['type']?.toString().trim();
+      final code = raw['code']?.toString().trim();
+      final head = [
+        if (type != null && type.isNotEmpty) type,
+        if (code != null && code.isNotEmpty) code,
+      ].join('/');
+      if (msg != null && msg.isNotEmpty) {
+        return head.isEmpty ? msg : '$head: $msg';
+      }
+      return jsonEncode(raw);
+    }
+    final text = raw?.toString().trim() ?? '';
+    return text.isEmpty ? 'Provider stream error' : text;
+  }
+}
+
+class _AnthropicStreamBlock {
+  _AnthropicStreamBlock({required this.type});
+
+  String type;
+  String? id;
+  String? name;
+  Map<String, dynamic>? initialInput;
+  final StringBuffer inputBuf = StringBuffer();
+  final StringBuffer thinkingBuf = StringBuffer();
+  final StringBuffer signatureBuf = StringBuffer();
+  String? redactedData;
+  bool emittedTool = false;
+  bool recordedThinking = false;
 }

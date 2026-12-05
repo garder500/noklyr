@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifacts_view.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
 import 'package:noklyr/ui/features/minitools/views/dev_utils_view.dart';
 import 'package:noklyr/ui/features/minitools/views/mini_games_view.dart';
@@ -21,6 +24,7 @@ class MiniToolsHubView extends StatelessWidget {
     required this.mlKit,
     required this.dynamicToolsRepository,
     this.miniGamesRepository,
+    this.artifactsRepository,
     this.agentViewModel,
     this.nodesRepository,
   });
@@ -29,6 +33,7 @@ class MiniToolsHubView extends StatelessWidget {
   final MlKitToolsService mlKit;
   final DynamicToolsRepository dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
+  final ArtifactsRepository? artifactsRepository;
   final AgentViewModel? agentViewModel;
   final NodesRepository? nodesRepository;
 
@@ -76,9 +81,9 @@ class MiniToolsHubView extends StatelessWidget {
       ),
       _MiniToolTileData(
         icon: Icons.map_outlined,
-        badge: 'OSM · GPS',
+        badge: 'OSM · HORS LIGNE',
         title: 'Mini-Map',
-        subtitle: 'Dark OSM map, Nominatim search & saved Vault pins',
+        subtitle: 'Carte sombre, itinéraires hors ligne, GPS & pins sauvegardés',
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => MiniMapView(
@@ -111,6 +116,22 @@ class MiniToolsHubView extends StatelessWidget {
                 repository: miniGamesRepository!,
                 agentViewModel: agentViewModel!,
                 nodesRepository: nodesRepository,
+              ),
+            ),
+          ),
+        ),
+      if ((artifactsRepository ?? miniGamesRepository?.artifacts) != null)
+        _MiniToolTileData(
+          icon: Icons.layers_outlined,
+          badge: 'VAULT · GLOBAL',
+          title: 'Artifacts',
+          subtitle: 'SVG, HTML, Markdown, JSON & médias réutilisables partout',
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ArtifactsView(
+                repository:
+                    artifactsRepository ?? miniGamesRepository!.artifacts,
+                initialScope: ArtifactScope.global,
               ),
             ),
           ),

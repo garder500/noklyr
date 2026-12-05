@@ -1,15 +1,19 @@
 import 'package:drift/drift.dart';
 import 'package:noklyr/data/minigames/starter_multiplayer_game.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:uuid/uuid.dart';
 
 /// Persists AI-generated & starter HTML5/Canvas/JS Mini-Games & Mini-Apps in the Vault.
 class MiniGamesRepository {
-  MiniGamesRepository(this._db);
+  MiniGamesRepository(this._db, {ArtifactsRepository? artifactsRepository})
+      : artifacts = artifactsRepository ?? ArtifactsRepository(_db);
 
   final NoklyrDatabase _db;
+  final ArtifactsRepository artifacts;
   static const _uuid = Uuid();
+  static const int maxArtifactBytes = ArtifactsRepository.maxArtifactBytes;
 
   Future<void> ensureStarterGames() async {
     // Seed idempotent PAR TITRE exact : une seule lecture de la table, puis un
@@ -71,6 +75,8 @@ class MiniGamesRepository {
     required String description,
     String category = 'game',
     required String htmlCode,
+    String configJson = '{}',
+    String stateJson = '{}',
     String createdBy = 'AI',
   }) async {
     final id = _uuid.v4();
@@ -82,6 +88,8 @@ class MiniGamesRepository {
             description: description.trim(),
             category: Value(category == 'app' ? 'app' : 'game'),
             htmlCode: htmlCode,
+            configJson: Value(configJson),
+            stateJson: Value(stateJson),
             createdBy: Value(createdBy),
             updatedAt: now,
             createdAt: now,
@@ -93,6 +101,8 @@ class MiniGamesRepository {
       description: description.trim(),
       category: category == 'app' ? 'app' : 'game',
       htmlCode: htmlCode,
+      configJson: configJson,
+      stateJson: stateJson,
       createdBy: createdBy,
       updatedAt: now,
       createdAt: now,
@@ -111,6 +121,7 @@ class MiniGamesRepository {
         htmlCode: Value(updated.htmlCode),
         highScore: Value(updated.highScore),
         stateJson: Value(updated.stateJson),
+        configJson: Value(updated.configJson),
         updatedAt: Value(now),
       ),
     );
@@ -140,13 +151,179 @@ class MiniGamesRepository {
         .write(MiniGamesTableCompanion(stateJson: Value(stateJson)));
   }
 
+  Future<void> updateConfig(String id, String configJson) async {
+    await (_db.update(_db.miniGamesTable)..where((t) => t.id.equals(id)))
+        .write(
+      MiniGamesTableCompanion(
+        configJson: Value(configJson),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
   Future<void> deleteGame(String idOrTitle) async {
     final found = await findByIdOrTitle(idOrTitle);
     if (found == null) return;
+    await artifacts.deleteByScope(ArtifactScope.game, found.id);
+    await (_db.delete(_db.miniGameMatchesTable)
+          ..where((t) => t.gameId.equals(found.id)))
+        .go();
     await (_db.delete(_db.miniGamesTable)
           ..where((t) => t.id.equals(found.id)))
         .go();
   }
+
+  // ---------------------------------------------------------------------------
+  // Saved Matches ("plusieurs parties" per game)
+  // ---------------------------------------------------------------------------
+
+  Future<List<MiniGameMatch>> listMatches(String gameId) async {
+    final rows = await (_db.select(_db.miniGameMatchesTable)
+          ..where((t) => t.gameId.equals(gameId))
+          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)]))
+        .get();
+    return rows.map(_mapMatch).toList();
+  }
+
+  Future<Map<String, int>> countMatchesByGame() async {
+    final rows = await _db.select(_db.miniGameMatchesTable).get();
+    final counts = <String, int>{};
+    for (final r in rows) {
+      counts[r.gameId] = (counts[r.gameId] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  Future<MiniGameMatch?> getMatch(String matchId) async {
+    final row = await (_db.select(_db.miniGameMatchesTable)
+          ..where((t) => t.id.equals(matchId)))
+        .getSingleOrNull();
+    return row == null ? null : _mapMatch(row);
+  }
+
+  Future<MiniGameMatch> createMatch({
+    required String gameId,
+    required String name,
+    String status = 'active',
+    String configJson = '{}',
+    String stateJson = '{}',
+    String summary = '',
+    int score = 0,
+  }) async {
+    final id = _uuid.v4();
+    final now = DateTime.now();
+    final cleanName = name.trim().isEmpty ? 'Partie' : name.trim();
+    final cleanStatus = const {'active', 'finished', 'archived'}.contains(status)
+        ? status
+        : 'active';
+    await _db.into(_db.miniGameMatchesTable).insert(
+          MiniGameMatchesTableCompanion.insert(
+            id: id,
+            gameId: gameId,
+            name: cleanName,
+            status: Value(cleanStatus),
+            configJson: Value(configJson),
+            stateJson: Value(stateJson),
+            summary: Value(summary),
+            score: Value(score),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    return MiniGameMatch(
+      id: id,
+      gameId: gameId,
+      name: cleanName,
+      status: cleanStatus,
+      configJson: configJson,
+      stateJson: stateJson,
+      summary: summary,
+      score: score,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  Future<MiniGameMatch> updateMatch(MiniGameMatch match) async {
+    final now = DateTime.now();
+    final updated = match.copyWith(updatedAt: now);
+    await (_db.update(_db.miniGameMatchesTable)
+          ..where((t) => t.id.equals(match.id)))
+        .write(
+      MiniGameMatchesTableCompanion(
+        name: Value(updated.name),
+        status: Value(updated.status),
+        configJson: Value(updated.configJson),
+        stateJson: Value(updated.stateJson),
+        summary: Value(updated.summary),
+        score: Value(updated.score),
+        updatedAt: Value(now),
+      ),
+    );
+    return updated;
+  }
+
+  Future<void> deleteMatch(String matchId) async {
+    await (_db.delete(_db.miniGameMatchesTable)
+          ..where((t) => t.id.equals(matchId)))
+        .go();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bundled Artifacts (delegated to unified ArtifactsRepository + global scope)
+  // ---------------------------------------------------------------------------
+
+  Future<List<AppArtifact>> listArtifacts(String gameId) =>
+      artifacts.listForScope(ArtifactScope.game, gameId);
+
+  Future<List<AppArtifact>> listGlobalArtifacts() => artifacts.listGlobal();
+
+  Future<AppArtifact?> getArtifact(String gameId, String name) =>
+      artifacts.getArtifact(
+        scope: ArtifactScope.game,
+        scopeId: gameId,
+        name: name,
+      );
+
+  Future<AppArtifact> upsertArtifact({
+    required String gameId,
+    required String name,
+    required String content,
+    String? title,
+    String? description,
+    String? mimeType,
+    bool? isBase64,
+  }) async {
+    final saved = await artifacts.upsertArtifact(
+      scope: ArtifactScope.game,
+      scopeId: gameId,
+      name: name,
+      content: content,
+      title: title,
+      description: description,
+      mimeType: mimeType,
+      isBase64: isBase64,
+    );
+    await (_db.update(_db.miniGamesTable)..where((t) => t.id.equals(gameId)))
+        .write(MiniGamesTableCompanion(updatedAt: Value(saved.updatedAt)));
+    return saved;
+  }
+
+  Future<bool> deleteArtifact(String gameId, String name) async {
+    final deleted = await artifacts.deleteArtifact(
+      scope: ArtifactScope.game,
+      scopeId: gameId,
+      name: name,
+    );
+    if (deleted) {
+      await (_db.update(_db.miniGamesTable)..where((t) => t.id.equals(gameId)))
+          .write(MiniGamesTableCompanion(updatedAt: Value(DateTime.now())));
+    }
+    return deleted;
+  }
+
+  Future<Map<String, ({int count, int totalBytes})>> countArtifactsByGame() =>
+      artifacts.statsByScopeId(ArtifactScope.game);
 
   MiniGame _map(MiniGamesTableData r) => MiniGame(
         id: r.id,
@@ -156,9 +333,23 @@ class MiniGamesRepository {
         htmlCode: r.htmlCode,
         highScore: r.highScore,
         stateJson: r.stateJson,
+        configJson: r.configJson,
         createdBy: r.createdBy,
         updatedAt: r.updatedAt,
         createdAt: r.createdAt,
+      );
+
+  MiniGameMatch _mapMatch(MiniGameMatchesTableData r) => MiniGameMatch(
+        id: r.id,
+        gameId: r.gameId,
+        name: r.name,
+        status: r.status,
+        configJson: r.configJson,
+        stateJson: r.stateJson,
+        summary: r.summary,
+        score: r.score,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
       );
 
   static const _starterSnakeHtml = r'''

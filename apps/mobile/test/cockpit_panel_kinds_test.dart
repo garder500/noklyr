@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
+import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/features/cockpit/views/panel_widgets.dart';
 
@@ -20,12 +22,20 @@ void main() {
     );
   }
 
-  Future<void> pump(WidgetTester tester, DashboardPanel panel) async {
+  Future<void> pump(
+    WidgetTester tester,
+    DashboardPanel panel, {
+    ArtifactsRepository? artifactsRepository,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: DashboardPanelCard(panel: panel, onDelete: () {}),
+            child: DashboardPanelCard(
+              panel: panel,
+              artifactsRepository: artifactsRepository,
+              onDelete: () {},
+            ),
           ),
         ),
       ),
@@ -46,6 +56,9 @@ void main() {
           DashboardPanelKind.keyValue);
       expect(DashboardPanelKind.fromName('md'), DashboardPanelKind.markdown);
       expect(DashboardPanelKind.fromName('line'), DashboardPanelKind.lineChart);
+      expect(DashboardPanelKind.fromName('artifact'), DashboardPanelKind.artifact);
+      expect(DashboardPanelKind.fromName('svg'), DashboardPanelKind.artifact);
+      expect(DashboardPanelKind.fromName('html'), DashboardPanelKind.artifact);
       expect(DashboardPanelKind.fromName('inconnu'), DashboardPanelKind.kpi);
     });
   });
@@ -122,5 +135,44 @@ void main() {
     );
     expect(find.text('SERVICE'), findsOneWidget);
     expect(find.text('API'), findsOneWidget);
+  });
+
+  testWidgets('artifact panel renders metadata fallback and loads Vault global artifact',
+      (tester) async {
+    await pump(
+      tester,
+      panelOf(DashboardPanelKind.artifact, {
+        'artifact_name': 'rapport.md',
+        'note': 'Synthèse hebdomadaire',
+      }),
+    );
+    expect(find.text('ARTIFACT'), findsOneWidget);
+    expect(find.text('rapport.md'), findsOneWidget);
+    expect(find.text('Synthèse hebdomadaire'), findsOneWidget);
+
+    final db = NoklyrDatabase.memory();
+    addTearDown(db.close);
+    final artifactsRepo = ArtifactsRepository(db);
+    await tester.runAsync(() async {
+      await artifactsRepo.upsertArtifact(
+        name: 'rapport.md',
+        title: 'Rapport Hebdo',
+        content: '# État OK\nTout tourne.',
+      );
+    });
+
+    await pump(
+      tester,
+      panelOf(DashboardPanelKind.artifact, {'artifact_name': 'rapport.md'}),
+      artifactsRepository: artifactsRepo,
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    expect(find.text('Rapport Hebdo'), findsOneWidget);
+    expect(find.text('Ouvrir'), findsOneWidget);
+    expect(find.textContaining('Tout tourne.'), findsOneWidget);
   });
 }

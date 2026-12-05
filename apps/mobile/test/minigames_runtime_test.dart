@@ -1,11 +1,17 @@
+import 'dart:convert';
 import 'dart:ui' show Brightness;
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:noklyr/data/harness/code_mode/code_mode_catalog.dart';
 import 'package:noklyr/data/minigames/mini_game_ai_bridge.dart';
 import 'package:noklyr/data/minigames/mini_game_generator_service.dart';
 import 'package:noklyr/data/minigames/mini_game_validator.dart';
+import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
+import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
@@ -256,6 +262,240 @@ window.NoklyrGame?.saveScore(10);
       );
       expect(lightHtml, contains('--noklyr-bg: #F7F8FA'));
       expect(lightHtml, contains('window.NOKLYR_THEME = "light"'));
+    });
+
+    test('MiniGameBridgeInjector neutralizes double safe-area insets by default', () {
+      final bridge = MiniGameAiBridge(
+        endpointsProvider: () => const [],
+        selectedEndpointProvider: () => null,
+      );
+      final game = MiniGame(
+        id: 'g-safe',
+        title: 'Safe Test',
+        description: 'Desc',
+        htmlCode: '''<!doctype html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  nav { padding-bottom: env(safe-area-inset-bottom); margin-top: env(safe-area-inset-top, var(--t, 4px)); }
+  .bar { height: calc(56px + env(safe-area-inset-bottom, 12px)); padding-left: env(safe-area-inset-left); }
+</style>
+</head><body></body></html>''',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+
+      final neutralized = MiniGameBridgeInjector.inject(
+        game,
+        brightness: Brightness.dark,
+        aiBridge: bridge,
+      );
+      expect(neutralized, isNot(contains('viewport-fit=cover')));
+      expect(neutralized, isNot(contains('safe-area-inset-')));
+      expect(neutralized, contains('padding-bottom: 0px; margin-top: 0px;'));
+      expect(neutralized, contains('height: calc(56px + 0px); padding-left: 0px;'));
+
+      final preserved = MiniGameBridgeInjector.inject(
+        game,
+        brightness: Brightness.dark,
+        aiBridge: bridge,
+        neutralizeSafeAreaInsets: false,
+      );
+      expect(preserved, contains('viewport-fit=cover'));
+      expect(preserved, contains('env(safe-area-inset-bottom)'));
+    });
+
+    test('Validator accepts multiplayer/config/match hooks without requiring saveScore', () {
+      const multiHtml = '<!doctype html><html><head></head><body><script>window.NoklyrMultiplayer?.send({});</script></body></html>';
+      final multiReport = MiniGameValidator.validateAndRepair(multiHtml, category: 'game');
+      expect(multiReport.valid, isTrue);
+
+      const matchHtml = '<!doctype html><html><head></head><body><script>window.NoklyrGame?.matches?.create({});</script></body></html>';
+      final matchReport = MiniGameValidator.validateAndRepair(matchHtml, category: 'game');
+      expect(matchReport.valid, isTrue);
+    });
+
+    test('MiniGamesRepository supports rich configJson and multiple matches with cascade delete', () async {
+      final db = NoklyrDatabase.memory();
+      addTearDown(db.close);
+      final repo = MiniGamesRepository(db);
+
+      final created = await repo.createGame(
+        title: 'Donjon Campagne',
+        description: 'RPG tactique',
+        htmlCode: '<!doctype html><html><head></head><body><script>window.NoklyrGame?.saveMatch({});</script></body></html>',
+        configJson: '{"difficulty":"hard","maxPlayers":4}',
+      );
+      expect(created.configJson, '{"difficulty":"hard","maxPlayers":4}');
+
+      await repo.updateConfig(created.id, '{"difficulty":"nightmare"}');
+      expect((await repo.findByIdOrTitle(created.id))?.configJson, '{"difficulty":"nightmare"}');
+
+      final m1 = await repo.createMatch(
+        gameId: created.id,
+        name: 'Aventure Solo',
+        configJson: '{"mode":"solo"}',
+        stateJson: '{"floor":3}',
+        summary: 'Étage 3',
+        score: 120,
+      );
+      final m2 = await repo.createMatch(
+        gameId: created.id,
+        name: 'Soirée Multi',
+        status: 'finished',
+        summary: 'Victoire',
+        score: 500,
+      );
+      expect(await repo.countMatchesByGame(), {created.id: 2});
+      final matches = await repo.listMatches(created.id);
+      expect(matches.map((m) => m.id).toSet(), {m1.id, m2.id});
+
+      final m1Updated = await repo.updateMatch(m1.copyWith(stateJson: '{"floor":4}', summary: 'Étage 4'));
+      expect((await repo.getMatch(m1.id))?.stateJson, '{"floor":4}');
+      expect(m1Updated.summary, 'Étage 4');
+
+      final ai = MiniGameAiBridge(
+        endpointsProvider: () => [localEp],
+        selectedEndpointProvider: () => localEp,
+      );
+      final injected = MiniGameBridgeInjector.inject(
+        (await repo.findByIdOrTitle(created.id))!,
+        brightness: Brightness.dark,
+        aiBridge: ai,
+        activeMatch: m1Updated,
+        matches: [m1Updated, m2],
+      );
+      expect(injected, contains('window.NOKLYR_GAME_CONFIG = {"difficulty":"nightmare"}'));
+      expect(injected, contains('window.NOKLYR_ACTIVE_MATCH'));
+      expect(injected, contains('"floor":4'));
+      expect(injected, contains('window.NOKLYR_MATCHES'));
+
+      await repo.deleteMatch(m2.id);
+      expect(await repo.countMatchesByGame(), {created.id: 1});
+
+      await repo.deleteGame(created.id);
+      expect(await repo.listMatches(created.id), isEmpty);
+    });
+
+    test('LocalToolsRegistry exposes read, patch (atomic + guards), matches & Code Mode routes', () async {
+      final db = NoklyrDatabase.memory();
+      addTearDown(db.close);
+      final miniRepo = MiniGamesRepository(db);
+      final registry = LocalToolsRegistry(
+        nodesRepository: NodesRepository(database: db),
+        storageRepository: StorageRepository(database: db),
+        agentRepository: AgentRepository(database: db),
+        miniGamesRepository: miniRepo,
+      );
+      final ep = AgentEndpoint(
+        id: 'ep',
+        label: 'A',
+        baseUrl: 'https://api.anthropic.com',
+        kind: AgentBackendKind.anthropic,
+        createdAt: DateTime(2026),
+      );
+      final tools = await registry.buildToolCatalog(ep);
+      final names = tools.map((t) => t.name).toSet();
+      expect(names, containsAll([
+        'noklyr_list_minigames',
+        'noklyr_read_minigame',
+        'noklyr_create_minigame',
+        'noklyr_patch_minigame',
+        'noklyr_update_minigame',
+        'noklyr_delete_minigame',
+        'noklyr_minigame_matches',
+      ]));
+
+      final bindings = CodeModeCatalog.buildBindings(tools);
+      expect(
+        bindings.map((b) => b.sdkPath),
+        containsAll(['noklyr.minigames.read', 'noklyr.minigames.patch', 'noklyr.minigames.matches']),
+      );
+
+      HarnessToolDefinition toolNamed(String n) => tools.firstWhere((t) => t.name == n);
+
+      final createRes = jsonDecode(await registry.executeTool(toolNamed('noklyr_create_minigame'), {
+        'title': 'Loup-Garou',
+        'description': 'Jeu de rôles multi',
+        'config_json': {'roles': ['loup', 'voyante'], 'daySeconds': 90},
+        'html_code': '<!doctype html>\n<html><head></head><body>\n<h1>V1</h1>\n<button>Action</button>\n<button>Action</button>\n<script>window.NoklyrMultiplayer?.send({});</script>\n</body></html>',
+      })) as Map<String, dynamic>;
+      expect(createRes['status'], 'created');
+
+      // Locate with search, then read the surrounding line slice cleanly
+      final searchRes = jsonDecode(await registry.executeTool(toolNamed('noklyr_read_minigame'), {
+        'id_or_title': 'Loup-Garou',
+        'include_html': false,
+        'search': 'V1',
+      })) as Map<String, dynamic>;
+      final hitLine = ((searchRes['search_hits'] as List).single as Map)['line'] as int;
+
+      final readRes = jsonDecode(await registry.executeTool(toolNamed('noklyr_read_minigame'), {
+        'id_or_title': 'Loup-Garou',
+        'start_line': hitLine - 1,
+        'end_line': hitLine + 1,
+      })) as Map<String, dynamic>;
+      expect(readRes['start_line'], hitLine - 1);
+      expect(readRes['end_line'], hitLine + 1);
+      expect(readRes['html_code'], contains('<h1>V1</h1>'));
+
+      // Ambiguous patch fails safely
+      final ambRes = await registry.executeTool(toolNamed('noklyr_patch_minigame'), {
+        'id_or_title': 'Loup-Garou',
+        'search': '<button>Action</button>',
+        'replace': '<button>Vote</button>',
+      });
+      expect(ambRes, contains('matched 2 occurrences'));
+
+      // Multi-edit atomic patch + config update succeeds
+      final patchRes = jsonDecode(await registry.executeTool(toolNamed('noklyr_patch_minigame'), {
+        'id_or_title': 'Loup-Garou',
+        'edits': [
+          {'search': '<h1>V1</h1>', 'replace': '<h1>V2</h1>'},
+          {'search': '<button>Action</button>', 'replace': '<button>Jouer</button>', 'replace_all': true},
+        ],
+        'config_json': '{"roles":["loup","voyante","sorciere"],"daySeconds":120}',
+      })) as Map<String, dynamic>;
+      expect(patchRes['status'], 'patched');
+      expect(patchRes['applied_edits'], 2);
+
+      // Manage multiple matches via tool
+      final mCreate = jsonDecode(await registry.executeTool(toolNamed('noklyr_minigame_matches'), {
+        'id_or_title': 'Loup-Garou',
+        'action': 'create',
+        'name': 'Soirée Vendredi',
+        'state_json': {'night': 1, 'alive': 6},
+        'summary': 'Nuit 1 · 6 joueurs',
+        'score': 1,
+      })) as Map<String, dynamic>;
+      expect(mCreate['status'], 'created');
+      final matchId = (mCreate['match'] as Map)['id'] as String;
+
+      final listGames = jsonDecode(await registry.executeTool(toolNamed('noklyr_list_minigames'), {})) as List;
+      final lg = listGames.firstWhere((e) => e['title'] == 'Loup-Garou') as Map;
+      expect(lg['matches_count'], 1);
+      expect(lg['has_config'], isTrue);
+
+      final mUpdate = jsonDecode(await registry.executeTool(toolNamed('noklyr_minigame_matches'), {
+        'id_or_title': 'Loup-Garou',
+        'action': 'update',
+        'match_id': matchId,
+        'status': 'finished',
+        'summary': 'Village gagnant',
+      })) as Map<String, dynamic>;
+      expect((mUpdate['match'] as Map)['status'], 'finished');
+
+      final mList = jsonDecode(await registry.executeTool(toolNamed('noklyr_minigame_matches'), {
+        'id_or_title': 'Loup-Garou',
+        'action': 'list',
+      })) as List;
+      expect(mList, hasLength(1));
+
+      final mDel = jsonDecode(await registry.executeTool(toolNamed('noklyr_minigame_matches'), {
+        'id_or_title': 'Loup-Garou',
+        'action': 'delete',
+        'match_id': matchId,
+      })) as Map<String, dynamic>;
+      expect(mDel['status'], 'deleted');
     });
   });
 }

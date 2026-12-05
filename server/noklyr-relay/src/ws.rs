@@ -183,6 +183,13 @@ fn dispatch(relay: &Relay, room_id: &str, session: &Session, frame: &Value) -> b
     if kind == "bye" {
         return false;
     }
+    if kind == "rename" {
+        if let Session::Guest { id, conn } = session {
+            let name = frame.get("name").and_then(Value::as_str).unwrap_or_default();
+            relay.rename_guest(room_id, id, *conn, name);
+        }
+        return true;
+    }
     if kind != "msg" {
         return true;
     }

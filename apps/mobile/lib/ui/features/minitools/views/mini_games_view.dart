@@ -58,6 +58,8 @@ class _MiniGamesViewState extends State<MiniGamesView> {
   final _generatorService = MiniGameGeneratorService();
 
   List<MiniGame> _games = const [];
+  Map<String, int> _matchCounts = const {};
+  Map<String, ({int count, int totalBytes})> _artifactStats = const {};
   bool _loading = true;
   bool _generating = false;
   String? _error;
@@ -71,9 +73,13 @@ class _MiniGamesViewState extends State<MiniGamesView> {
   Future<void> _load() async {
     await widget.repository.ensureStarterGames();
     final list = await widget.repository.listGames();
+    final counts = await widget.repository.countMatchesByGame();
+    final artifactStats = await widget.repository.countArtifactsByGame();
     if (mounted) {
       setState(() {
         _games = list;
+        _matchCounts = counts;
+        _artifactStats = artifactStats;
         _loading = false;
       });
     }
@@ -219,7 +225,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
     }
   }
 
-  Future<void> _playGame(MiniGame game) async {
+  Future<void> _playGame(MiniGame game, {String? matchId}) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MiniGamePlayerView(
@@ -227,10 +233,144 @@ class _MiniGamesViewState extends State<MiniGamesView> {
           repository: widget.repository,
           agentViewModel: widget.agentViewModel,
           nodesRepository: widget.nodesRepository,
+          initialMatchId: matchId,
         ),
       ),
     );
     await _load();
+  }
+
+  Future<void> _openQuickMatchesSheet(MiniGame game) async {
+    var matches = await widget.repository.listMatches(game.id);
+    if (!mounted) return;
+    await showNoklyrSheet<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          Future<void> startFreshMatch() async {
+            final created = await widget.repository.createMatch(
+              gameId: game.id,
+              name: 'Partie ${matches.length + 1}',
+              configJson: game.configJson,
+            );
+            if (!ctx.mounted) return;
+            Navigator.of(ctx).pop();
+            await _playGame(game, matchId: created.id);
+          }
+
+          return SizedBox(
+            height: 380,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: NoklyrSectionHeader(
+                        title: '${game.title} · Parties (${matches.length})',
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: startFreshMatch,
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('Nouvelle'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: matches.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Aucune partie enregistrée.\nAppuyez sur « Nouvelle » pour démarrer une partie dédiée.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: matches.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) {
+                            final m = matches[i];
+                            return NoklyrSurfaceCard(
+                              onTap: () async {
+                                Navigator.of(ctx).pop();
+                                await _playGame(game, matchId: m.id);
+                              },
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.play_arrow, size: 19),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          m.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (m.summary.trim().isNotEmpty ||
+                                            m.score > 0)
+                                          Text(
+                                            [
+                                              if (m.score > 0)
+                                                'Score ${m.score}',
+                                              if (m.summary.trim().isNotEmpty)
+                                                m.summary.trim(),
+                                            ].join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: NoklyrTheme.monoStyle(
+                                              ctx,
+                                              fontSize: 10.5,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  NoklyrStatusPill(
+                                    label: m.status == 'finished'
+                                        ? 'TERMINÉE'
+                                        : m.status == 'archived'
+                                        ? 'ARCHIVÉE'
+                                        : 'ACTIVE',
+                                    tone: m.status == 'active'
+                                        ? NoklyrTone.success
+                                        : NoklyrTone.neutral,
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Supprimer',
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                    ),
+                                    onPressed: () async {
+                                      await widget.repository.deleteMatch(m.id);
+                                      matches = await widget.repository
+                                          .listMatches(game.id);
+                                      if (ctx.mounted) setSheetState(() {});
+                                      await _load();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -300,90 +440,119 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                     const SizedBox(height: 12),
                   ],
                   for (final g in _games) ...[
-                    NoklyrSurfaceCard(
-                      onTap: () => _playGame(g),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: sem.surfaceElevated,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: cs.outline),
-                            ),
-                            child: Icon(
-                              g.category == 'app'
-                                  ? Icons.widgets_outlined
-                                  : Icons.sports_esports_outlined,
-                              size: 20,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                    Builder(
+                      builder: (context) {
+                        final matchCount = _matchCounts[g.id] ?? 0;
+                        return NoklyrSurfaceCard(
+                          onTap: () => _playGame(g),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: sem.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: cs.outline),
+                                ),
+                                child: Icon(
+                                  g.category == 'app'
+                                      ? Icons.widgets_outlined
+                                      : Icons.sports_esports_outlined,
+                                  size: 20,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Expanded(
-                                      child: Text(
-                                        g.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: cs.onSurface,
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            g.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: cs.onSurface,
+                                            ),
+                                          ),
                                         ),
+                                        const SizedBox(width: 6),
+                                        if ((_artifactStats[g.id]?.count ?? 0) > 0) ...[
+                                          NoklyrStatusPill(
+                                            label:
+                                                '${_artifactStats[g.id]!.count} asset${_artifactStats[g.id]!.count > 1 ? 's' : ''}',
+                                            tone: NoklyrTone.info,
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        if (matchCount > 0) ...[
+                                          NoklyrStatusPill(
+                                            label:
+                                                '$matchCount partie${matchCount > 1 ? 's' : ''}',
+                                            tone: NoklyrTone.accent,
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        NoklyrStatusPill(
+                                          label: g.category == 'app'
+                                              ? 'APP'
+                                              : 'TOP ${g.highScore}',
+                                          tone: g.highScore > 0
+                                              ? NoklyrTone.success
+                                              : NoklyrTone.neutral,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      g.description,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: cs.onSurfaceVariant,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    NoklyrStatusPill(
-                                      label: g.category == 'app'
-                                          ? 'APP'
-                                          : 'TOP ${g.highScore}',
-                                      tone: g.highScore > 0
-                                          ? NoklyrTone.success
-                                          : NoklyrTone.neutral,
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'par ${g.createdBy}',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 10,
+                                      ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  g.description,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: cs.onSurfaceVariant,
-                                  ),
+                              ),
+                              IconButton(
+                                tooltip: 'Parties',
+                                icon: const Icon(
+                                  Icons.layers_outlined,
+                                  size: 18,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'par ${g.createdBy}',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
-                                  ),
+                                onPressed: () => _openQuickMatchesSheet(g),
+                              ),
+                              IconButton(
+                                tooltip: 'Supprimer',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
                                 ),
-                              ],
-                            ),
+                                onPressed: () async {
+                                  await widget.repository.deleteGame(g.id);
+                                  await _load();
+                                },
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            tooltip: 'Supprimer',
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                            ),
-                            onPressed: () async {
-                              await widget.repository.deleteGame(g.id);
-                              await _load();
-                            },
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 10),
                   ],

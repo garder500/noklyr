@@ -11,10 +11,19 @@ class RelayPreferences {
 
   static const relayUrlKey = 'game_net.relay_url';
   static const relayNodeIdKey = 'game_net.relay_node_id';
+  static const playerNameKey = 'game_net.player_name';
 
   final FlutterSecureStorage _storage;
 
   static const _timeout = Duration(seconds: 2);
+
+  /// Normalise un pseudo de joueur multijoueur (max 40 caractères) ou renvoie
+  /// `null` s'il est vide.
+  static String? normalizePlayerName(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    return trimmed.length <= 40 ? trimmed : trimmed.substring(0, 40);
+  }
 
   /// Valide et normalise une URL de base HTTP(S) sans chemin superflu final,
   /// ou renvoie `null` si l'adresse est invalide.
@@ -75,6 +84,31 @@ class RelayPreferences {
       }
       await _storage
           .write(key: relayNodeIdKey, value: trimmed)
+          .timeout(_timeout);
+    } catch (_) {
+      // Ne jamais bloquer l'hôte.
+    }
+  }
+
+  Future<String?> playerName() async {
+    try {
+      final raw = await _storage.read(key: playerNameKey).timeout(_timeout);
+      if (raw == null) return null;
+      return normalizePlayerName(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setPlayerName(String? name) async {
+    final normalized = name == null ? null : normalizePlayerName(name);
+    try {
+      if (normalized == null) {
+        await _storage.delete(key: playerNameKey).timeout(_timeout);
+        return;
+      }
+      await _storage
+          .write(key: playerNameKey, value: normalized)
           .timeout(_timeout);
     } catch (_) {
       // Ne jamais bloquer l'hôte.

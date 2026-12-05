@@ -334,16 +334,21 @@ class MlKitToolsService {
   }
 
   /// Resolves current GPS / Network coordinates via Android LocationManager.
-  Future<({double lat, double lng, double accuracy})> getLocation() async {
+  Future<({double lat, double lng, double accuracy, double? bearing, double? speed})>
+      getLocation({bool fresh = false}) async {
     if (!Platform.isAndroid) {
       throw UnsupportedError('Location is only available on Android');
     }
-    final res = await _voice.invokeMapMethod<String, dynamic>('getLocation');
+    final res = await _voice.invokeMapMethod<String, dynamic>('getLocation', {
+      'fresh': fresh,
+    });
     if (res == null) throw Exception('Location unavailable');
     return (
       lat: (res['lat'] as num).toDouble(),
       lng: (res['lng'] as num).toDouble(),
       accuracy: (res['accuracy'] as num?)?.toDouble() ?? 0.0,
+      bearing: (res['bearing'] as num?)?.toDouble(),
+      speed: (res['speed'] as num?)?.toDouble(),
     );
   }
 

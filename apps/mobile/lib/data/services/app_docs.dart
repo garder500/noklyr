@@ -47,29 +47,180 @@ class AppDocs {
         'mini-tools',
         'mini-outils',
         'gameai',
+        'config',
+        'partie',
+        'parties',
+        'sauvegarde',
+        'patch',
+        'multijoueur',
+        'multiplayer',
+        'artifact',
+        'artifacts',
+        'asset',
+        'assets',
+        'svg',
       ],
       body: '''
 **« Game API » = la Mini-Tools de Noklyr** (onglet Cockpit → Mini-outils). C'est un
-bac à sable HTML5/Canvas/JS : l'agent génère un mini-jeu ou une mini-app
-mono-fichier, jouable sur téléphone, stocké localement.
+bac à sable HTML5/Canvas/JS : l'agent crée et modifie des mini-jeux ou mini-apps
+(y compris **multijoueur temps réel** via `window.NoklyrMultiplayer`), stockés
+localement avec configuration JSON, **plusieurs parties sauvegardées**, et
+**artifacts réutilisables** (`SVG`, `JSON`, `CSS`, `JS`, images/audio).
 
-Outils : `noklyr_create_minigame` (title, description, category game|app, html_code),
-`noklyr_update_minigame`, `noklyr_list_minigames`, `noklyr_delete_minigame`.
+Outils (privilégier `read` + `patch` plutôt que tout réécrire) :
+- `noklyr_list_minigames` (inclut `high_score`, `has_config`, `matches_count`, `artifacts_count`) ;
+- `noklyr_read_minigame` (`id_or_title`, pagination `start_line`/`end_line`, `search`, `include_matches`, `include_artifacts`) ;
+- `noklyr_patch_minigame` (patch chirurgical `edits` ou `search`/`replace`, + `config_json` / `state_json` / métadonnées) ;
+- `noklyr_create_minigame` (+ tableau optionnel `artifacts`) / `noklyr_update_minigame` / `noklyr_delete_minigame` ;
+- `noklyr_minigame_matches` (`list`, `read`, `create`, `update`, `delete` pour gérer plusieurs parties indépendantes) ;
+- `noklyr_minigame_artifacts` / `noklyr.minigames.artifacts` (`list`, `read`, `upsert`, `patch`, `delete`) ;
+- `noklyr_preview_render` / `noklyr.preview.render` : capture headless WebView mobile + télémétrie console/DOM + critique visuelle par sub-agent Vision (à appeler après création ou patch important).
 
 Contrat du code généré (obligatoire, sinon le jeu casse) :
 - plein écran `100dvh`, contrôles tactiles ≥ 48 px, `touch-action: none`, aucun hover,
-  aucune dépendance clavier ;
+  aucune dépendance clavier ni CDN externe ;
 - couleurs via les tokens `var(--noklyr-bg)`, `var(--noklyr-surface)`,
   `var(--noklyr-text)`, `var(--noklyr-accent)` ;
 - IA optionnelle : `window.GameAI.ask(prompt)` / `window.GameAI.askJson(prompt)`
   avec repli hors-ligne ;
-- score persistant : initialiser depuis `window.NOKLYR_HIGH_SCORE || 0`, appeler
-  `window.NoklyrGame.reportScore(score)` et `window.NoklyrGame.saveScore(best)`,
-  écouter l'événement `noklyr:highscore`.
+- **Artifacts & Assets partagés** (`noklyr_minigame_artifacts` + `noklyr_artifacts` + `window.NoklyrAssets`) :
+  - créez des assets locaux au jeu (`noklyr_minigame_artifacts`) OU globaux réutilisables partout (`noklyr_artifacts`, ex. `scope: "global"`, `name: "icons/sword.svg"`) ;
+  - référencez-les dans le HTML via `artifact:<name>` ou `artifact:@global/<name>` (`<img src="artifact:@global/icons/sword.svg">`, `<link rel="stylesheet" href="artifact:styles.css">`, `<script src="artifact:engine.js"></script>`, CSS `url("artifact:...")`) OU en JS via `NoklyrAssets.{list(), has(name), text(name), global(name), json(name), dataUri(name), image(name), svgElement(name), bundleHash}` (`artifact:<name>` retombe sur `@global/<name>` si absent du jeu) ;
+  - **Parité multijoueur & Relais** : un seul bundler déterministe embarque HTML + artifacts locaux + **uniquement les globaux référencés** (0 octet pour les globaux inutilisés) dans la page servie à l'hôte, aux invités LAN/Hotspot et au Relais public (CSP strict `data:`/`blob:`). Tout le monde voit exactement le même jeu ; préférez les SVG/JSON compacts (≤ 512 Ko sur Relais v0.1, ≤ 2 Mo sur Relais v0.2).
+- **Données riches, Config & Plusieurs parties** (`window.NoklyrGame`) :
+  - config globale du jeu : `window.NOKLYR_GAME_CONFIG`, `NoklyrGame.getConfig()`,
+    `await NoklyrGame.saveConfig(obj)`, événement `noklyr:config` ;
+  - parties multiples : `window.NOKLYR_ACTIVE_MATCH`, `window.NOKLYR_MATCHES`,
+    `NoklyrGame.matches.{list(), listSync(), current(), create({name, config, state, summary, score}), load(id), save(patch), delete(id)}`, événement `noklyr:match` ;
+  - état courant : `window.NOKLYR_INITIAL_STATE`, `NoklyrGame.loadState()`, `NoklyrGame.saveState(obj)` (isolé sur la partie active si une partie est sélectionnée) ;
+  - score (pour les jeux à score) : `window.NOKLYR_HIGH_SCORE || 0`, `NoklyrGame.reportScore(score)`, `NoklyrGame.saveScore(best)`, événement `noklyr:highscore`.
+- **Multijoueur possible !** Chaque jeu peut supporter un mode multijoueur temps réel
+  (modèle Jackbox : l'hôte lance depuis l'app, les autres rejoignent sur navigateur
+  ou app) via `window.NoklyrMultiplayer` (voir section `multiplayer`). Toujours prévoir
+  un repli solo quand `NoklyrMultiplayer` est absent.
 
 Le reste de la Mini-Tools est on-device (ML Kit) : `device_vision_ocr`,
 `device_vision_scan_qr`, `device_vision_generate_qr`, `local_translate`,
 `device_vision_extract_entities`.
+''',
+    ),
+    AppDocSection(
+      id: 'multiplayer',
+      title: 'Multijoueur des Mini-Tools (LAN, Hotspot, Wi-Fi Direct, Relais)',
+      keywords: [
+        'multijoueur',
+        'multiplayer',
+        'multi-joueur',
+        'multi',
+        'reseau',
+        'réseau',
+        'lan',
+        'hotspot',
+        'wifi direct',
+        'p2p',
+        'relais',
+        'relay',
+        'salon',
+        'room',
+        'qr',
+        'jackbox',
+        'noklyrmultiplayer',
+      ],
+      body: '''
+**Oui, le multijoueur temps réel est intégré aux Mini-Tools.** Modèle Jackbox :
+l'hôte héberge la partie depuis l'icône groupe du lecteur (`MiniGamePlayerView`) ;
+les invités rejoignent **sans installer l'app** via leur navigateur (lien + QR), ou
+avec l'app.
+
+4 modes réseau proposés automatiquement :
+1. **Wi-Fi partagé (LAN)** : WebSocket local + page navigateur auto-servie sur `:8766`, hors-ligne.
+2. **Hotspot local du téléphone** : Android crée un point d'accès éphémère (`LocalOnlyHotspot`), hors-ligne.
+3. **Wi-Fi Direct** : P2P Android-à-Android sans routeur.
+4. **À distance (Relais public)** : via `noklyr-relay` (Rust) installable directement
+   en 1 tap par SSH depuis l'app sur un Node SSH public de l'utilisateur (port `:8099`).
+
+API JS exposée au mini-jeu quand une session réseau est ouverte (`window.NoklyrMultiplayer`) :
+- `available` (`true`), `isHost` (`boolean`), `selfName` (`string`), `players` (`[{id, name}]`, hors soi-même) ;
+- `send(payloadObj)` : diffuse un objet JSON à tous les autres joueurs ;
+- `onMessage((payload, fromId) => ...)` : reçoit les trames applicatives ;
+- `onPeers((players, selfName) => ...)` : mis à jour quand un joueur rejoint/quitte ;
+- `onClose((reason) => ...)` : fin de partie ou déconnexion.
+
+Toujours garder un fonctionnement solo complet quand `!window.NoklyrMultiplayer?.available`,
+et inclure un panneau/lobby discret dans le jeu dès que `window.NoklyrMultiplayer?.available` est vrai.
+''',
+    ),
+    AppDocSection(
+      id: 'artifacts',
+      title: 'Artifacts Globaux & Bibliothèque Partagée',
+      keywords: [
+        'artifact',
+        'artifacts',
+        'global',
+        'bibliotheque',
+        'bibliothèque',
+        'asset',
+        'assets',
+        'svg',
+        'html',
+        'markdown',
+        'media',
+        'média',
+        'noklyr_artifacts',
+        'partage',
+      ],
+      body: '''
+Noklyr dispose d'une **bibliothèque unifiée d'Artifacts** stockés localement dans le
+Vault (`ArtifactsTable`), réutilisables partout dans l'application.
+
+Portées (`scope`) :
+- `global` (défaut) : accessible dans **Mini-outils → Artifacts**, dans la barre
+  supérieure de **Agent**, dans les panneaux Cockpit (`kind: "artifact"`), et dans
+  n'importe quel Mini-Jeu via `artifact:@global/<name>` (ou `artifact:<name>` si
+  aucun asset local du même nom n'existe).
+- `game` / `project` / `conversation` : attachés à un Mini-Jeu, un Projet Cockpit ou
+  une conversation Agent (`scope_id`).
+
+Outil principal : `noklyr_artifacts` (`noklyr.artifacts.manage` en Code Mode) avec
+`action`: `list`, `read`, `upsert`, `patch`, `delete`.
+
+Formats prévisualisés nativement dans `ArtifactViewerView` :
+- **SVG (`image/svg+xml`)** et **HTML (`text/html`)** interactifs (WebView avec
+  résolution `artifact:@global/...`) ;
+- **Markdown (`text/markdown`)** rendu via `EditorialMarkdown` ;
+- **Images base64** (`PNG`, `WEBP`, `JPG`, `GIF`) avec zoom ;
+- **JSON, CSS, JS, texte** avec mise en forme et copie.
+''',
+    ),
+    AppDocSection(
+      id: 'visual_preview',
+      title: 'Rendu visuel WebView & Sub-agent Vision',
+      keywords: [
+        'rendu',
+        'render',
+        'screenshot',
+        'capture',
+        'vision',
+        'visuel',
+        'preview',
+        'webview',
+        'ui',
+        'layout',
+        'verifier',
+        'vérifier',
+        'noklyr_preview_render',
+      ],
+      body: '''
+Après avoir créé ou modifié un **Mini-Jeu** (`noklyr_create_minigame` / `noklyr_patch_minigame`) ou un **artifact SVG/HTML** (`noklyr_artifacts` / `noklyr_minigame_artifacts`), appelle **`noklyr_preview_render`** (`noklyr.preview.render` en Code Mode) pour **voir réellement le résultat**.
+
+Ce que fait `noklyr_preview_render` :
+1. Rend la cible dans une WebView Android headless aux vraies dimensions mobile (`mobile_portrait` 390×844, `mobile_landscape` 844×390, ou `square` 512×512) avec injection des tokens thème et des artifacts locaux + `@global/`.
+2. Capture les erreurs JS de console, le débordement horizontal (`horizontal_overflow_px`), `non_blank_percent`, le nombre d'éléments `canvas`/`svg`/`img` et les images cassées.
+3. Envoie la capture PNG à une **sub-conversation éphémère isolée** sur l'**Assistant / Modèle Vision** configuré pour cet assistant (sans polluer ton contexte principal ni nécessiter que tu sois toi-même multimodal) et renvoie un rapport visuel structuré + correctifs concrets.
+4. Optionnellement (`save_screenshot: true`), sauvegarde la capture PNG dans les artifacts (`previews/...png`).
+
+Configuration dans **Agent → Modifier l'assistant** (section *Rendu visuel & Vision*) :
+- choisissez un **Assistant Vision** dédié (ou laissez « Même assistant ») et éventuellement un **Modèle Vision** (ex. `gpt-4o`, `claude-sonnet-4-5`, `qwen2.5-vl`, `gemini-2.5-flash`).
 ''',
     ),
     AppDocSection(
@@ -102,6 +253,7 @@ projet. Types (`kind`) et payload JSON :
 - `statusList` : `{"services":[{"name":"API","status":"ok|degraded|down","latency":"120 ms"}]}`.
 - `keyValue` : `{"entries":[{"key":"Version","value":"2.3.0"}]}`.
 - `markdown` : `{"markdown":"## Titre\\nTexte"}`.
+- `artifact` : `{"artifact_name":"rapport.md","scope":"global","note":"Aperçu rapide"}` (affiche un artifact du Vault avec ouverture en plein écran).
 
 **Source en direct** : `data_source = {"url": …, "path": "data.metrics", "refreshSeconds": 60}`.
 Le panneau refetch l'URL (par défaut toutes les 60 s, plancher 15 s), extrait `path`
@@ -349,8 +501,18 @@ Mini-outils), **Nodes** (serveurs SSH), **Storage** (buckets S3/R2), **Agent**
 (assistants LLM, conversations, Code Mode) et **Vault** (clés, secrets).
 
 Vocabulaire à ne jamais confondre :
-- **« Game API » / « mini-jeu »** = la **Mini-Tools** (HTML5/Canvas local généré par toi,
-  score persistant via `window.NoklyrGame`), pas une API distante.
+- **Artifacts globaux** = bibliothèque réutilisable partout dans l'app (`noklyr_artifacts`,
+  portée `"global"` par défaut, SVG/HTML/Markdown/JSON/images prévisualisables dans
+  Mini-outils → Artifacts, la barre Agent, les panneaux Cockpit `kind: "artifact"`,
+  et importables dans tout mini-jeu via `artifact:@global/<name>`).
+- **« Game API » / « mini-jeu »** = la **Mini-Tools** (HTML5/Canvas/JS local créé/patché via
+  `noklyr_read_minigame` / `noklyr_patch_minigame` / `noklyr_create_minigame` ;
+  **artifacts SVG/JSON/CSS/JS** via `noklyr_minigame_artifacts` / `noklyr_artifacts` + `artifact:<name>` / `artifact:@global/<name>` / `window.NoklyrAssets`,
+  empaquetés à l'identique pour l'hôte et les invités LAN/Relais ;
+  **rendu visuel WebView** via `noklyr_preview_render` (`noklyr.preview.render`) avec sub-agent Vision configuré ;
+  **multijoueur temps réel** possible via `window.NoklyrMultiplayer` en Wi-Fi, hotspot,
+  Wi-Fi Direct ou relais ; **configs riches et plusieurs parties** via `window.NoklyrGame.getConfig/saveConfig`,
+  `window.NoklyrGame.matches.*`, `noklyr_minigame_matches` et `window.GameAI`), pas une API distante.
 - **Panel / panneau** = carte déclarative du Cockpit, possiblement branchée sur une URL JSON.
 - **Node** = serveur SSH enregistré ; **Snippet** = commande enregistrée sur un node.
 - **Serveur MCP externe** = endpoint MCP distant ; s'il exige OAuth 2.1, le bouton

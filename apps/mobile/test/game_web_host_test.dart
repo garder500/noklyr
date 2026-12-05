@@ -139,4 +139,24 @@ void main() {
     final absolute = RegExp(r'https?://', caseSensitive: false);
     expect(absolute.allMatches(relayPage), isEmpty);
   });
+
+  test('g. lobby pre-jeu propre, nom dote hote, rename et zero http(s)://', () {
+    final page = GameWebHost(
+      game: _game(),
+      token: '0123456789abcdef',
+      brightness: Brightness.dark,
+      hostName: 'Jeremy',
+    ).buildPage();
+
+    expect(page, contains('#nb-lobby'));
+    expect(page, contains("lobby.id = 'nb-lobby'"));
+    expect(page, contains('nb-name-input'));
+    expect(page, contains('nb-roster'));
+    expect(page, contains('Entrer dans le jeu'));
+    expect(page, contains('Jeremy'));
+    expect(page, contains('noklyr.mp.pseudo'));
+    expect(page, contains("t: 'rename'"));
+    final absolute = RegExp(r'https?://', caseSensitive: false);
+    expect(absolute.allMatches(page), isEmpty);
+  });
 }

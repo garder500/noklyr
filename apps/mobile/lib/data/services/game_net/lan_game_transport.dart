@@ -187,10 +187,11 @@ class LanGameTransport implements GameNetTransport {
           if (frame == null || frame['t'] != 'hello') { refuse('hello invalide'); return; }
           if (frame['token']?.toString() != _token) { refuse('jeton invalide'); return; }
           id = 'g${_nextGuest++}';
-          guest = (name: _cleanName(frame['name']), socket: socket);
+          final resolvedName = _uniqueGuestName(frame['name']);
+          guest = (name: resolvedName, socket: socket);
           _guests[id] = guest!;
           welcomed = true; timer.cancel();
-          socket.add(encodeJson({'t': 'welcome', 'id': id}));
+          socket.add(encodeJson({'t': 'welcome', 'id': id, 'name': resolvedName}));
           _broadcastPlayers();
           return;
         }
@@ -214,6 +215,17 @@ class LanGameTransport implements GameNetTransport {
           if (entry.key == fromId || (to.isNotEmpty && entry.key != to)) continue;
           entry.value.socket.add(relay);
         }
+      case 'rename':
+        final existing = _guests[fromId];
+        if (existing == null) return;
+        final resolvedName = _uniqueGuestName(frame['name'], ignoreId: fromId);
+        _guests[fromId] = (name: resolvedName, socket: existing.socket);
+        existing.socket.add(encodeJson({
+          't': 'renamed',
+          'id': fromId,
+          'name': resolvedName,
+        }));
+        _broadcastPlayers();
       case 'bye':
         _dropGuest(fromId);
     }
@@ -243,11 +255,16 @@ class LanGameTransport implements GameNetTransport {
       case 'players':
         final raw = frame['players'];
         if (raw is! List) return;
-        _peers = List.unmodifiable([
-          for (final entry in raw.whereType<Map>())
-            if (_isOther(entry['id']?.toString() ?? ''))
-              GameNetPeer(id: entry['id'].toString(), name: entry['name']?.toString() ?? 'joueur'),
-        ]);
+        final next = <GameNetPeer>[];
+        for (final entry in raw.whereType<Map>()) {
+          final id = entry['id']?.toString() ?? '';
+          final name = entry['name']?.toString().trim() ?? '';
+          if (id == _hostPeerId && name.isNotEmpty) _hostName = name;
+          if (_isOther(id)) {
+            next.add(GameNetPeer(id: id, name: name.isEmpty ? 'joueur' : name));
+          }
+        }
+        _peers = List<GameNetPeer>.unmodifiable(next);
         _emit(GameNetPeersChanged(_peers));
       case 'msg':
         if (payload is Map<String, dynamic>) {
@@ -285,6 +302,28 @@ class LanGameTransport implements GameNetTransport {
 
   static String _newToken() => String.fromCharCodes(List.generate(6, (_) => _hex(_random.nextInt(16))));
   static int _hex(int n) => n < 10 ? 48 + n : 87 + n; // 0-9 puis a-f
+
+  String _uniqueGuestName(dynamic raw, {String? ignoreId}) {
+    final base = _cleanName(raw);
+    bool isTaken(String candidate) {
+      final needle = candidate.toLowerCase();
+      if (_hostName.trim().toLowerCase() == needle) return true;
+      return _guests.entries.any(
+        (e) => e.key != ignoreId && e.value.name.toLowerCase() == needle,
+      );
+    }
+
+    if (!isTaken(base)) return base;
+    for (var n = 2; n <= 999; n++) {
+      final suffix = ' $n';
+      final maxStem = (40 - suffix.length).clamp(0, 40);
+      final stem = (base.length <= maxStem ? base : base.substring(0, maxStem))
+          .trimRight();
+      final candidate = '$stem$suffix';
+      if (!isTaken(candidate)) return candidate;
+    }
+    return base;
+  }
 
   static String _cleanName(dynamic raw) {
     final name = raw?.toString().trim() ?? '';

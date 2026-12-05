@@ -261,6 +261,13 @@ void main() {
           'ALTER TABLE external_mcp_servers_table DROP COLUMN $column',
         );
       }
+      await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
+      await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
+      await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+      await db.customStatement('ALTER TABLE mini_games_table DROP COLUMN config_json');
+      await db.customStatement('DROP TABLE IF EXISTS mini_game_matches_table');
+      await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+      await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
       await db.customStatement('PRAGMA user_version = 18');
       await db.close();
 

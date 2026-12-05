@@ -1,30 +1,39 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/services/map/map_math.dart';
+import 'package:noklyr/data/services/map/map_routing_service.dart';
+import 'package:noklyr/data/services/map/offline_map_tile_store.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
-import 'package:webview_flutter/webview_flutter.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
+import 'package:noklyr/ui/features/minitools/widgets/offline_slippy_map.dart';
 
-/// Obsidian Dark Mini-Map powered by OpenStreetMap (Leaflet + CartoDB Dark tiles):
-/// - Live GPS fix via Android LocationManager
-/// - Place search via Nominatim
-/// - Tap map to drop & persist pins in the encrypted Vault
-/// - Haversine distance from GPS to saved pins
+enum _MiniMapTab { offlineRoutes, planner, pins }
+
+/// Native Obsidian Mini-Map powered by OpenStreetMap with local tile caching,
+/// OSRM turn-by-turn routing, and 100% offline saved routes.
 class MiniMapView extends StatefulWidget {
   const MiniMapView({
     super.key,
     required this.mlKit,
     required this.repository,
+    this.tileStore,
+    this.routingService,
+    this.allowOnlineTiles = true,
   });
 
   final MlKitToolsService mlKit;
   final DynamicToolsRepository repository;
+  final OfflineMapTileStore? tileStore;
+  final MapRoutingService? routingService;
+  final bool allowOnlineTiles;
 
   @override
   State<MiniMapView> createState() => _MiniMapViewState();
@@ -32,94 +41,230 @@ class MiniMapView extends StatefulWidget {
 
 class _MiniMapViewState extends State<MiniMapView> {
   final _searchCtrl = TextEditingController();
-  late final WebViewController _webCtrl;
+  final _mapCtrl = OfflineMapController();
+
+  late final OfflineMapTileStore _tileStore;
+  late final bool _ownsTileStore;
+  late final MapRoutingService _routingService;
+  late final bool _ownsRoutingService;
+
+  _MiniMapTab _tab = _MiniMapTab.offlineRoutes;
+  bool _darkMap = true;
+  late bool _online;
 
   List<MapPin> _pins = const [];
-  double? _myLat;
-  double? _myLng;
-  double? _pickedLat;
-  double? _pickedLng;
+  List<OfflineMapRoute> _savedRoutes = const [];
+  List<MapPoint> _searchResults = const [];
+
+  ({double lat, double lng, double accuracy, double? bearing})? _userLocation;
+  MapPoint? _pickedPoint;
+
+  // Route planner state.
+  MapRouteProfile _profile = MapRouteProfile.driving;
+  MapPoint? _originDraft;
+  MapPoint? _destinationDraft;
+  List<MapPoint> _waypointsDraft = const [];
+  OfflineMapRoute? _activeRoute;
+  int? _highlightedStepIndex;
+
+  // Async flags & offline tile download state.
   bool _locating = false;
   bool _searching = false;
+  bool _computingRoute = false;
+  String? _downloadingRouteId;
+  bool _downloadCancelled = false;
+  int _dlDone = 0;
+  int _dlTotal = 0;
+  int _dlBytes = 0;
   String? _error;
+
+  // Live GPS tracking & guidance state.
+  bool _trackingGps = false;
+  bool _followGps = true;
+  bool _voiceGuidance = false;
+  Timer? _gpsTimer;
+  RouteNavSnapshot? _navSnapshot;
+  int _lastSpokenStepIndex = -1;
 
   @override
   void initState() {
     super.initState();
-    _webCtrl = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFF0B0B0D))
-      ..addJavaScriptChannel(
-        'NoklyrMap',
-        onMessageReceived: (msg) {
-          try {
-            final data = jsonDecode(msg.message) as Map<String, dynamic>;
-            if (data['type'] == 'error') {
-              debugPrint('NoklyrMap error: ${data['message']}');
-            } else if (data['type'] == 'tap') {
-              setState(() {
-                _pickedLat = (data['lat'] as num).toDouble();
-                _pickedLng = (data['lng'] as num).toDouble();
-              });
-            }
-          } catch (_) {}
-        },
-      )
-      ..setNavigationDelegate(
-        NavigationDelegate(onPageFinished: (_) => _syncMarkersToMap()),
-      )
-      ..loadHtmlString(
-        _buildMapHtml(48.8566, 2.3522),
-        baseUrl: 'https://noklyr.app/',
-      );
-
-    _loadPins();
+    _ownsTileStore = widget.tileStore == null;
+    _tileStore = widget.tileStore ?? OfflineMapTileStore();
+    _ownsRoutingService = widget.routingService == null;
+    _routingService = widget.routingService ?? MapRoutingService();
+    _online = widget.allowOnlineTiles;
+    _loadInitialData();
   }
 
   @override
   void dispose() {
+    _gpsTimer?.cancel();
     _searchCtrl.dispose();
+    _mapCtrl.dispose();
+    if (_ownsTileStore) {
+      _tileStore.dispose();
+    }
+    if (_ownsRoutingService) {
+      _routingService.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _loadPins() async {
+  Future<void> _loadInitialData() async {
+    final results = await Future.wait([
+      widget.repository.listPins(),
+      widget.repository.listOfflineRoutes(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _pins = results[0] as List<MapPin>;
+      _savedRoutes = results[1] as List<OfflineMapRoute>;
+    });
+  }
+
+  Future<void> _refreshSavedRoutes() async {
+    final routes = await widget.repository.listOfflineRoutes();
+    if (!mounted) return;
+    OfflineMapRoute? updatedActive;
+    if (_activeRoute != null && _activeRoute!.id.isNotEmpty) {
+      for (final r in routes) {
+        if (r.id == _activeRoute!.id) {
+          updatedActive = r;
+          break;
+        }
+      }
+    }
+    setState(() {
+      _savedRoutes = routes;
+      if (updatedActive != null) {
+        _activeRoute = updatedActive;
+      }
+    });
+  }
+
+  Future<void> _refreshPins() async {
     final pins = await widget.repository.listPins();
     if (!mounted) return;
     setState(() => _pins = pins);
-    _syncMarkersToMap();
   }
 
-  Future<void> _syncMarkersToMap() async {
-    final payload = jsonEncode(
-      _pins
-          .map((p) => {'label': p.label, 'lat': p.lat, 'lng': p.lng})
-          .toList(),
-    );
-    try {
-      await _webCtrl.runJavaScript('window.setPins($payload);');
-    } catch (_) {}
-  }
-
-  Future<void> _locateMe() async {
+  Future<void> _locateOnce({bool centerMap = true}) async {
     setState(() {
       _locating = true;
       _error = null;
     });
     try {
-      final loc = await widget.mlKit.getLocation();
+      final loc = await widget.mlKit.getLocation(fresh: false);
       if (!mounted) return;
-      setState(() {
-        _myLat = loc.lat;
-        _myLng = loc.lng;
-      });
-      await _webCtrl.runJavaScript(
-        'window.setUserLocation(${loc.lat}, ${loc.lng});',
+      final fix = (
+        lat: loc.lat,
+        lng: loc.lng,
+        accuracy: loc.accuracy,
+        bearing: loc.bearing,
       );
+      setState(() {
+        _userLocation = fix;
+        _updateNavSnapshotLocked();
+      });
+      if (centerMap) {
+        _mapCtrl.flyTo(loc.lat, loc.lng, zoom: 14.5);
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _locating = false);
     }
+  }
+
+  Future<void> _toggleGpsTracking() async {
+    if (_trackingGps) {
+      _gpsTimer?.cancel();
+      _gpsTimer = null;
+      setState(() {
+        _trackingGps = false;
+        _lastSpokenStepIndex = -1;
+      });
+      return;
+    }
+    setState(() {
+      _trackingGps = true;
+      _followGps = true;
+      _lastSpokenStepIndex = -1;
+      _error = null;
+    });
+    await _pollGpsFix();
+    if (!mounted || !_trackingGps) return;
+    _gpsTimer?.cancel();
+    _gpsTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_pollGpsFix()),
+    );
+  }
+
+  Future<void> _pollGpsFix() async {
+    if (!_trackingGps) return;
+    try {
+      final loc = await widget.mlKit.getLocation(fresh: true);
+      if (!mounted || !_trackingGps) return;
+      setState(() {
+        _userLocation = (
+          lat: loc.lat,
+          lng: loc.lng,
+          accuracy: loc.accuracy,
+          bearing: loc.bearing,
+        );
+        _updateNavSnapshotLocked();
+      });
+      if (_followGps) {
+        _mapCtrl.flyTo(
+          loc.lat,
+          loc.lng,
+          zoom: _mapCtrl.zoom < 14.0 ? 15.0 : _mapCtrl.zoom,
+        );
+      }
+      _maybeSpeakNextTurn();
+    } catch (e) {
+      if (mounted && _userLocation == null) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  void _updateNavSnapshotLocked() {
+    final route = _activeRoute;
+    final loc = _userLocation;
+    if (route == null || loc == null) {
+      _navSnapshot = null;
+      return;
+    }
+    _navSnapshot = computeRouteProgress(
+      userLat: loc.lat,
+      userLng: loc.lng,
+      geometry: route.geometry,
+      steps: route.steps,
+    );
+  }
+
+  void _maybeSpeakNextTurn() {
+    final route = _activeRoute;
+    final snap = _navSnapshot;
+    if (!_trackingGps || !_voiceGuidance || route == null || snap == null) {
+      return;
+    }
+    if (snap.nextStepIndex == _lastSpokenStepIndex) return;
+    if (snap.nextStepIndex < 0 || snap.nextStepIndex >= route.steps.length) {
+      return;
+    }
+    if (snap.distanceToNextStepMeters > 90.0) return;
+
+    _lastSpokenStepIndex = snap.nextStepIndex;
+    final step = route.steps[snap.nextStepIndex];
+    final dist = snap.distanceToNextStepMeters.round();
+    final phrase = dist > 15
+        ? 'Dans $dist mètres, ${step.instruction}'
+        : step.instruction;
+    unawaited(widget.mlKit.speak(phrase, locale: 'fr-FR'));
   }
 
   Future<void> _searchPlace() async {
@@ -130,31 +275,21 @@ class _MiniMapViewState extends State<MiniMapView> {
       _error = null;
     });
     try {
-      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-        'q': q,
-        'format': 'json',
-        'limit': '1',
-      });
-      final resp = await http.get(
-        uri,
-        headers: {'User-Agent': 'NoklyrMobile/0.2'},
-      ).timeout(const Duration(seconds: 12));
-      if (resp.statusCode != 200) {
-        throw Exception('Search HTTP ${resp.statusCode}');
-      }
-      final list = jsonDecode(resp.body) as List;
-      if (list.isEmpty) {
-        throw Exception('No place found for "$q"');
-      }
-      final first = list.first as Map<String, dynamic>;
-      final lat = double.parse(first['lat'].toString());
-      final lng = double.parse(first['lon'].toString());
+      final results = await _routingService.searchPlaces(q, limit: 5);
       if (!mounted) return;
+      if (results.isEmpty) {
+        setState(() {
+          _searchResults = const [];
+          _error = 'Aucun lieu trouvé pour "$q"';
+        });
+        return;
+      }
+      final first = results.first;
       setState(() {
-        _pickedLat = lat;
-        _pickedLng = lng;
+        _searchResults = results;
+        _pickedPoint = first;
       });
-      await _webCtrl.runJavaScript('window.flyTo($lat, $lng, 14);');
+      _mapCtrl.flyTo(first.lat, first.lng, zoom: 14.0);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -163,28 +298,30 @@ class _MiniMapViewState extends State<MiniMapView> {
   }
 
   Future<void> _savePickedPin() async {
-    if (_pickedLat == null || _pickedLng == null) return;
-    final labelCtrl = TextEditingController(
-      text: _searchCtrl.text.trim().isNotEmpty
-          ? _searchCtrl.text.trim()
-          : 'Pin ${_pins.length + 1}',
-    );
+    final picked = _pickedPoint;
+    if (picked == null) return;
+    final defaultName = (picked.label != null && picked.label!.trim().isNotEmpty)
+        ? picked.label!.trim()
+        : (_searchCtrl.text.trim().isNotEmpty
+              ? _searchCtrl.text.trim()
+              : 'Pin ${_pins.length + 1}');
+    final labelCtrl = TextEditingController(text: defaultName);
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Save Map Pin'),
+        title: const Text('Enregistrer un pin'),
         content: TextField(
           controller: labelCtrl,
-          decoration: const InputDecoration(labelText: 'Label'),
+          decoration: const InputDecoration(labelText: 'Nom'),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: const Text('Annuler'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Save'),
+            child: const Text('Enregistrer'),
           ),
         ],
       ),
@@ -192,105 +329,399 @@ class _MiniMapViewState extends State<MiniMapView> {
     if (saved == true && labelCtrl.text.trim().isNotEmpty) {
       await widget.repository.addPin(
         label: labelCtrl.text.trim(),
-        lat: _pickedLat!,
-        lng: _pickedLng!,
+        lat: picked.lat,
+        lng: picked.lng,
       );
-      await _loadPins();
+      await _refreshPins();
     }
     labelCtrl.dispose();
   }
 
-  double _distanceKm(double lat1, double lng1, double lat2, double lng2) {
-    const r = 6371.0;
-    final dLat = (lat2 - lat1) * math.pi / 180;
-    final dLng = (lng2 - lng1) * math.pi / 180;
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(lat1 * math.pi / 180) *
-            math.cos(lat2 * math.pi / 180) *
-            math.sin(dLng / 2) *
-            math.sin(dLng / 2);
-    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  Future<void> _computeRoute() async {
+    final origin = _originDraft;
+    final dest = _destinationDraft;
+    if (origin == null || dest == null) {
+      setState(() {
+        _error = 'Sélectionnez un point de départ et un point d\'arrivée.';
+      });
+      return;
+    }
+
+    setState(() {
+      _computingRoute = true;
+      _error = null;
+      _highlightedStepIndex = null;
+    });
+
+    try {
+      final points = <MapPoint>[origin, ..._waypointsDraft, dest];
+      final route = await _routingService.computeRoute(
+        points: points,
+        profile: _profile,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeRoute = route;
+        _updateNavSnapshotLocked();
+      });
+      _fitRoute(route);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _computingRoute = false);
+    }
   }
 
-  /// MapLibre GL + OpenFreeMap vector tiles (free, no API key). CARTO raster
-  /// basemaps now answer every keyless request with an "API KEY REQUIRED" tile.
-  static String _buildMapHtml(double initLat, double initLng) => '''
-<!doctype html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<style>
-  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0B0B0D; }
-  .dot { border-radius: 50%; border: 2px solid #F4F4F6; box-sizing: border-box; }
-  .dot.tap { width: 14px; height: 14px; background: #4ADE80; }
-  .dot.me { width: 16px; height: 16px; background: rgba(74,222,128,0.35); border-color: #4ADE80; }
-  .dot.pin { width: 12px; height: 12px; background: #F4F4F6; }
-  .maplibregl-ctrl-attrib { font-size: 9px !important; background: rgba(11,11,13,0.7) !important; color: #8E8E98 !important; }
-  .maplibregl-ctrl-attrib a { color: #8E8E98 !important; }
-  .maplibregl-popup-content { background: #16161A; color: #F4F4F6; font: 12px sans-serif; padding: 6px 10px; }
-  .maplibregl-popup-tip { display: none; }
-</style>
-</head>
-<body>
-<div id="map"></div>
-<script>
-  const map = new maplibregl.Map({
-    container: 'map',
-    style: 'https://tiles.openfreemap.org/styles/dark',
-    center: [$initLng, $initLat],
-    zoom: 12,
-    attributionControl: { compact: true },
-  });
-  const dot = (cls) => { const el = document.createElement('div'); el.className = 'dot ' + cls; return el; };
-  let tapMarker = null;
-  let userMarker = null;
-  let pinMarkers = [];
-  const placeTap = (lng, lat) => {
-    if (tapMarker) tapMarker.remove();
-    tapMarker = new maplibregl.Marker({ element: dot('tap') }).setLngLat([lng, lat]).addTo(map);
+  void _fitRoute(OfflineMapRoute route) {
+    final b = route.bounds;
+    _mapCtrl.fitBounds(b.minLat, b.maxLat, b.minLng, b.maxLng);
+  }
+
+  Future<void> _saveActiveRouteOffline() async {
+    final route = _activeRoute;
+    if (route == null) return;
+    final nameCtrl = TextEditingController(text: route.name);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sauvegarder hors ligne'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(labelText: 'Nom de l\'itinéraire'),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Le tracé, les étapes et les tuiles de carte le long du trajet '
+              'seront téléchargés pour un accès 100 % hors ligne.',
+              style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5),
+            ),
+          ],
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Sauvegarder'),
+          ),
+        ],
+      ),
+    );
+    final chosenName = nameCtrl.text.trim();
+    nameCtrl.dispose();
+    if (confirmed != true) return;
+
+    final saved = await widget.repository.saveOfflineRoute(
+      route.copyWith(
+        name: chosenName.isNotEmpty ? chosenName : route.name,
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _activeRoute = saved;
+      _tab = _MiniMapTab.offlineRoutes;
+    });
+    await _refreshSavedRoutes();
+    await _downloadTilesForRoute(saved);
+  }
+
+  Future<void> _downloadTilesForRoute(OfflineMapRoute route) async {
+    if (_downloadingRouteId != null) return;
+    final keyPoints = <MapPoint>[
+      route.origin,
+      ...route.waypoints,
+      route.destination,
+    ];
+    final planned = planCorridorTiles(
+      route.geometry,
+      keyPoints: keyPoints,
+      maxTiles: 120,
+    );
+    setState(() {
+      _downloadingRouteId = route.id;
+      _downloadCancelled = false;
+      _dlDone = 0;
+      _dlTotal = planned.length;
+      _dlBytes = 0;
+      _error = null;
+    });
+
+    try {
+      final result = await _tileStore.downloadCorridor(
+        planned,
+        onProgress: (done, total, bytes) {
+          if (!mounted) return;
+          setState(() {
+            _dlDone = done;
+            _dlTotal = total;
+            _dlBytes = bytes;
+          });
+        },
+        isCancelled: () => _downloadCancelled || !mounted,
+      );
+
+      final status = result.cachedKeys.isEmpty
+          ? 'none'
+          : (result.complete ? 'ready' : 'partial');
+
+      await widget.repository.updateOfflineRouteTiles(
+        route.id,
+        tileKeys: result.cachedKeys,
+        tileBytes: result.totalBytes,
+        tileStatus: status,
+      );
+      await _refreshSavedRoutes();
+
+      if (mounted && result.failedCount > 0 && !result.cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${result.cachedKeys.length}/${planned.length} tuiles téléchargées '
+              '(${result.failedCount} en échec).',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) {
+        setState(() {
+          _downloadingRouteId = null;
+        });
+      }
+    }
+  }
+
+  void _loadSavedRoute(OfflineMapRoute route) {
+    setState(() {
+      _activeRoute = route;
+      _originDraft = route.origin;
+      _destinationDraft = route.destination;
+      _waypointsDraft = List<MapPoint>.from(route.waypoints);
+      _profile = route.profile;
+      _highlightedStepIndex = null;
+      _lastSpokenStepIndex = -1;
+      _followGps = false;
+      _updateNavSnapshotLocked();
+    });
+    _fitRoute(route);
+  }
+
+  Future<void> _renameRoute(OfflineMapRoute route) async {
+    final ctrl = TextEditingController(text: route.name);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Renommer l\'itinéraire'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(labelText: 'Nom'),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Valider'),
+          ),
+        ],
+      ),
+    );
+    final nextName = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && nextName.isNotEmpty) {
+      await widget.repository.updateOfflineRouteName(route.id, nextName);
+      await _refreshSavedRoutes();
+    }
+  }
+
+  Future<void> _deleteRoute(OfflineMapRoute route) async {
+    await widget.repository.deleteOfflineRoute(route.id);
+    final remainingKeys = await widget.repository.listAllReferencedTileKeys();
+    await _tileStore.pruneUnreferencedPinnedTiles(remainingKeys);
+    if (!mounted) return;
+    if (_activeRoute?.id == route.id) {
+      setState(() {
+        _activeRoute = null;
+        _navSnapshot = null;
+      });
+    }
+    await _refreshSavedRoutes();
+  }
+
+  Future<void> _importGpx() async {
+    try {
+      final result = await FilePicker.pickFiles();
+      if (result.isEmpty) return;
+      final file = result.first;
+      final rawBytes = await file.readAsBytes();
+      final xmlContent = utf8.decode(rawBytes, allowMalformed: true);
+
+      final fallbackName = file.name.replaceFirst(RegExp(r'\.gpx$', caseSensitive: false), '');
+      final parsed = MapRoutingService.parseGpx(
+        xmlContent,
+        fallbackName: fallbackName,
+      );
+      final saved = await widget.repository.saveOfflineRoute(parsed);
+      if (!mounted) return;
+      _loadSavedRoute(saved);
+      setState(() => _tab = _MiniMapTab.offlineRoutes);
+      await _refreshSavedRoutes();
+      await _downloadTilesForRoute(saved);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Import GPX : $e');
+    }
+  }
+
+  Future<void> _clearBrowseCache() async {
+    final freed = await _tileStore.clearBrowseCache();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Cache de navigation vidé (${formatBytes(freed)} libérés).'),
+      ),
+    );
+  }
+
+  Future<void> _pickEndpointSheet({
+    required String title,
+    required ValueChanged<MapPoint> onSelected,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(14),
+          children: [
+            Text(
+              title,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.my_location, size: 18),
+              title: const Text('Ma position GPS'),
+              subtitle: Text(
+                _userLocation != null
+                    ? '${_userLocation!.lat.toStringAsFixed(4)}, ${_userLocation!.lng.toStringAsFixed(4)}'
+                    : 'Obtenir la position actuelle',
+                style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+              ),
+              onTap: () async {
+                Navigator.of(ctx).pop();
+                if (_userLocation == null) {
+                  await _locateOnce(centerMap: false);
+                }
+                if (_userLocation != null) {
+                  onSelected(
+                    MapPoint(
+                      lat: _userLocation!.lat,
+                      lng: _userLocation!.lng,
+                      label: 'Ma position',
+                    ),
+                  );
+                }
+              },
+            ),
+            if (_pickedPoint != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.place_outlined, size: 18),
+                title: const Text('Point sélectionné sur la carte'),
+                subtitle: Text(
+                  _pickedPoint!.label ??
+                      '${_pickedPoint!.lat.toStringAsFixed(4)}, ${_pickedPoint!.lng.toStringAsFixed(4)}',
+                  style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onSelected(
+                    MapPoint(
+                      lat: _pickedPoint!.lat,
+                      lng: _pickedPoint!.lng,
+                      label: _pickedPoint!.label ?? 'Point carte',
+                    ),
+                  );
+                },
+              ),
+            if (_pins.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              const NoklyrSectionHeader(title: 'Pins enregistrés'),
+              for (final pin in _pins)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.push_pin_outlined, size: 18),
+                  title: Text(pin.label),
+                  subtitle: Text(
+                    '${pin.lat.toStringAsFixed(4)}, ${pin.lng.toStringAsFixed(4)}',
+                    style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    onSelected(
+                      MapPoint(lat: pin.lat, lng: pin.lng, label: pin.label),
+                    );
+                  },
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  IconData _profileIcon(MapRouteProfile p) => switch (p) {
+    MapRouteProfile.driving => Icons.directions_car_outlined,
+    MapRouteProfile.walking => Icons.directions_walk_outlined,
+    MapRouteProfile.cycling => Icons.directions_bike_outlined,
   };
-  map.on('click', (e) => {
-    placeTap(e.lngLat.lng, e.lngLat.lat);
-    NoklyrMap.postMessage(JSON.stringify({ type: 'tap', lat: e.lngLat.lat, lng: e.lngLat.lng }));
-  });
-  map.on('error', (e) => {
-    try { NoklyrMap.postMessage(JSON.stringify({ type: 'error', message: String((e && e.error && e.error.message) || e) })); } catch (_) {}
-  });
-  window.flyTo = (lat, lng, z) => {
-    map.jumpTo({ center: [lng, lat], zoom: z || 14 });
-    placeTap(lng, lat);
-  };
-  window.setUserLocation = (lat, lng) => {
-    if (userMarker) userMarker.remove();
-    userMarker = new maplibregl.Marker({ element: dot('me') }).setLngLat([lng, lat]).addTo(map);
-    map.jumpTo({ center: [lng, lat], zoom: 14 });
-  };
-  window.setPins = (pins) => {
-    pinMarkers.forEach((m) => m.remove());
-    pinMarkers = pins.map((p) =>
-      new maplibregl.Marker({ element: dot('pin') })
-        .setLngLat([p.lng, p.lat])
-        .setPopup(new maplibregl.Popup({ offset: 10, closeButton: false }).setText(p.label))
-        .addTo(map));
-  };
-</script>
-</body>
-</html>
-''';
+
+  IconData _stepIcon(MapRouteStep step) {
+    final t = step.maneuverType.toLowerCase();
+    final m = (step.maneuverModifier ?? '').toLowerCase();
+    if (t == 'depart') return Icons.trip_origin;
+    if (t == 'arrive') return Icons.flag_outlined;
+    if (t.contains('roundabout') || t.contains('rotary')) {
+      return Icons.roundabout_right;
+    }
+    if (m.contains('uturn')) return Icons.u_turn_left;
+    if (m.contains('left')) return Icons.turn_left;
+    if (m.contains('right')) return Icons.turn_right;
+    return Icons.straight;
+  }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mini-Map'),
         actions: [
           IconButton(
-            tooltip: 'My GPS location',
-            onPressed: _locating ? null : _locateMe,
+            tooltip: _trackingGps ? 'Arrêter le suivi GPS' : 'Démarrer le suivi GPS',
+            onPressed: _toggleGpsTracking,
+            icon: Icon(
+              _trackingGps ? Icons.navigation : Icons.navigation_outlined,
+              size: 20,
+              color: _trackingGps ? sem.success : null,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Ma position',
+            onPressed: _locating ? null : () => _locateOnce(centerMap: true),
             icon: _locating
                 ? const SizedBox(
                     width: 16,
@@ -298,6 +729,25 @@ class _MiniMapViewState extends State<MiniMapView> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.my_location, size: 20),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (action) {
+              if (action == 'import_gpx') {
+                _importGpx();
+              } else if (action == 'clear_browse') {
+                _clearBrowseCache();
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'import_gpx',
+                child: Text('Importer un fichier .gpx'),
+              ),
+              PopupMenuItem(
+                value: 'clear_browse',
+                child: Text('Vider le cache de navigation'),
+              ),
+            ],
           ),
         ],
       ),
@@ -307,7 +757,7 @@ class _MiniMapViewState extends State<MiniMapView> {
           children: [
             // Search bar
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
               child: Row(
                 children: [
                   Expanded(
@@ -316,7 +766,8 @@ class _MiniMapViewState extends State<MiniMapView> {
                       textInputAction: TextInputAction.search,
                       onSubmitted: (_) => _searchPlace(),
                       decoration: const InputDecoration(
-                        hintText: 'Search city, address, place...',
+                        isDense: true,
+                        hintText: 'Rechercher un lieu, une adresse…',
                         prefixIcon: Icon(Icons.search, size: 18),
                       ),
                     ),
@@ -324,46 +775,168 @@ class _MiniMapViewState extends State<MiniMapView> {
                   const SizedBox(width: 8),
                   OutlinedButton(
                     onPressed: _searching ? null : _searchPlace,
-                    child: Text(_searching ? '...' : 'Go'),
+                    child: Text(_searching ? '…' : 'Go'),
                   ),
                 ],
               ),
             ),
 
+            if (_searchResults.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: SizedBox(
+                  height: 34,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _searchResults.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 6),
+                          itemBuilder: (_, i) {
+                            final pt = _searchResults[i];
+                            final selected = _pickedPoint == pt;
+                            return ActionChip(
+                              label: Text(
+                                pt.label ?? 'Lieu ${i + 1}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              backgroundColor: selected ? sem.accentMuted : null,
+                              onPressed: () {
+                                setState(() {
+                                  _pickedPoint = pt;
+                                  _followGps = false;
+                                });
+                                _mapCtrl.flyTo(pt.lat, pt.lng, zoom: 14.5);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 16),
+                        tooltip: 'Fermer les résultats',
+                        onPressed: () => setState(() => _searchResults = const []),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
             if (_error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
                 child: NoklyrErrorBanner(
                   message: _error!,
                   onDismiss: () => setState(() => _error = null),
                 ),
               ),
 
-            // Interactive OSM Dark Map
+            // Interactive Native Offline Slippy Map
             Expanded(
-              flex: 3,
+              flex: 5,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                   child: Container(
                     decoration: BoxDecoration(
                       border: Border.all(color: cs.outline),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: WebViewWidget(controller: _webCtrl),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: OfflineSlippyMap(
+                            controller: _mapCtrl,
+                            tileStore: _tileStore,
+                            darkMode: _darkMap,
+                            allowOnlineTiles: widget.allowOnlineTiles,
+                            pins: _pins,
+                            activeRoute: _activeRoute,
+                            navSnapshot: _navSnapshot,
+                            highlightedStepIndex: _highlightedStepIndex,
+                            originDraft: _originDraft,
+                            destinationDraft: _destinationDraft,
+                            waypointsDraft: _waypointsDraft,
+                            pickedPoint: _pickedPoint,
+                            userLocation: _userLocation,
+                            onTapLatLng: (pt) {
+                              setState(() {
+                                _pickedPoint = pt;
+                                _followGps = false;
+                              });
+                            },
+                            onOnlineStatusChanged: (online) {
+                              if (mounted && _online != online) {
+                                setState(() => _online = online);
+                              }
+                            },
+                          ),
+                        ),
+
+                        // Top-left status or live turn-by-turn HUD
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          right: 52,
+                          child: _buildMapOverlayHud(context),
+                        ),
+
+                        // Right floating map controls
+                        Positioned(
+                          right: 8,
+                          top: 8,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _mapFab(
+                                cs,
+                                icon: Icons.add,
+                                tooltip: 'Zoom +',
+                                onTap: () => _mapCtrl.zoomBy(1.0),
+                              ),
+                              const SizedBox(height: 6),
+                              _mapFab(
+                                cs,
+                                icon: Icons.remove,
+                                tooltip: 'Zoom -',
+                                onTap: () => _mapCtrl.zoomBy(-1.0),
+                              ),
+                              if (_activeRoute != null) ...[
+                                const SizedBox(height: 6),
+                                _mapFab(
+                                  cs,
+                                  icon: Icons.fit_screen,
+                                  tooltip: 'Recentrer sur le trajet',
+                                  onTap: () => _fitRoute(_activeRoute!),
+                                ),
+                              ],
+                              const SizedBox(height: 6),
+                              _mapFab(
+                                cs,
+                                icon: _darkMap
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                tooltip: _darkMap ? 'Carte claire' : 'Carte sombre',
+                                onTap: () => setState(() => _darkMap = !_darkMap),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
 
-            // Selected coord action bar
-            if (_pickedLat != null && _pickedLng != null)
+            // Selected coordinate strip
+            if (_pickedPoint != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: cs.surface,
                     borderRadius: BorderRadius.circular(8),
@@ -373,109 +946,770 @@ class _MiniMapViewState extends State<MiniMapView> {
                     children: [
                       Expanded(
                         child: Text(
-                          '${_pickedLat!.toStringAsFixed(5)}, ${_pickedLng!.toStringAsFixed(5)}'
-                          '${_myLat != null && _myLng != null ? ' · ${_distanceKm(_myLat!, _myLng!, _pickedLat!, _pickedLng!).toStringAsFixed(1)} km' : ''}',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                          '${_pickedPoint!.lat.toStringAsFixed(5)}, ${_pickedPoint!.lng.toStringAsFixed(5)}'
+                          '${_userLocation != null ? ' · ${formatDistance(haversineMeters(_userLocation!.lat, _userLocation!.lng, _pickedPoint!.lat, _pickedPoint!.lng))}' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                               .copyWith(color: cs.onSurface),
                         ),
                       ),
-                      OutlinedButton(
-                        onPressed: _savePickedPin,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                        ),
-                        child: const Text('+ Save Pin'),
-                      ),
+                      const SizedBox(width: 6),
+                      _compactActionButton('+ Pin', _savePickedPin),
+                      const SizedBox(width: 4),
+                      _compactActionButton('Départ', () {
+                        setState(() {
+                          _originDraft = MapPoint(
+                            lat: _pickedPoint!.lat,
+                            lng: _pickedPoint!.lng,
+                            label: _pickedPoint!.label ?? 'Départ carte',
+                          );
+                          _tab = _MiniMapTab.planner;
+                        });
+                      }),
+                      const SizedBox(width: 4),
+                      _compactActionButton('Arrivée', () {
+                        setState(() {
+                          _destinationDraft = MapPoint(
+                            lat: _pickedPoint!.lat,
+                            lng: _pickedPoint!.lng,
+                            label: _pickedPoint!.label ?? 'Arrivée carte',
+                          );
+                          _tab = _MiniMapTab.planner;
+                        });
+                      }),
                     ],
                   ),
                 ),
               ),
 
-            // Saved Pins list
+            // Tab selector bar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: Row(
+                children: [
+                  _tabChip(
+                    context,
+                    tab: _MiniMapTab.offlineRoutes,
+                    label: 'Hors ligne (${_savedRoutes.length})',
+                  ),
+                  const SizedBox(width: 6),
+                  _tabChip(
+                    context,
+                    tab: _MiniMapTab.planner,
+                    label: 'Itinéraire',
+                  ),
+                  const SizedBox(width: 6),
+                  _tabChip(
+                    context,
+                    tab: _MiniMapTab.pins,
+                    label: 'Pins (${_pins.length})',
+                  ),
+                ],
+              ),
+            ),
+
+            // Tab body
             Expanded(
-              flex: 2,
-              child: _pins.isEmpty
-                  ? Center(
-                      child: Text(
-                        'Tap anywhere on the map to drop & save a pin.',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: _pins.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, i) {
-                        final p = _pins[i];
-                        final dist = (_myLat != null && _myLng != null)
-                            ? ' · ${_distanceKm(_myLat!, _myLng!, p.lat, p.lng).toStringAsFixed(1)} km'
-                            : '';
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: cs.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: cs.outline),
-                          ),
-                          child: ListTile(
-                            dense: true,
-                            title: Text(
-                              p.label,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${p.lat.toStringAsFixed(4)}, ${p.lng.toStringAsFixed(4)}$dist',
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 10),
-                            ),
-                            onTap: () => _webCtrl.runJavaScript(
-                              'window.flyTo(${p.lat}, ${p.lng}, 15);',
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.copy_outlined,
-                                    size: 16,
-                                  ),
-                                  onPressed: () {
-                                    Clipboard.setData(
-                                      ClipboardData(text: '${p.lat}, ${p.lng}'),
-                                    );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Copied coordinates'),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 16,
-                                  ),
-                                  onPressed: () async {
-                                    await widget.repository.deletePin(p.id);
-                                    await _loadPins();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+              flex: 4,
+              child: switch (_tab) {
+                _MiniMapTab.offlineRoutes => _buildOfflineRoutesTab(context),
+                _MiniMapTab.planner => _buildPlannerTab(context),
+                _MiniMapTab.pins => _buildPinsTab(context),
+              },
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildMapOverlayHud(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    final route = _activeRoute;
+    final snap = _navSnapshot;
+
+    if (_trackingGps && route != null && snap != null && route.steps.isNotEmpty) {
+      final stepIdx = snap.nextStepIndex.clamp(0, route.steps.length - 1);
+      final step = route.steps[stepIdx];
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: cs.surface.withValues(alpha: 0.92),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: snap.isOffRoute ? sem.warning : sem.success),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              snap.isOffRoute ? Icons.warning_amber_rounded : _stepIcon(step),
+              size: 18,
+              color: snap.isOffRoute ? sem.warning : sem.success,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    snap.isOffRoute
+                        ? 'Hors itinéraire (${formatDistance(snap.distanceFromRouteMeters)})'
+                        : 'Dans ${formatDistance(snap.distanceToNextStepMeters)} · ${step.instruction}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Reste ${formatDistance(snap.remainingMeters)} · ${formatDuration(route.durationSeconds * (1.0 - snap.progressFraction))}',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              iconSize: 18,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              tooltip: _voiceGuidance ? 'Couper guidage vocal' : 'Activer guidage vocal',
+              onPressed: () => setState(() => _voiceGuidance = !_voiceGuidance),
+              icon: Icon(
+                _voiceGuidance ? Icons.volume_up : Icons.volume_off_outlined,
+                color: _voiceGuidance ? sem.accent : cs.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final isOfflineMode = !widget.allowOnlineTiles || !_online;
+    final tileSuffix = (route != null && route.tileCount > 0)
+        ? ' · ${route.tileCount} tuiles'
+        : '';
+    return Align(
+      alignment: Alignment.topLeft,
+      child: NoklyrStatusPill(
+        label: '${isOfflineMode ? 'HORS LIGNE' : 'EN LIGNE'}$tileSuffix',
+        tone: isOfflineMode ? NoklyrTone.warning : NoklyrTone.success,
+        showDot: true,
+      ),
+    );
+  }
+
+  Widget _mapFab(
+    ColorScheme cs, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: cs.surface.withValues(alpha: 0.88),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: cs.outline),
+          ),
+          child: Icon(icon, size: 17, color: cs.onSurface),
+        ),
+      ),
+    );
+  }
+
+  Widget _compactActionButton(String label, VoidCallback onPressed) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(label, style: const TextStyle(fontSize: 11)),
+    );
+  }
+
+  Widget _tabChip(
+    BuildContext context, {
+    required _MiniMapTab tab,
+    required String label,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    final active = _tab == tab;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _tab = tab),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+          decoration: BoxDecoration(
+            color: active ? sem.accentMuted : cs.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: active ? sem.accent : cs.outline),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? sem.accent : cs.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _downloadProgressBanner(BuildContext context) {
+    final sem = NoklyrTheme.semantic(context);
+    final fraction = _dlTotal > 0 ? (_dlDone / _dlTotal).clamp(0.0, 1.0) : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: NoklyrSurfaceCard(
+        padding: const EdgeInsets.all(10),
+        borderColor: sem.accent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Téléchargement des tuiles : $_dlDone / $_dlTotal (${formatBytes(_dlBytes)})',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _downloadCancelled = true),
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  child: const Text('Annuler', style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(value: fraction),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOfflineRoutesTab(BuildContext context) {
+    final sem = NoklyrTheme.semantic(context);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      children: [
+        if (_downloadingRouteId != null) _downloadProgressBanner(context),
+        if (_savedRoutes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+            child: Text(
+              'Aucun itinéraire hors ligne.\nCalculez un trajet dans l\'onglet Itinéraire puis sauvegardez-le.',
+              textAlign: TextAlign.center,
+              style: NoklyrTheme.monoStyle(context, fontSize: 11),
+            ),
+          )
+        else
+          for (final r in _savedRoutes) ...[
+            NoklyrSurfaceCard(
+              padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+              borderColor: _activeRoute?.id == r.id ? sem.accent : null,
+              onTap: () => _loadSavedRoute(r),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      _profileIcon(r.profile),
+                      size: 18,
+                      color: _activeRoute?.id == r.id ? sem.accent : null,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${formatDistance(r.distanceMeters)} · ${formatDuration(r.durationSeconds)}'
+                          ' · ${r.origin.label ?? 'Départ'} → ${r.destination.label ?? 'Arrivée'}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                        const SizedBox(height: 6),
+                        NoklyrStatusPill(
+                          label: r.isOfflineMapReady
+                              ? 'Prêt hors ligne · ${r.tileCount} tuiles · ${formatBytes(r.tileBytes)}'
+                              : (r.tileCount > 0
+                                    ? 'Partiel · ${r.tileCount} tuiles · ${formatBytes(r.tileBytes)}'
+                                    : 'Tracé seul'),
+                          tone: r.isOfflineMapReady
+                              ? NoklyrTone.success
+                              : (r.tileCount > 0
+                                    ? NoklyrTone.warning
+                                    : NoklyrTone.neutral),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    onSelected: (action) {
+                      switch (action) {
+                        case 'steps':
+                          _loadSavedRoute(r);
+                          setState(() => _tab = _MiniMapTab.planner);
+                        case 'download':
+                          _downloadTilesForRoute(r);
+                        case 'rename':
+                          _renameRoute(r);
+                        case 'export_gpx':
+                          final gpx = MapRoutingService.toGpx(r);
+                          Clipboard.setData(ClipboardData(text: gpx));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Trace GPX copiée dans le presse-papiers'),
+                            ),
+                          );
+                        case 'delete':
+                          _deleteRoute(r);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'steps', child: Text('Voir les étapes')),
+                      PopupMenuItem(
+                        value: 'download',
+                        child: Text('Télécharger / MAJ les tuiles'),
+                      ),
+                      PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                      PopupMenuItem(
+                        value: 'export_gpx',
+                        child: Text('Exporter GPX (copier)'),
+                      ),
+                      PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildPlannerTab(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    final route = _activeRoute;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      children: [
+        if (_downloadingRouteId != null) _downloadProgressBanner(context),
+
+        // Mode chips
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final mode in MapRouteProfile.values)
+              ChoiceChip(
+                avatar: Icon(_profileIcon(mode), size: 15),
+                label: Text(mode.labelFr, style: const TextStyle(fontSize: 11.5)),
+                selected: _profile == mode,
+                onSelected: (_) => setState(() => _profile = mode),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+
+        // Origin / swap / Destination selector card
+        NoklyrSurfaceCard(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _endpointRow(
+                          context,
+                          badge: 'A',
+                          badgeBg: sem.successBg,
+                          badgeFg: sem.success,
+                          label: _originDraft?.label ?? 'Choisir le départ…',
+                          onTap: () => _pickEndpointSheet(
+                            title: 'Point de départ (A)',
+                            onSelected: (pt) => setState(() => _originDraft = pt),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        _endpointRow(
+                          context,
+                          badge: 'B',
+                          badgeBg: sem.accentMuted,
+                          badgeFg: sem.accent,
+                          label: _destinationDraft?.label ?? 'Choisir l\'arrivée…',
+                          onTap: () => _pickEndpointSheet(
+                            title: 'Destination (B)',
+                            onSelected: (pt) =>
+                                setState(() => _destinationDraft = pt),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Inverser départ et arrivée',
+                    onPressed: () {
+                      setState(() {
+                        final tmp = _originDraft;
+                        _originDraft = _destinationDraft;
+                        _destinationDraft = tmp;
+                        _waypointsDraft = _waypointsDraft.reversed.toList();
+                      });
+                    },
+                    icon: const Icon(Icons.swap_vert, size: 20),
+                  ),
+                ],
+              ),
+
+              if (_waypointsDraft.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (var i = 0; i < _waypointsDraft.length; i++)
+                        Chip(
+                          label: Text(
+                            '${i + 1}. ${_waypointsDraft[i].label ?? 'Étape'}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          deleteIcon: const Icon(Icons.close, size: 14),
+                          onDeleted: () {
+                            setState(() {
+                              _waypointsDraft = List.of(_waypointsDraft)..removeAt(i);
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _pickEndpointSheet(
+                      title: 'Ajouter une étape',
+                      onSelected: (pt) {
+                        setState(() {
+                          _waypointsDraft = [..._waypointsDraft, pt];
+                        });
+                      },
+                    ),
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+                    label: const Text('Étape', style: TextStyle(fontSize: 12)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _computingRoute ? null : _computeRoute,
+                      icon: _computingRoute
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.directions, size: 17),
+                      label: Text(
+                        _computingRoute ? 'Calcul…' : 'Calculer l\'itinéraire',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        if (route != null) ...[
+          const SizedBox(height: 10),
+          NoklyrSurfaceCard(
+            padding: const EdgeInsets.all(10),
+            borderColor: sem.success,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(_profileIcon(route.profile), size: 17, color: sem.success),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        route.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${formatDistance(route.distanceMeters)} · ${formatDuration(route.durationSeconds)}',
+                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                          .copyWith(color: sem.success),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _downloadingRouteId != null
+                            ? null
+                            : _saveActiveRouteOffline,
+                        icon: const Icon(Icons.download_for_offline_outlined, size: 17),
+                        label: Text(
+                          route.id.isEmpty
+                              ? 'Sauvegarder hors ligne'
+                              : 'MAJ tuiles hors ligne',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          if (route.steps.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            NoklyrSectionHeader(title: 'Étapes (${route.steps.length})'),
+            for (var i = 0; i < route.steps.length; i++) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 5),
+                decoration: BoxDecoration(
+                  color: _highlightedStepIndex == i ? sem.accentMuted : cs.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _highlightedStepIndex == i ? sem.accent : cs.outline,
+                  ),
+                ),
+                child: ListTile(
+                  dense: true,
+                  leading: Icon(_stepIcon(route.steps[i]), size: 18),
+                  title: Text(
+                    route.steps[i].instruction,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  trailing: route.steps[i].distanceMeters > 0
+                      ? Text(
+                          formatDistance(route.steps[i].distanceMeters),
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        )
+                      : null,
+                  onTap: () {
+                    setState(() {
+                      _highlightedStepIndex = i;
+                      _followGps = false;
+                    });
+                    _mapCtrl.flyTo(
+                      route.steps[i].lat,
+                      route.steps[i].lng,
+                      zoom: 16.0,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _endpointRow(
+    BuildContext context, {
+    required String badge,
+    required Color badgeBg,
+    required Color badgeFg,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: cs.outline),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 20,
+              height: 20,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                badge,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: badgeFg,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 16, color: cs.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinsTab(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    if (_pins.isEmpty) {
+      return Center(
+        child: Text(
+          'Appuyez sur la carte pour enregistrer un pin.',
+          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      itemCount: _pins.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 6),
+      itemBuilder: (context, i) {
+        final p = _pins[i];
+        final dist = _userLocation != null
+            ? ' · ${formatDistance(haversineMeters(_userLocation!.lat, _userLocation!.lng, p.lat, p.lng))}'
+            : '';
+        return Container(
+          decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: cs.outline),
+          ),
+          child: ListTile(
+            dense: true,
+            title: Text(
+              p.label,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            ),
+            subtitle: Text(
+              '${p.lat.toStringAsFixed(4)}, ${p.lng.toStringAsFixed(4)}$dist',
+              style: NoklyrTheme.monoStyle(context, fontSize: 10),
+            ),
+            onTap: () {
+              setState(() => _followGps = false);
+              _mapCtrl.flyTo(p.lat, p.lng, zoom: 15.0);
+            },
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Y aller',
+                  icon: const Icon(Icons.directions_outlined, size: 17),
+                  onPressed: () {
+                    setState(() {
+                      if (_originDraft == null && _userLocation != null) {
+                        _originDraft = MapPoint(
+                          lat: _userLocation!.lat,
+                          lng: _userLocation!.lng,
+                          label: 'Ma position',
+                        );
+                      }
+                      _destinationDraft = MapPoint(
+                        lat: p.lat,
+                        lng: p.lng,
+                        label: p.label,
+                      );
+                      _tab = _MiniMapTab.planner;
+                    });
+                    if (_originDraft != null) {
+                      _computeRoute();
+                    }
+                  },
+                ),
+                IconButton(
+                  tooltip: 'Copier les coordonnées',
+                  icon: const Icon(Icons.copy_outlined, size: 16),
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(text: '${p.lat}, ${p.lng}'),
+                    );
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Coordonnées copiées')),
+                    );
+                  },
+                ),
+                IconButton(
+                  tooltip: 'Supprimer',
+                  icon: const Icon(Icons.delete_outline, size: 16),
+                  onPressed: () async {
+                    await widget.repository.deletePin(p.id);
+                    await _refreshPins();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

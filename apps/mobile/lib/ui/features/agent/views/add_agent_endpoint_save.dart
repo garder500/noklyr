@@ -48,6 +48,12 @@ Future<AgentEndpoint?> saveAgentEndpoint({
   final initial = form.initialEndpoint;
   final parsedSteps = int.tryParse(form.maxSteps.text.trim()) ?? 0;
   final steps = parsedSteps < 0 ? 0 : parsedSteps;
+  final parsedWindow = int.tryParse(form.contextWindow.text.trim());
+  final resolvedWindow =
+      (parsedWindow != null && parsedWindow >= 512) ? parsedWindow : contextWindow;
+  final compactionText = form.compactionModel.text.trim();
+  final visionEndpointId = form.visionEndpointId?.trim();
+  final visionModelText = form.visionModel.text.trim();
   final order = form.provider.usesOpenRouter
       ? parseProviderOrder(form.providerOrder.text)
       : (initial?.providerOrder ?? const <String>[]);
@@ -62,13 +68,23 @@ Future<AgentEndpoint?> saveAgentEndpoint({
       executionMode: form.executionMode,
       toolCallingMode: form.toolCallingMode,
       maxSteps: steps,
-      contextWindow: contextWindow,
+      contextWindow: resolvedWindow,
+      autoCompactEnabled: form.autoCompactEnabled,
+      autoCompactThresholdPercent: form.autoCompactThresholdPercent,
+      responseStyle: form.responseStyle,
+      compactionModel: compactionText.isEmpty ? null : compactionText,
       enableLocalSshTools: form.enableSsh,
       enableLocalS3Tools: form.enableS3,
       enableLocalMemoryTools: form.enableMemory,
       enabledMcpServerIds: form.mcpIds.toList(),
       extraHeaders: form.buildHeaders(),
       providerOrder: order,
+      visionEndpointId:
+          (visionEndpointId == null || visionEndpointId.isEmpty)
+          ? null
+          : visionEndpointId,
+      visionModel: visionModelText.isEmpty ? null : visionModelText,
+      enableVisualPreview: form.enableVisualPreview,
     );
   }
   final key = form.apiKey.text.trim();
@@ -85,12 +101,23 @@ Future<AgentEndpoint?> saveAgentEndpoint({
     executionMode: form.executionMode,
     toolCallingMode: form.toolCallingMode,
     maxSteps: steps,
-    contextWindow: contextWindow ?? initial.contextWindow,
+    contextWindow: resolvedWindow,
+    updateContextWindow: true,
+    autoCompactEnabled: form.autoCompactEnabled,
+    autoCompactThresholdPercent: form.autoCompactThresholdPercent,
+    responseStyle: form.responseStyle,
+    compactionModel: compactionText,
+    clearCompactionModel: compactionText.isEmpty,
     enableLocalSshTools: form.enableSsh,
     enableLocalS3Tools: form.enableS3,
     enableLocalMemoryTools: form.enableMemory,
     enabledMcpServerIds: form.mcpIds.toList(),
     extraHeaders: form.buildHeaders(),
     providerOrder: order,
+    visionEndpointId: visionEndpointId,
+    clearVisionEndpointId: visionEndpointId == null || visionEndpointId.isEmpty,
+    visionModel: visionModelText,
+    clearVisionModel: visionModelText.isEmpty,
+    enableVisualPreview: form.enableVisualPreview,
   );
 }

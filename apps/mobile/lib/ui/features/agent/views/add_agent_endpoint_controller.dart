@@ -34,6 +34,9 @@ class AgentEndpointFormController {
   final hfToken = TextEditingController();
   final headers = TextEditingController();
   final maxSteps = TextEditingController();
+  final contextWindow = TextEditingController();
+  final compactionModel = TextEditingController();
+  final visionModel = TextEditingController();
   final mcpIds = <String>{};
 
   final _drafts = <AgentProviderPreset, AgentProviderDraft>{};
@@ -43,9 +46,14 @@ class AgentEndpointFormController {
   CloudflareRoute route = CloudflareRoute.compat;
   AgentExecutionMode executionMode = AgentExecutionMode.policy;
   ToolCallingMode toolCallingMode = ToolCallingMode.code;
+  ResponseStyle responseStyle = ResponseStyle.concise;
+  bool autoCompactEnabled = true;
+  int autoCompactThresholdPercent = 80;
   bool enableSsh = true;
   bool enableS3 = true;
   bool enableMemory = true;
+  bool enableVisualPreview = true;
+  String? visionEndpointId;
 
   /// Called whenever the provider/kind changes, so the screen rebuilds.
   VoidCallback? onChanged;
@@ -114,6 +122,17 @@ class AgentEndpointFormController {
     cfToken.text = cloudflareTokenFromHeaders(endpoint.extraHeaders);
     headers.text = formatHeaderLines(endpoint.extraHeaders);
     maxSteps.text = endpoint.maxSteps > 0 ? '${endpoint.maxSteps}' : '';
+    contextWindow.text = (endpoint.contextWindow ?? 0) > 0
+        ? '${endpoint.contextWindow}'
+        : '';
+    autoCompactEnabled = endpoint.autoCompactEnabled;
+    autoCompactThresholdPercent =
+        endpoint.autoCompactThresholdPercent.clamp(10, 95);
+    responseStyle = endpoint.responseStyle;
+    compactionModel.text = endpoint.compactionModel ?? '';
+    visionEndpointId = endpoint.visionEndpointId;
+    visionModel.text = endpoint.visionModel ?? '';
+    enableVisualPreview = endpoint.enableVisualPreview;
     if (preset.usesCloudflare) {
       final parts = parseCloudflareBaseUrl(endpoint.baseUrl);
       if (parts != null) {
@@ -213,6 +232,36 @@ class AgentEndpointFormController {
     onChanged?.call();
   }
 
+  void setVisualPreview(bool value) {
+    enableVisualPreview = value;
+    onChanged?.call();
+  }
+
+  void selectVisionEndpoint(String? endpointId) {
+    visionEndpointId = endpointId;
+    onChanged?.call();
+  }
+
+  void setVisionModel(String value) {
+    visionModel.text = value;
+    onChanged?.call();
+  }
+
+  void selectResponseStyle(ResponseStyle style) {
+    responseStyle = style;
+    onChanged?.call();
+  }
+
+  void setAutoCompact(bool value) {
+    autoCompactEnabled = value;
+    onChanged?.call();
+  }
+
+  void setAutoCompactThreshold(int pct) {
+    autoCompactThresholdPercent = pct.clamp(10, 95);
+    onChanged?.call();
+  }
+
   /// Generated headers (OpenRouter attribution, Cloudflare gateway token)
   /// merged with the free-form ones.
   Map<String, String> buildHeaders() {
@@ -256,6 +305,9 @@ class AgentEndpointFormController {
       hfToken,
       headers,
       maxSteps,
+      contextWindow,
+      compactionModel,
+      visionModel,
     ]) {
       ctrl.dispose();
     }

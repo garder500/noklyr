@@ -36,6 +36,7 @@ const Map<String, String> _patrons = {
       '{"services":[{"name":"API","status":"ok","latency":"120 ms"}]}',
   'keyValue': '{"entries":[{"key":"Version","value":"2.3.0"}]}',
   'markdown': '{"markdown":"## Titre\\nTexte"}',
+  'artifact': '{"artifact_name":"rapport.md","scope":"global","note":"Aperçu rapide"}',
 };
 
 String _patronPour(DashboardPanelKind kind) =>

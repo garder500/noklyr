@@ -428,6 +428,7 @@ class HarnessEngine {
     final guard = LoopGuard();
 
     var retriedOverflow = false;
+    var pauseTurnRetries = 0;
     for (var step = 0; stepCap == null || step < stepCap; step++) {
       if (_cancelled) return RunOutcome.stopped;
       final stepId = _uuid.v4();
@@ -454,7 +455,7 @@ class HarnessEngine {
       var timedOut = false;
       String? reasoningJson;
       String? stopReason;
-      await _streamStep(
+      final stepText = await _streamStep(
         endpoint,
         conversationId,
         emit,
@@ -497,6 +498,23 @@ class HarnessEngine {
         return timedOut ? RunOutcome.timeout : RunOutcome.error;
       }
       if (calls.isEmpty) {
+        if (stepText.trim().isEmpty) {
+          if (stopReason == 'pause_turn' && pauseTurnRetries < 2) {
+            pauseTurnRetries++;
+            step--;
+            continue;
+          }
+          emit(const RunStatus(null));
+          emit(
+            RunError(
+              _emptyResponseError(
+                stopReason,
+                hasThinking: reasoningJson != null,
+              ),
+            ),
+          );
+          return RunOutcome.error;
+        }
         emit(const RunStatus(null));
         return RunOutcome.completed;
       }
@@ -604,6 +622,7 @@ class HarnessEngine {
     final buf = StringBuffer();
     final reasoningBuf = StringBuffer();
     var reasoningField = 'reasoning_content';
+    List<Map<String, dynamic>>? reasoningBlocks;
     var hasEmittedReasoningDone = false;
     var lastFlush = DateTime.fromMillisecondsSinceEpoch(0);
     var lastThinkingEmit = DateTime.fromMillisecondsSinceEpoch(0);
@@ -663,10 +682,12 @@ class HarnessEngine {
                   role: AgentMessageRole.assistant,
                   content: buf.toString(),
                   stepId: stepId,
-                  reasoningJson: reasoningBuf.isNotEmpty
+                  reasoningJson:
+                      (reasoningBuf.isNotEmpty || reasoningBlocks != null)
                       ? jsonEncode({
                           'field': reasoningField,
                           'text': reasoningBuf.toString(),
+                          'blocks': ?reasoningBlocks,
                         })
                       : null,
                 );
@@ -691,21 +712,32 @@ class HarnessEngine {
                   ),
                 );
               }
+            case AgentActivityEvent(:final status):
+              if (status.isNotEmpty) emit(RunStatus(status));
             case AgentToolCallEvent():
               onToolCall(event);
             case AgentUsageEvent():
               await _applyUsage(conversationId, event, emit);
-            case AgentReasoningEvent(:final field, :final text):
+            case AgentReasoningEvent(:final field, :final text, :final blocks):
               reasoningField = field;
               if (text.isNotEmpty) {
                 reasoningBuf
                   ..clear()
                   ..write(text);
               }
+              if (blocks != null && blocks.isNotEmpty) {
+                reasoningBlocks = blocks;
+              }
               hasEmittedReasoningDone = true;
-              final encoded = jsonEncode({'field': field, 'text': text});
+              final encoded = jsonEncode({
+                'field': field,
+                'text': text,
+                'blocks': ?reasoningBlocks,
+              });
               onReasoning?.call(encoded);
-              emit(RunThinking(stepId: stepId, text: text, isStreaming: false));
+              if (text.isNotEmpty) {
+                emit(RunThinking(stepId: stepId, text: text, isStreaming: false));
+              }
             case AgentErrorEvent(:final message):
               onError(message);
             case AgentDoneEvent(:final stopReason):
@@ -733,13 +765,14 @@ class HarnessEngine {
     watchdog?.cancel();
     await chain.catchError((_) {});
     _streamDone = null;
-    if (reasoningBuf.isNotEmpty) {
+    if (reasoningBuf.isNotEmpty || reasoningBlocks != null) {
       final finalReasoningJson = jsonEncode({
         'field': reasoningField,
         'text': reasoningBuf.toString(),
+        'blocks': ?reasoningBlocks,
       });
       onReasoning?.call(finalReasoningJson);
-      if (!hasEmittedReasoningDone) {
+      if (reasoningBuf.isNotEmpty && !hasEmittedReasoningDone) {
         emit(
           RunThinking(
             stepId: stepId,
@@ -755,6 +788,23 @@ class HarnessEngine {
     }
     await flush(force: true);
     return buf.toString();
+  }
+
+  static String _emptyResponseError(
+    String? stopReason, {
+    required bool hasThinking,
+  }) {
+    final sr = stopReason?.trim() ?? '';
+    if (sr == 'max_tokens' || sr == 'length') {
+      return 'Réponse vide : la limite de tokens ($sr) a été atteinte${hasThinking ? ' pendant la réflexion' : ''}. Réessayez ou réduisez le contexte.';
+    }
+    if (sr == 'refusal') {
+      return 'Le modèle a refusé de répondre (stop_reason=refusal).';
+    }
+    if (sr.isNotEmpty) {
+      return 'Le modèle n\'a renvoyé ni texte ni outil (stop_reason=$sr).';
+    }
+    return 'Le modèle n\'a renvoyé aucune réponse${hasThinking ? ' après sa réflexion' : ''} (flux vide ou format inattendu).';
   }
 
   /// Context = THIS request's prompt (not a sum over steps); billing totals
@@ -994,6 +1044,12 @@ class HarnessEngine {
                   }
                 },
           ),
+        );
+      } else if (tools is LocalToolsHost) {
+        output = await (tools as LocalToolsHost).executeForEndpoint(
+          endpoint,
+          tool,
+          _decodeArgs(input),
         );
       } else {
         output = await tools.execute(tool, _decodeArgs(input));

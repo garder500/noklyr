@@ -94,7 +94,16 @@ class MiniGameValidator {
       warnings.add('external_cdn_dependency');
     }
 
-    if (category != 'app' && !html.contains('saveScore(')) {
+    final hasPersistenceOrMulti =
+        html.contains('saveScore(') ||
+        html.contains('saveState(') ||
+        html.contains('saveMatch(') ||
+        html.contains('createMatch(') ||
+        html.contains('matches.') ||
+        html.contains('matches?.') ||
+        html.contains('saveConfig(') ||
+        html.contains('NoklyrMultiplayer');
+    if (category != 'app' && !hasPersistenceOrMulti) {
       missingItems.add('top_score_persistence');
     }
 

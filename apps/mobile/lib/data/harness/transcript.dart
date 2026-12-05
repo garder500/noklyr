@@ -28,6 +28,7 @@ class TAssistant extends TranscriptEntry {
     this.text = '',
     List<TCall>? calls,
     this.reasoning,
+    this.anthropicThinkingBlocks,
     this.legacy = false,
   }) : calls = calls ?? [];
 
@@ -36,6 +37,10 @@ class TAssistant extends TranscriptEntry {
 
   /// {"field": ..., "text": ...} to replay with the tool calls, if any.
   Map<String, String>? reasoning;
+
+  /// Ordered Anthropic `thinking` (with `signature`) / `redacted_thinking`
+  /// blocks to replay at the start of an assistant turn.
+  List<Map<String, dynamic>>? anthropicThinkingBlocks;
 
   /// Built from a single legacy row (text-only or one tool call).
   final bool legacy;
@@ -175,6 +180,7 @@ List<TranscriptEntry> buildTranscript(List<AgentMessage> rows) {
           });
           e.text = e.text.isEmpty ? m.content : '${e.text}\n${m.content}';
           e.reasoning ??= _reasoning(m.reasoningJson);
+          e.anthropicThinkingBlocks ??= _anthropicBlocks(m.reasoningJson);
         }
       case AgentMessageRole.tool:
         final output =
@@ -201,6 +207,7 @@ List<TranscriptEntry> buildTranscript(List<AgentMessage> rows) {
           });
           e.calls.add(call);
           e.reasoning ??= _reasoning(m.reasoningJson);
+          e.anthropicThinkingBlocks ??= _anthropicBlocks(m.reasoningJson);
         }
     }
   }
@@ -212,8 +219,46 @@ Map<String, String>? _reasoning(String? json) {
   try {
     final d = jsonDecode(json);
     if (d is Map && d['field'] is String && d['text'] is String) {
-      return {d['field'] as String: d['text'] as String};
+      final field = d['field'] as String;
+      final text = d['text'] as String;
+      if (field == 'anthropic_thinking') {
+        return text.isEmpty ? null : {'reasoning_content': text};
+      }
+      return {field: text};
     }
   } catch (_) {}
   return null;
+}
+
+List<Map<String, dynamic>>? _anthropicBlocks(String? json) {
+  if (json == null || json.trim().isEmpty) return null;
+  try {
+    final d = jsonDecode(json);
+    if (d is! Map) return null;
+    final rawBlocks = d['blocks'];
+    if (rawBlocks is! List || rawBlocks.isEmpty) return null;
+    final out = <Map<String, dynamic>>[];
+    for (final b in rawBlocks) {
+      if (b is! Map) continue;
+      final type = b['type']?.toString();
+      if (type == 'thinking') {
+        final sig = b['signature']?.toString() ?? '';
+        if (sig.isNotEmpty) {
+          out.add({
+            'type': 'thinking',
+            'thinking': b['thinking']?.toString() ?? '',
+            'signature': sig,
+          });
+        }
+      } else if (type == 'redacted_thinking') {
+        final data = b['data']?.toString() ?? '';
+        if (data.isNotEmpty) {
+          out.add({'type': 'redacted_thinking', 'data': data});
+        }
+      }
+    }
+    return out.isEmpty ? null : out;
+  } catch (_) {
+    return null;
+  }
 }

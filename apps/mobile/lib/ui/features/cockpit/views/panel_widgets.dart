@@ -1,18 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifact_viewer_view.dart';
 
 /// Native monochrome renderer for AI-generated [DashboardPanel]s
 /// (`kpi`, `lineChart`, `barChart`, `table`, `statusList`, `keyValue`,
-/// `markdown`).
+/// `markdown`, `artifact`).
 class DashboardPanelCard extends StatelessWidget {
   const DashboardPanelCard({
     super.key,
     required this.panel,
     required this.onDelete,
+    this.artifactsRepository,
     this.onRefresh,
     this.onEdit,
     this.isLive = false,
@@ -23,6 +28,7 @@ class DashboardPanelCard extends StatelessWidget {
 
   final DashboardPanel panel;
   final VoidCallback onDelete;
+  final ArtifactsRepository? artifactsRepository;
 
   /// Pull the source again now (only meaningful for a live panel).
   final Future<void> Function()? onRefresh;
@@ -149,6 +155,10 @@ class DashboardPanelCard extends StatelessWidget {
               DashboardPanelKind.statusList => _StatusListBody(data: data),
               DashboardPanelKind.keyValue => _KeyValueBody(data: data),
               DashboardPanelKind.markdown => _MarkdownBody(data: data),
+              DashboardPanelKind.artifact => _ArtifactBody(
+                data: data,
+                artifactsRepository: artifactsRepository,
+              ),
             },
           ],
         ),
@@ -677,6 +687,218 @@ class _MarkdownBody extends StatelessWidget {
         context,
         fontSize: 11.5,
       ).copyWith(color: cs.onSurface, height: 1.5),
+    );
+  }
+}
+
+class _ArtifactBody extends StatefulWidget {
+  const _ArtifactBody({required this.data, this.artifactsRepository});
+
+  final Map<String, dynamic> data;
+  final ArtifactsRepository? artifactsRepository;
+
+  @override
+  State<_ArtifactBody> createState() => _ArtifactBodyState();
+}
+
+class _ArtifactBodyState extends State<_ArtifactBody> {
+  AppArtifact? _artifact;
+  bool _loading = false;
+
+  String get _refName =>
+      (widget.data['artifact_name'] ?? widget.data['name'] ?? '')
+          .toString()
+          .trim();
+
+  String get _refId =>
+      (widget.data['artifact_id'] ?? widget.data['id'] ?? '')
+          .toString()
+          .trim();
+
+  ArtifactScope get _scope =>
+      ArtifactScope.fromName(widget.data['scope']?.toString());
+
+  String get _scopeId => (widget.data['scope_id'] ?? '').toString().trim();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ArtifactBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data ||
+        oldWidget.artifactsRepository != widget.artifactsRepository) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    final repo = widget.artifactsRepository;
+    if (repo == null) return;
+    if (_refId.isEmpty && _refName.isEmpty) {
+      if (mounted) setState(() => _artifact = null);
+      return;
+    }
+    if (mounted) setState(() => _loading = true);
+    try {
+      AppArtifact? found;
+      if (_refId.isNotEmpty) {
+        found = await repo.getById(_refId);
+      }
+      if (found == null && _refName.isNotEmpty) {
+        found = await repo.getArtifact(
+          scope: _scope,
+          scopeId: _scopeId,
+          name: _refName,
+        );
+        if (found == null && _scope != ArtifactScope.global) {
+          found = await repo.getArtifact(
+            scope: ArtifactScope.global,
+            name: _refName,
+          );
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _artifact = found;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final note = widget.data['note']?.toString().trim() ?? '';
+    final label = _artifact?.displayTitle ??
+        (_refName.isNotEmpty
+            ? _refName
+            : (_refId.isNotEmpty ? _refId : 'Artifact'));
+
+    if (_loading && _artifact == null) {
+      return Text(
+        'Chargement de $label…',
+        style: NoklyrTheme.monoStyle(context, fontSize: 11),
+      );
+    }
+
+    final art = _artifact;
+    Widget? preview;
+    if (art != null) {
+      if (art.isMarkdown) {
+        preview = EditorialMarkdown(text: art.content, baseFontSize: 12.5);
+      } else if (art.isRasterImage) {
+        try {
+          final bytes = base64Decode(
+            art.content.replaceAll(RegExp(r'\s+'), ''),
+          );
+          preview = ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 160),
+            child: Image.memory(bytes, fit: BoxFit.contain),
+          );
+        } catch (_) {}
+      } else if (!art.isBase64) {
+        final lines = _textLines(art.content);
+        final visible = lines.take(6).join('\n');
+        preview = Text(
+          lines.length > 6 ? '$visible…' : visible,
+          style: NoklyrTheme.monoStyle(
+            context,
+            fontSize: 10.5,
+          ).copyWith(color: cs.onSurface, height: 1.4),
+        );
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.layers_outlined, size: 16, color: cs.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NoklyrTheme.monoStyle(
+                  context,
+                  fontSize: 11.5,
+                ).copyWith(color: cs.onSurface, fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (art != null) ...[
+              const SizedBox(width: 6),
+              Text(
+                art.mimeType,
+                style: NoklyrTheme.monoStyle(context, fontSize: 9.5),
+              ),
+              if (widget.artifactsRepository != null) ...[
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    minimumSize: Size.zero,
+                  ),
+                  onPressed: () async {
+                    await Navigator.of(context).push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => ArtifactViewerView(
+                          artifact: art,
+                          repository: widget.artifactsRepository!,
+                        ),
+                      ),
+                    );
+                    await _load();
+                  },
+                  child: Text(
+                    'Ouvrir',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+        if (preview != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: cs.outline),
+            ),
+            child: preview,
+          ),
+        ] else if (art == null &&
+            widget.artifactsRepository != null &&
+            (_refName.isNotEmpty || _refId.isNotEmpty)) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Artifact introuvable dans le Vault.',
+            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+          ),
+        ],
+        if (note.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            note,
+            style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+          ),
+        ],
+      ],
     );
   }
 }

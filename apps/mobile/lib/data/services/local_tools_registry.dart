@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show Brightness;
+import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
+import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
@@ -21,6 +24,7 @@ import 'package:noklyr/data/services/panel_source_service.dart';
 import 'package:noklyr/data/services/s3_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
+import 'package:noklyr/data/services/visual_preview_service.dart';
 import 'package:noklyr/data/services/web_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
@@ -42,6 +46,7 @@ class LocalToolsRegistry {
     this.apiConnectorsRepository,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
+    this.artifactsRepository,
     this.onDeviceAiService,
     this.scriptRunnerService,
     this.onAppStateChanged,
@@ -52,6 +57,7 @@ class LocalToolsRegistry {
     ExternalMcpClient? mcpClient,
     WebToolsService? webToolsService,
     DeviceHarnessService? deviceHarnessService,
+    VisualPreviewService? visualPreviewService,
   }) : _notificationService =
            notificationService ?? NotificationService(enabled: false),
        _sshService = sshService ?? const SshService(),
@@ -63,7 +69,8 @@ class LocalToolsRegistry {
              oauth: McpOAuthSession(repository: agentRepository),
            ),
        _webTools = webToolsService ?? WebToolsService(),
-       _deviceHarness = deviceHarnessService ?? DeviceHarnessService();
+       _deviceHarness = deviceHarnessService ?? DeviceHarnessService(),
+       _visualPreview = visualPreviewService ?? VisualPreviewService();
 
   final NodesRepository nodesRepository;
   final StorageRepository storageRepository;
@@ -76,7 +83,11 @@ class LocalToolsRegistry {
   final ApiConnectorsRepository? apiConnectorsRepository;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
+  final ArtifactsRepository? artifactsRepository;
   final OnDeviceAiService? onDeviceAiService;
+
+  ArtifactsRepository? get _artifactsRepo =>
+      artifactsRepository ?? miniGamesRepository?.artifacts;
   final ScriptRunnerService? scriptRunnerService;
   Future<void> Function()? onAppStateChanged;
   final NotificationService _notificationService;
@@ -86,6 +97,7 @@ class LocalToolsRegistry {
   final ExternalMcpClient _mcpClient;
   final WebToolsService _webTools;
   final DeviceHarnessService _deviceHarness;
+  final VisualPreviewService _visualPreview;
 
   /// Enabled MCP servers that exposed no tools on the last catalog build
   /// ("Label: reason"). Lets the router/UI explain WHY nothing is reachable.
@@ -125,8 +137,15 @@ class LocalToolsRegistry {
       }
     }
     tools.addAll(_webAndScriptToolDefinitions);
+    if (_artifactsRepo != null) {
+      tools.addAll(_artifactToolDefinitions);
+    }
     if (miniGamesRepository != null) {
       tools.addAll(_miniGameToolDefinitions);
+    }
+    if (endpoint.enableVisualPreview &&
+        (_artifactsRepo != null || miniGamesRepository != null)) {
+      tools.addAll(_visualPreviewToolDefinitions);
     }
 
     if (dynamicToolsRepository != null) {
@@ -329,8 +348,9 @@ class LocalToolsRegistry {
   /// Executes a local or external MCP tool and returns text output for the LLM.
   Future<String> executeTool(
     HarnessToolDefinition tool,
-    Map<String, dynamic> args,
-  ) async {
+    Map<String, dynamic> args, {
+    AgentEndpoint? callerEndpoint,
+  }) async {
     try {
       if (tool.source == HarnessToolSource.externalMcp &&
           tool.mcpServerId != null) {
@@ -439,9 +459,18 @@ class LocalToolsRegistry {
         'noklyr_create_tool' => _execCreateDynamicTool(args),
         'noklyr_delete_tool' => _execDeleteDynamicTool(args),
         'noklyr_list_minigames' => _execListMiniGames(),
+        'noklyr_read_minigame' => _execReadMiniGame(args),
         'noklyr_create_minigame' => _execCreateMiniGame(args),
+        'noklyr_patch_minigame' => _execPatchMiniGame(args),
         'noklyr_update_minigame' => _execUpdateMiniGame(args),
         'noklyr_delete_minigame' => _execDeleteMiniGame(args),
+        'noklyr_minigame_matches' => _execMiniGameMatches(args),
+        'noklyr_minigame_artifacts' => _execMiniGameArtifacts(args),
+        'noklyr_artifacts' => _execAppArtifacts(args),
+        'noklyr_preview_render' => _execPreviewRender(
+          args,
+          callerEndpoint: callerEndpoint,
+        ),
         _ =>
           tool.source == HarnessToolSource.dynamicScript
               ? _execSavedDynamicTool(tool.name, args)
@@ -2355,11 +2384,13 @@ class LocalToolsRegistry {
               'statusList',
               'keyValue',
               'markdown',
+              'artifact',
             ],
           },
           'payload': {
             'type': 'object',
-            'description': 'KPI: {value, delta, note}; Chart: {unit, points:[{label,value}]}; Table: {columns:[], rows:[[]]}; statusList: {items:[{label,status,detail}]}; keyValue: {items:[{label,value}]}; markdown: {text}',
+            'description':
+                'KPI: {value, delta, note}; Chart: {unit, points:[{label,value}]}; Table: {columns:[], rows:[[]]}; statusList: {items:[{label,status,detail}]}; keyValue: {items:[{label,value}]}; markdown: {text}; artifact: {artifact_name, scope, scope_id, note}',
           },
           'source_url': {
             'type': 'string',
@@ -2397,6 +2428,7 @@ class LocalToolsRegistry {
               'statusList',
               'keyValue',
               'markdown',
+              'artifact',
             ],
           },
           'payload': {
@@ -4057,20 +4089,112 @@ class LocalToolsRegistry {
     if (repo == null) return '[]';
     await repo.ensureStarterGames();
     final games = await repo.listGames();
-    return jsonEncode(
-      games
-          .map(
-            (g) => {
-              'id': g.id,
-              'title': g.title,
-              'category': g.category,
-              'description': g.description,
-              'high_score': g.highScore,
-              'created_by': g.createdBy,
-            },
-          )
-          .toList(),
-    );
+    final matchCounts = await repo.countMatchesByGame();
+    final artifactStats = await repo.countArtifactsByGame();
+    return jsonEncode([
+      for (final g in games)
+        {
+          'id': g.id,
+          'title': g.title,
+          'category': g.category,
+          'description': g.description,
+          'high_score': g.highScore,
+          'has_config':
+              g.configJson.trim().isNotEmpty && g.configJson.trim() != '{}',
+          'matches_count': matchCounts[g.id] ?? 0,
+          'artifacts_count': artifactStats[g.id]?.count ?? 0,
+          'artifacts_bytes': artifactStats[g.id]?.totalBytes ?? 0,
+          'created_by': g.createdBy,
+        },
+    ]);
+  }
+
+  String? _normalizeJsonObjectArg(Object? raw, {required String fieldName}) {
+    if (raw == null) return null;
+    if (raw is Map) return jsonEncode(raw);
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return '{}';
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) return jsonEncode(decoded);
+      } catch (_) {}
+    }
+    throw FormatException('$fieldName must be a valid JSON object.');
+  }
+
+  Future<String> _execReadMiniGame(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final ref = args['id_or_title']?.toString().trim() ?? '';
+    if (ref.isEmpty) return 'Error: id_or_title is required.';
+    final existing = await repo.findByIdOrTitle(ref);
+    if (existing == null) return 'Error: Mini-game "$ref" not found.';
+
+    final allLines = existing.htmlCode.split('\n');
+    final totalLines = allLines.length;
+    final includeHtml = args['include_html'] != false;
+    final includeMatches = args['include_matches'] == true;
+    final includeArtifacts = args['include_artifacts'] != false;
+    final rawStart = (args['start_line'] as num?)?.toInt();
+    final rawEnd = (args['end_line'] as num?)?.toInt();
+    final searchQuery = args['search']?.toString() ?? '';
+
+    int startLine = (rawStart ?? 1).clamp(1, totalLines);
+    int endLine = (rawEnd ?? totalLines).clamp(startLine, totalLines);
+    final htmlSlice = includeHtml
+        ? allLines.sublist(startLine - 1, endLine).join('\n')
+        : null;
+
+    List<Map<String, dynamic>>? searchHits;
+    if (searchQuery.isNotEmpty) {
+      final lower = searchQuery.toLowerCase();
+      searchHits = [];
+      for (var i = 0; i < totalLines && searchHits.length < 30; i++) {
+        if (allLines[i].toLowerCase().contains(lower)) {
+          final line = allLines[i].trimRight();
+          searchHits.add({
+            'line': i + 1,
+            'text': line.length > 200 ? '${line.substring(0, 200)}…' : line,
+          });
+        }
+      }
+    }
+
+    final matches = includeMatches ? await repo.listMatches(existing.id) : null;
+    final matchesCount = matches != null
+        ? matches.length
+        : (await repo.countMatchesByGame())[existing.id] ?? 0;
+    final artifacts = await repo.listArtifacts(existing.id);
+    final artifactsBytes = artifacts.fold<int>(0, (s, a) => s + a.sizeBytes);
+
+    return jsonEncode({
+      'id': existing.id,
+      'title': existing.title,
+      'description': existing.description,
+      'category': existing.category,
+      'high_score': existing.highScore,
+      'config_json': existing.configJson,
+      'state_json': existing.stateJson,
+      'matches_count': matchesCount,
+      if (matches != null)
+        'matches': [for (final m in matches) m.toBridgeMap(includeState: false)],
+      'artifacts_count': artifacts.length,
+      'artifacts_bytes': artifactsBytes,
+      if (includeArtifacts && artifacts.isNotEmpty)
+        'artifacts': [for (final a in artifacts) a.toMetaMap()],
+      'total_lines': totalLines,
+      'total_chars': existing.htmlCode.length,
+      if (includeHtml) ...{
+        'start_line': startLine,
+        'end_line': endLine,
+        'html_code': htmlSlice,
+        if ((htmlSlice?.length ?? 0) > 3800)
+          'hint':
+              'HTML slice exceeds 3800 chars; pass start_line/end_line (e.g. 1..80) or search to read large games cleanly without truncation.',
+      },
+      'search_hits': ?searchHits,
+    });
   }
 
   Future<String> _execCreateMiniGame(Map<String, dynamic> args) async {
@@ -4082,6 +4206,12 @@ class LocalToolsRegistry {
     if (title.isEmpty || rawHtml.isEmpty) {
       return 'Error: title and html_code are required.';
     }
+    final configJson =
+        _normalizeJsonObjectArg(args['config_json'], fieldName: 'config_json') ??
+        '{}';
+    final stateJson =
+        _normalizeJsonObjectArg(args['state_json'], fieldName: 'state_json') ??
+        '{}';
     final extracted = MiniGameValidator.extractHtml(rawHtml) ?? rawHtml;
     final report = MiniGameValidator.validateAndRepair(
       extracted,
@@ -4092,18 +4222,208 @@ class LocalToolsRegistry {
       description: args['description']?.toString().trim() ?? 'AI Mini-Game',
       category: category,
       htmlCode: report.repairedHtml,
+      configJson: configJson,
+      stateJson: stateJson,
       createdBy: 'Agent',
     );
+
+    final rawArtifacts = args['artifacts'];
+    final savedArtifacts = <AppArtifact>[];
+    if (rawArtifacts is List) {
+      for (final item in rawArtifacts) {
+        if (item is! Map) continue;
+        final aName = item['name']?.toString() ?? '';
+        final aContent = item['content']?.toString() ?? '';
+        if (aName.trim().isEmpty) continue;
+        savedArtifacts.add(
+          await repo.upsertArtifact(
+            gameId: created.id,
+            name: aName,
+            content: aContent,
+            title: item['title']?.toString(),
+            description: item['description']?.toString(),
+            mimeType: item['mime_type']?.toString(),
+            isBase64: item['is_base64'] is bool
+                ? item['is_base64'] as bool
+                : null,
+          ),
+        );
+      }
+    }
+
+    final globalArtifacts = await repo.listGlobalArtifacts();
+    final bundle = MiniGameArtifactBundler.bundle(
+      created.htmlCode,
+      savedArtifacts,
+      globalArtifacts: globalArtifacts,
+    );
+
     return jsonEncode({
       'status': 'created',
       'id': created.id,
       'title': created.title,
       'category': created.category,
       'valid': report.valid,
+      'artifacts_count': savedArtifacts.length,
+      if (bundle.includedGlobalCount > 0)
+        'included_global_artifacts': bundle.includedGlobalCount,
+      if (savedArtifacts.isNotEmpty)
+        'artifacts': [for (final a in savedArtifacts) a.toMetaMap()],
+      'estimated_bundle_bytes': bundle.totalBytes,
+      if (bundle.missingReferences.isNotEmpty)
+        'missing_artifact_refs': bundle.missingReferences,
       if (report.missingItems.isNotEmpty) 'missing_items': report.missingItems,
       if (report.warnings.isNotEmpty) 'warnings': report.warnings,
       'note': 'Available in Cockpit -> Mini-Tools -> Mini-Games & Apps',
     });
+  }
+
+  List<({String search, String replace, bool replaceAll})> _parseSearchReplaceEdits(
+    Map<String, dynamic> args,
+  ) {
+    final edits = <({String search, String replace, bool replaceAll})>[];
+    final rawEdits = args['edits'];
+    if (rawEdits is List) {
+      for (final item in rawEdits) {
+        if (item is! Map) continue;
+        edits.add((
+          search: item['search']?.toString() ?? '',
+          replace: item['replace']?.toString() ?? '',
+          replaceAll: item['replace_all'] == true,
+        ));
+      }
+    } else if (args['search'] != null || args['replace'] != null) {
+      edits.add((
+        search: args['search']?.toString() ?? '',
+        replace: args['replace']?.toString() ?? '',
+        replaceAll: args['replace_all'] == true,
+      ));
+    }
+    return edits;
+  }
+
+  ({String? patched, String? error}) _applySearchReplaceEdits({
+    required String source,
+    required List<({String search, String replace, bool replaceAll})> edits,
+    required String targetLabel,
+    required String readHintTool,
+  }) {
+    var working = source;
+    for (var i = 0; i < edits.length; i++) {
+      final e = edits[i];
+      if (e.search.isEmpty) {
+        return (
+          patched: null,
+          error: 'Error: Edit #${i + 1} has empty "search" string.',
+        );
+      }
+      final occurrences = _countOccurrences(working, e.search);
+      if (occurrences == 0) {
+        return (
+          patched: null,
+          error:
+              'Error: Edit #${i + 1} search text not found in "$targetLabel". Call $readHintTool first to inspect current content.',
+        );
+      }
+      if (occurrences > 1 && !e.replaceAll) {
+        return (
+          patched: null,
+          error:
+              'Error: Edit #${i + 1} matched $occurrences occurrences in "$targetLabel". Include more surrounding context or pass replace_all: true.',
+        );
+      }
+      working = e.replaceAll
+          ? working.replaceAll(e.search, e.replace)
+          : working.replaceFirst(e.search, e.replace);
+    }
+    return (patched: working, error: null);
+  }
+
+  Future<String> _execPatchMiniGame(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final ref = args['id_or_title']?.toString().trim() ?? '';
+    if (ref.isEmpty) return 'Error: id_or_title is required.';
+    final existing = await repo.findByIdOrTitle(ref);
+    if (existing == null) return 'Error: Mini-game "$ref" not found.';
+
+    final configJson = _normalizeJsonObjectArg(
+      args['config_json'],
+      fieldName: 'config_json',
+    );
+    final stateJson = _normalizeJsonObjectArg(
+      args['state_json'],
+      fieldName: 'state_json',
+    );
+    final nextTitle = args['title']?.toString().trim();
+    final nextDesc = args['description']?.toString().trim();
+    final edits = _parseSearchReplaceEdits(args);
+
+    final hasMetadataChange =
+        (nextTitle != null && nextTitle.isNotEmpty) ||
+        (nextDesc != null && nextDesc.isNotEmpty) ||
+        configJson != null ||
+        stateJson != null;
+    if (edits.isEmpty && !hasMetadataChange) {
+      return 'Error: Provide edits ([{search, replace}]), search/replace, metadata, or config_json.';
+    }
+
+    var workingHtml = existing.htmlCode;
+    if (edits.isNotEmpty) {
+      final applied = _applySearchReplaceEdits(
+        source: workingHtml,
+        edits: edits,
+        targetLabel: existing.title,
+        readHintTool: 'noklyr_read_minigame',
+      );
+      if (applied.error != null) return applied.error!;
+      workingHtml = applied.patched!;
+    }
+
+    MiniGameValidationReport? report;
+    if (edits.isNotEmpty) {
+      report = MiniGameValidator.validateAndRepair(
+        workingHtml,
+        category: existing.category,
+      );
+      workingHtml = report.repairedHtml;
+    }
+
+    final updated = await repo.updateGame(
+      existing.copyWith(
+        title: (nextTitle != null && nextTitle.isNotEmpty) ? nextTitle : null,
+        description: (nextDesc != null && nextDesc.isNotEmpty)
+            ? nextDesc
+            : null,
+        htmlCode: workingHtml,
+        configJson: configJson,
+        stateJson: stateJson,
+      ),
+    );
+    return jsonEncode({
+      'status': 'patched',
+      'id': updated.id,
+      'title': updated.title,
+      'applied_edits': edits.length,
+      'total_lines': updated.htmlCode.split('\n').length,
+      'total_chars': updated.htmlCode.length,
+      if (report != null) 'valid': report.valid,
+      if (report != null && report.missingItems.isNotEmpty)
+        'missing_items': report.missingItems,
+      if (report != null && report.warnings.isNotEmpty)
+        'warnings': report.warnings,
+    });
+  }
+
+  static int _countOccurrences(String text, String pattern) {
+    var count = 0;
+    var index = 0;
+    while (true) {
+      final found = text.indexOf(pattern, index);
+      if (found == -1) return count;
+      count++;
+      index = found + pattern.length;
+    }
   }
 
   Future<String> _execUpdateMiniGame(Map<String, dynamic> args) async {
@@ -4124,11 +4444,21 @@ class LocalToolsRegistry {
       );
       nextHtml = report.repairedHtml;
     }
+    final configJson = _normalizeJsonObjectArg(
+      args['config_json'],
+      fieldName: 'config_json',
+    );
+    final stateJson = _normalizeJsonObjectArg(
+      args['state_json'],
+      fieldName: 'state_json',
+    );
     final updated = await repo.updateGame(
       existing.copyWith(
         title: args['title']?.toString().trim(),
         description: args['description']?.toString().trim(),
         htmlCode: nextHtml,
+        configJson: configJson,
+        stateJson: stateJson,
       ),
     );
     return jsonEncode({
@@ -4152,23 +4482,535 @@ class LocalToolsRegistry {
     return jsonEncode({'status': 'deleted', 'ref': ref});
   }
 
+  Future<String> _execMiniGameMatches(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final ref = args['id_or_title']?.toString().trim() ?? '';
+    final action = args['action']?.toString().trim().toLowerCase() ?? 'list';
+    if (ref.isEmpty) return 'Error: id_or_title is required.';
+    final game = await repo.findByIdOrTitle(ref);
+    if (game == null) return 'Error: Mini-game "$ref" not found.';
+
+    Future<MiniGameMatch?> resolveMatch() async {
+      final matchId = args['match_id']?.toString().trim() ?? '';
+      if (matchId.isNotEmpty) {
+        final byId = await repo.getMatch(matchId);
+        if (byId != null && byId.gameId == game.id) return byId;
+      }
+      final name = args['name']?.toString().trim().toLowerCase() ?? '';
+      if (name.isEmpty) return null;
+      final list = await repo.listMatches(game.id);
+      return list.where((m) => m.name.toLowerCase() == name).firstOrNull;
+    }
+
+    switch (action) {
+      case 'list':
+        final list = await repo.listMatches(game.id);
+        return jsonEncode([
+          for (final m in list) m.toBridgeMap(includeState: false),
+        ]);
+      case 'read':
+        final found = await resolveMatch();
+        if (found == null) return 'Error: Match not found.';
+        return jsonEncode(found.toBridgeMap());
+      case 'create':
+        final cfg =
+            _normalizeJsonObjectArg(
+              args['config_json'],
+              fieldName: 'config_json',
+            ) ??
+            game.configJson;
+        final state =
+            _normalizeJsonObjectArg(
+              args['state_json'],
+              fieldName: 'state_json',
+            ) ??
+            '{}';
+        final existing = await repo.listMatches(game.id);
+        final name = args['name']?.toString().trim() ?? '';
+        final created = await repo.createMatch(
+          gameId: game.id,
+          name: name.isEmpty ? 'Partie ${existing.length + 1}' : name,
+          status: args['status']?.toString().trim() ?? 'active',
+          configJson: cfg,
+          stateJson: state,
+          summary: args['summary']?.toString() ?? '',
+          score: (args['score'] as num?)?.toInt() ?? 0,
+        );
+        return jsonEncode({'status': 'created', 'match': created.toBridgeMap()});
+      case 'update':
+        final found = await resolveMatch();
+        if (found == null) return 'Error: Match not found (specify match_id).';
+        final cfg = _normalizeJsonObjectArg(
+          args['config_json'],
+          fieldName: 'config_json',
+        );
+        final state = _normalizeJsonObjectArg(
+          args['state_json'],
+          fieldName: 'state_json',
+        );
+        final nextName = args['name']?.toString().trim();
+        final nextStatus = args['status']?.toString().trim();
+        final updated = await repo.updateMatch(
+          found.copyWith(
+            name: (nextName != null && nextName.isNotEmpty) ? nextName : null,
+            status: (nextStatus != null && nextStatus.isNotEmpty)
+                ? nextStatus
+                : null,
+            configJson: cfg,
+            stateJson: state,
+            summary: args['summary']?.toString(),
+            score: (args['score'] as num?)?.toInt(),
+          ),
+        );
+        return jsonEncode({'status': 'updated', 'match': updated.toBridgeMap()});
+      case 'delete':
+        final found = await resolveMatch();
+        if (found == null) return 'Error: Match not found (specify match_id).';
+        await repo.deleteMatch(found.id);
+        return jsonEncode({'status': 'deleted', 'match_id': found.id});
+      default:
+        return 'Error: Unsupported action "$action". Expected list, read, create, update, or delete.';
+    }
+  }
+
+  String _formatArtifactReadResponse(
+    AppArtifact found,
+    Map<String, dynamic> args,
+  ) {
+    if (found.isBase64) {
+      final includeB64 = args['include_content'] == true;
+      return jsonEncode({
+        ...found.toMetaMap(),
+        if (includeB64) 'content': found.content,
+        if (!includeB64)
+          'note':
+              'Binary base64 artifact. Pass include_content: true if you need the raw base64 string.',
+      });
+    }
+    final lines = found.content.split('\n');
+    final totalLines = lines.length;
+    final rawStart = (args['start_line'] as num?)?.toInt();
+    final rawEnd = (args['end_line'] as num?)?.toInt();
+    final startLine = (rawStart ?? 1).clamp(1, totalLines);
+    final endLine = (rawEnd ?? totalLines).clamp(startLine, totalLines);
+    return jsonEncode({
+      ...found.toMetaMap(),
+      'total_lines': totalLines,
+      'start_line': startLine,
+      'end_line': endLine,
+      'content': lines.sublist(startLine - 1, endLine).join('\n'),
+    });
+  }
+
+  Future<String> _resolveArtifactScopeId(
+    ArtifactScope scope,
+    Map<String, dynamic> args,
+  ) async {
+    if (scope == ArtifactScope.global) return '';
+    final rawId =
+        (args['scope_id'] ?? args['id_or_title'])?.toString().trim() ?? '';
+    if (rawId.isEmpty) return '';
+    if (scope == ArtifactScope.game && miniGamesRepository != null) {
+      final game = await miniGamesRepository!.findByIdOrTitle(rawId);
+      if (game != null) return game.id;
+    }
+    if (scope == ArtifactScope.project && cockpitRepository != null) {
+      final projects = await cockpitRepository!.listProjects();
+      final lower = rawId.toLowerCase();
+      for (final p in projects) {
+        if (p.id == rawId || p.name.toLowerCase() == lower) return p.id;
+      }
+    }
+    return rawId;
+  }
+
+  Future<String> _execAppArtifacts(Map<String, dynamic> args) async {
+    final repo = _artifactsRepo;
+    if (repo == null) return 'Error: Artifacts repository unavailable.';
+    final action = args['action']?.toString().trim().toLowerCase() ?? 'list';
+    final rawScope = args['scope']?.toString();
+    final scope = ArtifactScope.fromName(rawScope);
+    final scopeId = await _resolveArtifactScopeId(scope, args);
+
+    switch (action) {
+      case 'list':
+        final allScopes = args['all_scopes'] == true;
+        final query = args['query']?.toString();
+        final list = await repo.listAll(
+          scope: allScopes ? null : scope,
+          scopeId: scopeId.isEmpty ? null : scopeId,
+          query: query,
+        );
+        final totalBytes = list.fold<int>(0, (s, a) => s + a.sizeBytes);
+        return jsonEncode({
+          'scope': allScopes ? 'all' : scope.name,
+          if (scopeId.isNotEmpty) 'scope_id': scopeId,
+          'artifacts_count': list.length,
+          'total_bytes': totalBytes,
+          'artifacts': [for (final a in list) a.toMetaMap()],
+        });
+      case 'read':
+        final rawId = args['id']?.toString().trim() ?? '';
+        AppArtifact? found;
+        if (rawId.isNotEmpty) {
+          found = await repo.getById(rawId);
+        } else {
+          final rawName = args['name']?.toString() ?? '';
+          if (rawName.trim().isEmpty) {
+            return 'Error: name or id is required.';
+          }
+          if (scope != ArtifactScope.global && scopeId.isEmpty) {
+            return 'Error: scope_id is required for scope "${scope.name}".';
+          }
+          found = await repo.getArtifact(
+            scope: scope,
+            scopeId: scopeId,
+            name: rawName,
+          );
+        }
+        if (found == null) return 'Error: Artifact not found.';
+        return _formatArtifactReadResponse(found, args);
+      case 'upsert':
+      case 'write':
+        final rawName = args['name']?.toString() ?? '';
+        final content = args['content']?.toString() ?? '';
+        if (rawName.trim().isEmpty) return 'Error: name is required.';
+        if (scope != ArtifactScope.global && scopeId.isEmpty) {
+          return 'Error: scope_id is required for scope "${scope.name}".';
+        }
+        final saved = await repo.upsertArtifact(
+          scope: scope,
+          scopeId: scopeId,
+          name: rawName,
+          content: content,
+          title: args['title']?.toString(),
+          description: args['description']?.toString(),
+          mimeType: args['mime_type']?.toString(),
+          isBase64: args['is_base64'] is bool ? args['is_base64'] as bool : null,
+        );
+        return jsonEncode({
+          'status': 'upserted',
+          'artifact': saved.toMetaMap(),
+        });
+      case 'patch':
+        final rawId = args['id']?.toString().trim() ?? '';
+        AppArtifact? found;
+        if (rawId.isNotEmpty) {
+          found = await repo.getById(rawId);
+        } else {
+          final rawName = args['name']?.toString() ?? '';
+          if (rawName.trim().isEmpty) {
+            return 'Error: name or id is required.';
+          }
+          if (scope != ArtifactScope.global && scopeId.isEmpty) {
+            return 'Error: scope_id is required for scope "${scope.name}".';
+          }
+          found = await repo.getArtifact(
+            scope: scope,
+            scopeId: scopeId,
+            name: rawName,
+          );
+        }
+        if (found == null) return 'Error: Artifact not found.';
+        if (found.isBase64) {
+          return 'Error: Binary base64 artifact "${found.name}" cannot be text-patched; use upsert.';
+        }
+        final edits = _parseSearchReplaceEdits(args);
+        final nextTitle = args['title']?.toString();
+        final nextDescription = args['description']?.toString();
+        if (edits.isEmpty && nextTitle == null && nextDescription == null) {
+          return 'Error: Provide edits ([{search, replace}]), search/replace, title, or description.';
+        }
+        var nextContent = found.content;
+        if (edits.isNotEmpty) {
+          final applied = _applySearchReplaceEdits(
+            source: found.content,
+            edits: edits,
+            targetLabel: found.name,
+            readHintTool: 'noklyr_artifacts (action: "read")',
+          );
+          if (applied.error != null) return applied.error!;
+          nextContent = applied.patched!;
+        }
+        final saved = await repo.upsertArtifact(
+          scope: found.scope,
+          scopeId: found.scopeId,
+          name: found.name,
+          content: nextContent,
+          title: nextTitle ?? found.title,
+          description: nextDescription ?? found.description,
+          mimeType: found.mimeType,
+          isBase64: false,
+        );
+        return jsonEncode({
+          'status': 'patched',
+          'applied_edits': edits.length,
+          'artifact': saved.toMetaMap(),
+        });
+      case 'delete':
+        final rawId = args['id']?.toString().trim() ?? '';
+        if (rawId.isNotEmpty) {
+          final deleted = await repo.deleteById(rawId);
+          if (!deleted) return 'Error: Artifact "$rawId" not found.';
+          return jsonEncode({'status': 'deleted', 'id': rawId});
+        }
+        final rawName = args['name']?.toString() ?? '';
+        if (rawName.trim().isEmpty) return 'Error: name or id is required.';
+        if (scope != ArtifactScope.global && scopeId.isEmpty) {
+          return 'Error: scope_id is required for scope "${scope.name}".';
+        }
+        final deleted = await repo.deleteArtifact(
+          scope: scope,
+          scopeId: scopeId,
+          name: rawName,
+        );
+        if (!deleted) return 'Error: Artifact "$rawName" not found.';
+        return jsonEncode({
+          'status': 'deleted',
+          'scope': scope.name,
+          'name': rawName,
+        });
+      default:
+        return 'Error: Unsupported action "$action". Expected list, read, upsert, patch, or delete.';
+    }
+  }
+
+  Future<String> _execMiniGameArtifacts(Map<String, dynamic> args) async {
+    final repo = miniGamesRepository;
+    if (repo == null) return 'Error: MiniGames repository unavailable.';
+    final ref = args['id_or_title']?.toString().trim() ?? '';
+    final action = args['action']?.toString().trim().toLowerCase() ?? 'list';
+    if (ref.isEmpty) return 'Error: id_or_title is required.';
+    final game = await repo.findByIdOrTitle(ref);
+    if (game == null) return 'Error: Mini-game "$ref" not found.';
+
+    Future<Map<String, dynamic>> bundleStatsJson() async {
+      final list = await repo.listArtifacts(game.id);
+      final globals = await repo.listGlobalArtifacts();
+      final totalArtifactBytes = list.fold<int>(0, (s, a) => s + a.sizeBytes);
+      final bundle = MiniGameArtifactBundler.bundle(
+        game.htmlCode,
+        list,
+        globalArtifacts: globals,
+      );
+      return {
+        'artifacts_count': list.length,
+        'total_artifacts_bytes': totalArtifactBytes,
+        if (bundle.includedGlobalCount > 0)
+          'included_global_artifacts': bundle.includedGlobalCount,
+        'estimated_bundle_bytes': bundle.totalBytes,
+        'bundle_hash': bundle.bundleHash,
+        if (bundle.missingReferences.isNotEmpty)
+          'missing_artifact_refs': bundle.missingReferences,
+      };
+    }
+
+    switch (action) {
+      case 'list':
+        final list = await repo.listArtifacts(game.id);
+        final stats = await bundleStatsJson();
+        return jsonEncode({
+          ...stats,
+          'artifacts': [for (final a in list) a.toMetaMap()],
+        });
+      case 'read':
+        final rawName = args['name']?.toString() ?? '';
+        if (rawName.trim().isEmpty) return 'Error: name is required.';
+        final found = await repo.getArtifact(game.id, rawName);
+        if (found == null) return 'Error: Artifact "$rawName" not found.';
+        return _formatArtifactReadResponse(found, args);
+      case 'upsert':
+      case 'write':
+        final rawName = args['name']?.toString() ?? '';
+        final content = args['content']?.toString() ?? '';
+        if (rawName.trim().isEmpty) return 'Error: name is required.';
+        final saved = await repo.upsertArtifact(
+          gameId: game.id,
+          name: rawName,
+          content: content,
+          title: args['title']?.toString(),
+          description: args['description']?.toString(),
+          mimeType: args['mime_type']?.toString(),
+          isBase64: args['is_base64'] is bool ? args['is_base64'] as bool : null,
+        );
+        final stats = await bundleStatsJson();
+        return jsonEncode({
+          'status': 'upserted',
+          'artifact': saved.toMetaMap(),
+          ...stats,
+        });
+      case 'patch':
+        final rawName = args['name']?.toString() ?? '';
+        if (rawName.trim().isEmpty) return 'Error: name is required.';
+        final found = await repo.getArtifact(game.id, rawName);
+        if (found == null) return 'Error: Artifact "$rawName" not found.';
+        if (found.isBase64) {
+          return 'Error: Binary base64 artifact "${found.name}" cannot be text-patched; use upsert.';
+        }
+        final edits = _parseSearchReplaceEdits(args);
+        if (edits.isEmpty) {
+          return 'Error: Provide edits ([{search, replace}]) or search/replace.';
+        }
+        final applied = _applySearchReplaceEdits(
+          source: found.content,
+          edits: edits,
+          targetLabel: found.name,
+          readHintTool: 'noklyr_minigame_artifacts (action: "read")',
+        );
+        if (applied.error != null) return applied.error!;
+        final saved = await repo.upsertArtifact(
+          gameId: game.id,
+          name: found.name,
+          content: applied.patched!,
+          title: found.title,
+          description: found.description,
+          mimeType: found.mimeType,
+          isBase64: false,
+        );
+        final stats = await bundleStatsJson();
+        return jsonEncode({
+          'status': 'patched',
+          'applied_edits': edits.length,
+          'artifact': saved.toMetaMap(),
+          ...stats,
+        });
+      case 'delete':
+        final rawName = args['name']?.toString() ?? '';
+        if (rawName.trim().isEmpty) return 'Error: name is required.';
+        final deleted = await repo.deleteArtifact(game.id, rawName);
+        if (!deleted) return 'Error: Artifact "$rawName" not found.';
+        final stats = await bundleStatsJson();
+        return jsonEncode({
+          'status': 'deleted',
+          'name': rawName,
+          ...stats,
+        });
+      default:
+        return 'Error: Unsupported action "$action". Expected list, read, upsert, patch, or delete.';
+    }
+  }
+
+  static const _artifactToolDefinitions = <HarnessToolDefinition>[
+    HarnessToolDefinition(
+      name: 'noklyr_artifacts',
+      description:
+          'Manage reusable app-wide Vault artifacts (SVG, HTML, Markdown, JSON, CSS, JS, base64 images/audio <= 512 KB) across scopes: "global" (default, reusable in Cockpit panels via kind="artifact", Mini-Tools Viewer, and any Mini-Game via artifact:@global/<name>), "project", "game", or "conversation".',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'action': {
+            'type': 'string',
+            'enum': ['list', 'read', 'upsert', 'patch', 'delete'],
+          },
+          'scope': {
+            'type': 'string',
+            'enum': ['global', 'game', 'project', 'conversation'],
+            'description': 'Defaults to "global".',
+          },
+          'scope_id': {
+            'type': 'string',
+            'description':
+                'Target Mini-Game id/title, Project id/name, or conversation ID (ignored for scope="global").',
+          },
+          'all_scopes': {
+            'type': 'boolean',
+            'description': 'For action="list", list artifacts across all scopes.',
+          },
+          'query': {
+            'type': 'string',
+            'description': 'For action="list", filter by name/title/description/mime.',
+          },
+          'id': {'type': 'string', 'description': 'Optional artifact UUID for read/patch/delete.'},
+          'name': {
+            'type': 'string',
+            'description': 'Artifact path, e.g. "icons/shield.svg", "reports/audit.md", or "shared/palette.json".',
+          },
+          'title': {'type': 'string'},
+          'description': {'type': 'string'},
+          'content': {'type': 'string'},
+          'mime_type': {'type': 'string'},
+          'is_base64': {'type': 'boolean'},
+          'include_content': {'type': 'boolean'},
+          'start_line': {'type': 'integer'},
+          'end_line': {'type': 'integer'},
+          'search': {'type': 'string'},
+          'replace': {'type': 'string'},
+          'replace_all': {'type': 'boolean'},
+          'edits': {
+            'type': 'array',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'search': {'type': 'string'},
+                'replace': {'type': 'string'},
+                'replace_all': {'type': 'boolean'},
+              },
+              'required': ['search', 'replace'],
+            },
+          },
+        },
+        'required': ['action'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+  ];
+
   static const _miniGameToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_list_minigames',
-      description: 'List all HTML5 Mini-Games and interactive Mini-Apps saved in Mini-Tools.',
+      description:
+          'List all HTML5 Mini-Games and Mini-Apps saved in Mini-Tools, including high_score, has_config, matches_count, artifacts_count, and artifacts_bytes.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_read_minigame',
+      description:
+          'Read the HTML5 source code, config_json, state_json, bundled artifacts metadata, and game metadata of an existing Mini-Game or Mini-App (with optional start_line/end_line pagination, search hits, and saved matches). ALWAYS call this before noklyr_patch_minigame.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'start_line': {
+            'type': 'integer',
+            'description': 'Optional 1-based start line for reading a slice.',
+          },
+          'end_line': {
+            'type': 'integer',
+            'description': 'Optional inclusive end line for reading a slice.',
+          },
+          'search': {
+            'type': 'string',
+            'description': 'Optional case-insensitive substring to locate matching line numbers.',
+          },
+          'include_html': {
+            'type': 'boolean',
+            'description': 'Include html_code (default true).',
+          },
+          'include_matches': {
+            'type': 'boolean',
+            'description': 'Include summary of saved matches (default false).',
+          },
+          'include_artifacts': {
+            'type': 'boolean',
+            'description': 'Include attached artifacts metadata (default true).',
+          },
+        },
+        'required': ['id_or_title'],
+      },
       source: HarnessToolSource.localCockpit,
     ),
     HarnessToolDefinition(
       name: 'noklyr_create_minigame',
       description:
-          'Create a self-contained single-file HTML5/Canvas/JS mobile-first mini-game or interactive mini-app in Mini-Tools. '
+          'Create a self-contained HTML5/Canvas/JS mobile-first mini-game or mini-app in Mini-Tools (with optional bundled SVG/JSON/CSS/JS artifacts). '
           'Target portrait phones (100dvh, >=48px touch controls, touch-action: none, no hover/keyboard dependency), '
           'use var(--noklyr-bg)/var(--noklyr-surface)/var(--noklyr-text)/var(--noklyr-accent) theme tokens, '
-          'optionally call window.GameAI.ask(...) / window.GameAI.askJson(...) with offline fallbacks, '
-          'and ALWAYS implement persistent Top Score: initialize from window.NOKLYR_HIGH_SCORE || 0, '
-          'call window.NoklyrGame.reportScore(score), persist records via window.NoklyrGame.saveScore(best), '
-          'and listen to noklyr:highscore.',
+          'reference attached assets via artifact:<name> or window.NoklyrAssets (identically bundled for Host, LAN & Relay guests), '
+          'optionally call window.GameAI.ask/askJson (AI), window.NoklyrMultiplayer (real-time LAN/Hotspot/Wi-Fi Direct/Relay multiplayer with solo fallback), '
+          'window.NoklyrGame.getConfig/saveConfig + window.NoklyrGame.matches.* (rich configs & multiple saved matches), '
+          'and persistent Top Score (window.NOKLYR_HIGH_SCORE, window.NoklyrGame.reportScore/saveScore, noklyr:highscore).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -4183,16 +5025,76 @@ class LocalToolsRegistry {
             'description':
                 'Complete offline HTML5 document starting with <!doctype html>',
           },
+          'config_json': {
+            'description': 'Optional JSON object (string or map) storing game configuration exposed as window.NOKLYR_GAME_CONFIG / NoklyrGame.getConfig().',
+          },
+          'state_json': {
+            'description': 'Optional initial JSON state object (string or map).',
+          },
+          'artifacts': {
+            'type': 'array',
+            'description': 'Optional bundled assets (SVG sprites, JSON levels, CSS/JS modules) attached at creation.',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'name': {'type': 'string'},
+                'content': {'type': 'string'},
+                'mime_type': {'type': 'string'},
+                'is_base64': {'type': 'boolean'},
+              },
+              'required': ['name', 'content'],
+            },
+          },
         },
         'required': ['title', 'html_code'],
       },
       source: HarnessToolSource.localCockpit,
     ),
     HarnessToolDefinition(
+      name: 'noklyr_patch_minigame',
+      description:
+          'Apply surgical search/replace patches (or update config_json / metadata) on an existing Mini-Game or Mini-App without replacing the entire HTML document. '
+          'Prefer this over noklyr_update_minigame whenever modifying parts of an existing game after reading it with noklyr_read_minigame.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'search': {
+            'type': 'string',
+            'description': 'Exact substring to replace (must be unique unless replace_all is true).',
+          },
+          'replace': {'type': 'string'},
+          'replace_all': {'type': 'boolean'},
+          'edits': {
+            'type': 'array',
+            'description': 'Optional list of sequential {search, replace, replace_all?} edits applied atomically.',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'search': {'type': 'string'},
+                'replace': {'type': 'string'},
+                'replace_all': {'type': 'boolean'},
+              },
+              'required': ['search', 'replace'],
+            },
+          },
+          'title': {'type': 'string'},
+          'description': {'type': 'string'},
+          'config_json': {
+            'description': 'Optional JSON object (string or map) updating the game configuration.',
+          },
+          'state_json': {
+            'description': 'Optional JSON object (string or map) updating the default state.',
+          },
+        },
+        'required': ['id_or_title'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
       name: 'noklyr_update_minigame',
       description:
-          'Update/remix an existing Mini-Game or Mini-App by id or title with new HTML5 code or metadata, '
-          'preserving mobile-first touch controls, theme tokens, window.GameAI, and persistent Top Score (window.NoklyrGame.saveScore).',
+          'Full replacement of an existing Mini-Game or Mini-App HTML5 code or metadata by id or title. Prefer noklyr_read_minigame + noklyr_patch_minigame for targeted edits.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -4200,6 +5102,8 @@ class LocalToolsRegistry {
           'title': {'type': 'string'},
           'description': {'type': 'string'},
           'html_code': {'type': 'string'},
+          'config_json': {'description': 'Optional JSON config object.'},
+          'state_json': {'description': 'Optional JSON state object.'},
         },
         'required': ['id_or_title'],
       },
@@ -4207,7 +5111,7 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_delete_minigame',
-      description: 'Delete a Mini-Game or Mini-App by id or title.',
+      description: 'Delete a Mini-Game or Mini-App (and its saved matches) by id or title.',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -4216,6 +5120,287 @@ class LocalToolsRegistry {
         'required': ['id_or_title'],
       },
       source: HarnessToolSource.dynamicScript,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_minigame_matches',
+      description:
+          'Manage multiple independent saved matches ("parties") for a Mini-Game (list, read, create, update, delete) including per-match config_json, state_json, summary, score, and status.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'action': {
+            'type': 'string',
+            'enum': ['list', 'read', 'create', 'update', 'delete'],
+          },
+          'match_id': {'type': 'string'},
+          'name': {'type': 'string'},
+          'status': {
+            'type': 'string',
+            'enum': ['active', 'finished', 'archived'],
+          },
+          'config_json': {'description': 'Per-match JSON config object.'},
+          'state_json': {'description': 'Per-match JSON state object.'},
+          'summary': {'type': 'string'},
+          'score': {'type': 'integer'},
+        },
+        'required': ['id_or_title', 'action'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_minigame_artifacts',
+      description:
+          'Manage reusable asset artifacts (SVG sprites/boards, JSON levels/cards, CSS, JS modules, base64 images/audio <= 512 KB each) attached to a Mini-Game. '
+          'Bundled identically via artifact:<name> & window.NoklyrAssets for the In-App Host, LAN/Hotspot guests, and Public Relay guests.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_title': {'type': 'string'},
+          'action': {
+            'type': 'string',
+            'enum': ['list', 'read', 'upsert', 'patch', 'delete'],
+          },
+          'name': {
+            'type': 'string',
+            'description': 'Artifact path, e.g. "sprites/hero.svg" or "levels/world1.json".',
+          },
+          'content': {'type': 'string'},
+          'mime_type': {'type': 'string'},
+          'is_base64': {'type': 'boolean'},
+          'start_line': {'type': 'integer'},
+          'end_line': {'type': 'integer'},
+          'search': {'type': 'string'},
+          'replace': {'type': 'string'},
+          'replace_all': {'type': 'boolean'},
+          'edits': {
+            'type': 'array',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'search': {'type': 'string'},
+                'replace': {'type': 'string'},
+                'replace_all': {'type': 'boolean'},
+              },
+              'required': ['search', 'replace'],
+            },
+          },
+        },
+        'required': ['id_or_title', 'action'],
+      },
+      source: HarnessToolSource.localCockpit,
+    ),
+  ];
+
+  Future<String> _execPreviewRender(
+    Map<String, dynamic> args, {
+    AgentEndpoint? callerEndpoint,
+  }) async {
+    final targetType =
+        args['target_type']?.toString().trim().toLowerCase() ?? '';
+    final gameRef = (args['game'] ?? args['game_id_or_title'] ?? '')
+        .toString()
+        .trim();
+    final artifactRef = (args['artifact_name'] ?? args['name'] ?? '')
+        .toString()
+        .trim();
+    final artifactId = args['artifact_id']?.toString().trim() ?? '';
+    final rawHtml = args['html']?.toString();
+
+    MiniGame? game;
+    AppArtifact? artifact;
+    List<AppArtifact> localArtifacts = const [];
+    final globalArtifacts =
+        await _artifactsRepo?.listGlobal() ?? const <AppArtifact>[];
+    String? targetLabel;
+
+    final wantsGame = targetType == 'minigame' ||
+        targetType == 'game' ||
+        (gameRef.isNotEmpty && artifactRef.isEmpty && rawHtml == null);
+    final wantsArtifact = targetType == 'artifact' ||
+        artifactRef.isNotEmpty ||
+        artifactId.isNotEmpty;
+
+    if (wantsGame) {
+      if (miniGamesRepository == null) {
+        return 'Error: MiniGames repository unavailable.';
+      }
+      if (gameRef.isEmpty) {
+        return 'Error: "game" (ID or title) is required for target_type="minigame".';
+      }
+      game = await miniGamesRepository!.findByIdOrTitle(gameRef);
+      if (game == null) return 'Error: Mini-game "$gameRef" not found.';
+      localArtifacts = await miniGamesRepository!.listArtifacts(game.id);
+      targetLabel = 'minigame:${game.title}';
+    } else if (wantsArtifact) {
+      final repo = _artifactsRepo;
+      if (repo == null) return 'Error: Artifacts repository unavailable.';
+      if (artifactId.isNotEmpty) {
+        artifact = await repo.getById(artifactId);
+      }
+      if (artifact == null && artifactRef.isNotEmpty) {
+        final scope = ArtifactScope.fromName(args['scope']?.toString());
+        final scopeId = await _resolveArtifactScopeId(scope, args);
+        if (scope == ArtifactScope.global || scopeId.isNotEmpty) {
+          artifact = await repo.getArtifact(
+            scope: scope,
+            scopeId: scopeId,
+            name: artifactRef,
+          );
+        }
+        artifact ??= await repo.getArtifact(
+          scope: ArtifactScope.global,
+          name: artifactRef,
+        );
+      }
+      if (artifact == null) {
+        return 'Error: Artifact "${artifactRef.isNotEmpty ? artifactRef : artifactId}" not found.';
+      }
+      if (!artifact.isSvg && !artifact.isHtml) {
+        return 'Error: Artifact "${artifact.name}" (${artifact.mimeType}) is not visual HTML/SVG.';
+      }
+      targetLabel = 'artifact:${artifact.refUri}';
+    } else if (rawHtml != null && rawHtml.trim().isNotEmpty) {
+      targetLabel = 'html:inline';
+    } else {
+      return 'Error: Provide "game", "artifact_name", or "html" to preview.';
+    }
+
+    final viewport = PreviewViewportPreset.fromName(
+      args['viewport']?.toString(),
+    );
+    final rawTheme = args['theme']?.toString().trim().toLowerCase() ?? 'dark';
+    final brightness =
+        rawTheme == 'light' ? Brightness.light : Brightness.dark;
+    final waitMs = (args['wait_ms'] as num?)?.toInt() ?? 700;
+    final evalJs = args['eval_js']?.toString();
+    final focus = args['focus']?.toString();
+    final saveScreenshot = args['save_screenshot'] == true;
+    final rawShotName = args['screenshot_name']?.toString().trim() ?? '';
+
+    final allEndpoints = await agentRepository.listEndpoints();
+
+    Future<AppArtifact> saveShot(String pngBase64) async {
+      final repo = _artifactsRepo;
+      if (repo == null) {
+        throw StateError('Artifacts repository unavailable for save_screenshot.');
+      }
+      final fallbackBase = game != null
+          ? game.title
+          : (artifact != null ? artifact.name : 'inline');
+      final slug = fallbackBase
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9._\-]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      var shotPath = rawShotName.isNotEmpty
+          ? rawShotName
+          : 'previews/${slug.isEmpty ? 'render' : slug}.png';
+      if (!shotPath.toLowerCase().endsWith('.png')) {
+        shotPath = '$shotPath.png';
+      }
+      return repo.upsertArtifact(
+        scope: game != null ? ArtifactScope.game : ArtifactScope.global,
+        scopeId: game?.id ?? '',
+        name: shotPath,
+        title: 'Capture WebView ($targetLabel)',
+        content: pngBase64,
+        mimeType: 'image/png',
+        isBase64: true,
+      );
+    }
+
+    final report = await _visualPreview.inspect(
+      targetLabel: targetLabel,
+      game: game,
+      artifact: artifact,
+      rawHtml: rawHtml,
+      localArtifacts: localArtifacts,
+      globalArtifacts: globalArtifacts,
+      viewport: viewport,
+      brightness: brightness,
+      waitMs: waitMs,
+      evalJs: evalJs,
+      focus: focus,
+      saveScreenshotArtifact: saveScreenshot,
+      onSaveScreenshot: saveScreenshot && _artifactsRepo != null
+          ? saveShot
+          : null,
+      callerEndpoint: callerEndpoint,
+      allEndpoints: allEndpoints,
+    );
+
+    return jsonEncode(report.toJson());
+  }
+
+  static const _visualPreviewToolDefinitions = <HarnessToolDefinition>[
+    HarnessToolDefinition(
+      name: 'noklyr_preview_render',
+      description:
+          'Render a Mini-Game, SVG/HTML artifact, or raw HTML inside Android headless WebView at real mobile resolution, '
+          'capture JS console errors + DOM overflow telemetry, and send the screenshot to an isolated Vision reviewer '
+          'sub-conversation returning visual QA feedback without polluting the main context.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'target_type': {
+            'type': 'string',
+            'enum': ['minigame', 'artifact', 'html'],
+            'description': 'Optional explicit target kind.',
+          },
+          'game': {
+            'type': 'string',
+            'description': 'Mini-Game ID or title to render.',
+          },
+          'artifact_name': {
+            'type': 'string',
+            'description': 'SVG or HTML artifact path (e.g. "icons/logo.svg").',
+          },
+          'scope': {
+            'type': 'string',
+            'enum': ['global', 'game', 'project', 'conversation'],
+            'description': 'Scope when previewing an artifact (defaults to "global").',
+          },
+          'scope_id': {
+            'type': 'string',
+            'description': 'Optional game/project/conversation id or name for scoped artifacts.',
+          },
+          'html': {
+            'type': 'string',
+            'description': 'Raw self-contained HTML snippet to render and inspect.',
+          },
+          'viewport': {
+            'type': 'string',
+            'enum': ['mobile_portrait', 'mobile_landscape', 'square'],
+            'description': 'Defaults to mobile_portrait (390x844 CSS px).',
+          },
+          'theme': {
+            'type': 'string',
+            'enum': ['dark', 'light'],
+            'description': 'Defaults to dark.',
+          },
+          'wait_ms': {
+            'type': 'integer',
+            'description': 'Milliseconds to wait after page load before capture (100..5000, default 700).',
+          },
+          'eval_js': {
+            'type': 'string',
+            'description': 'Optional JS snippet to trigger a state/interaction before taking the screenshot.',
+          },
+          'focus': {
+            'type': 'string',
+            'description': 'Specific question or visual aspect for the Vision reviewer to inspect.',
+          },
+          'save_screenshot': {
+            'type': 'boolean',
+            'description': 'Set true to persist the rendered PNG screenshot as an artifact.',
+          },
+          'screenshot_name': {
+            'type': 'string',
+            'description': 'Optional PNG artifact path when save_screenshot=true.',
+          },
+        },
+      },
+      source: HarnessToolSource.localCockpit,
     ),
   ];
 }
