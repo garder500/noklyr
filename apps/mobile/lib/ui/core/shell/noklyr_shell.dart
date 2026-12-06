@@ -13,22 +13,26 @@ import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
+import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
 import 'package:noklyr/ui/features/agent/views/assistant_overlay.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
-import 'package:noklyr/ui/features/cockpit/views/cockpit_view.dart';
+import 'package:noklyr/ui/features/infra/views/infra_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
-import 'package:noklyr/ui/features/nodes/views/nodes_view.dart';
+import 'package:noklyr/ui/features/settings/views/settings_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
-import 'package:noklyr/ui/features/storage/views/storage_view.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
-import 'package:noklyr/ui/features/vault/views/vault_view.dart';
+import 'package:noklyr/ui/features/workspace/views/workspace_view.dart';
 
-/// Main 5-tab cockpit navigation shell for Noklyr:
-/// Cockpit (AI Panels, Projects & Mini-Tools), Nodes (SSH), Storage (S3), Agent (AI Harness), Vault.
+/// Racine de navigation Noklyr — 4 destinations :
+/// `Agent` (accueil, index 0), `Workspace` (fichiers & identité),
+/// `Infra` (SSH | S3 | Companion) et `Réglages` (configuration).
+///
+/// L'[IndexedStack] conserve l'état de chaque page ; les vues lourdes
+/// (terminal SSH, navigateur VFS) restent montées quand on change d'onglet.
 class NoklyrShell extends StatefulWidget {
   const NoklyrShell({
     super.key,
@@ -42,6 +46,7 @@ class NoklyrShell extends StatefulWidget {
     required this.automationsViewModel,
     required this.apiConnectorsRepository,
     required this.sessionManager,
+    this.vfs,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
     this.artifactsRepository,
@@ -65,6 +70,9 @@ class NoklyrShell extends StatefulWidget {
   final AutomationsViewModel automationsViewModel;
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
+
+  /// VFS partagé (workspace + mounts s3/nodes/companion).
+  final NoklyrVfs? vfs;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
   final ArtifactsRepository? artifactsRepository;
@@ -77,12 +85,18 @@ class NoklyrShell extends StatefulWidget {
   final SandboxRuntimeManager? sandboxRuntimeManager;
   final CockpitRepository? cockpitRepository;
 
+  /// Index de l'onglet Agent : cible des triggers wake-word et des partages.
+  static const int agentIndex = 0;
+  static const int workspaceIndex = 1;
+  static const int infraIndex = 2;
+  static const int settingsIndex = 3;
+
   @override
   State<NoklyrShell> createState() => _NoklyrShellState();
 }
 
 class _NoklyrShellState extends State<NoklyrShell> {
-  int _selectedIndex = 0;
+  int _selectedIndex = NoklyrShell.agentIndex;
   bool _assistantOpen = false;
 
   @override
@@ -141,14 +155,16 @@ class _NoklyrShellState extends State<NoklyrShell> {
     final text = payload.composedText.trim();
     if (payload.files.isNotEmpty || text.isEmpty) {
       // Attachments stay with AgentView, which owns the composer.
-      if (_selectedIndex != 3) setState(() => _selectedIndex = 3);
+      if (_selectedIndex != NoklyrShell.agentIndex) {
+        setState(() => _selectedIndex = NoklyrShell.agentIndex);
+      }
       return;
     }
     service?.takePendingShare();
     _openAssistant(text);
   }
 
-  /// Opens the assistant sheet, then reveals the Agent tab as the fallback:
+  /// Opens the assistant sheet, then reveals the Agent hub as the fallback:
   /// the full thread, history and composer stay one tap away.
   Future<void> _openAssistant(String? prompt) async {
     if (!mounted || _assistantOpen) return;
@@ -165,7 +181,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
       _assistantOpen = false;
     }
     if (!mounted) return;
-    setState(() => _selectedIndex = 3);
+    setState(() => _selectedIndex = NoklyrShell.agentIndex);
   }
 
   @override
@@ -174,21 +190,6 @@ class _NoklyrShellState extends State<NoklyrShell> {
     final borderColor = cs.outline;
 
     final pages = <Widget>[
-      CockpitView(
-        viewModel: widget.cockpitViewModel,
-        nodesRepository: widget.nodesRepository,
-        dynamicToolsRepository: widget.dynamicToolsRepository,
-        miniGamesRepository: widget.miniGamesRepository,
-        artifactsRepository: widget.artifactsRepository,
-        agentViewModel: widget.agentViewModel,
-        mlKitToolsService: widget.mlKitToolsService,
-      ),
-      NodesView(
-        viewModel: widget.nodesViewModel,
-        repository: widget.nodesRepository,
-        sessionManager: widget.sessionManager,
-      ),
-      StorageView(viewModel: widget.storageViewModel),
       AgentView(
         viewModel: widget.agentViewModel,
         mlKitToolsService: widget.mlKitToolsService,
@@ -196,8 +197,29 @@ class _NoklyrShellState extends State<NoklyrShell> {
         shareIntakeService: widget.shareIntakeService,
         artifactsRepository: widget.artifactsRepository,
       ),
-      VaultView(
+      WorkspaceView(
+        cockpitViewModel: widget.cockpitViewModel,
+        vfs: widget.vfs,
+        soulService: widget.soulService,
+        skillsService: widget.skillsService,
+        cockpitRepository: widget.cockpitRepository,
+        nodesRepository: widget.nodesRepository,
+        dynamicToolsRepository: widget.dynamicToolsRepository,
+        miniGamesRepository: widget.miniGamesRepository,
+        artifactsRepository: widget.artifactsRepository,
+        agentViewModel: widget.agentViewModel,
+        mlKitToolsService: widget.mlKitToolsService,
+      ),
+      InfraView(
+        nodesViewModel: widget.nodesViewModel,
+        nodesRepository: widget.nodesRepository,
+        sessionManager: widget.sessionManager,
+        storageViewModel: widget.storageViewModel,
+        vfs: widget.vfs,
+      ),
+      SettingsView(
         themeController: widget.themeController,
+        agentViewModel: widget.agentViewModel,
         nodesViewModel: widget.nodesViewModel,
         storageViewModel: widget.storageViewModel,
         vaultViewModel: widget.vaultViewModel,
@@ -209,16 +231,12 @@ class _NoklyrShellState extends State<NoklyrShell> {
         soulService: widget.soulService,
         skillsService: widget.skillsService,
         sandboxRuntimeManager: widget.sandboxRuntimeManager,
-        agentViewModel: widget.agentViewModel,
         cockpitRepository: widget.cockpitRepository,
       ),
     ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: pages,
-      ),
+      body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: cs.surface,
@@ -235,29 +253,24 @@ class _NoklyrShellState extends State<NoklyrShell> {
             },
             destinations: const [
               NavigationDestination(
-                icon: Icon(Icons.insights_outlined),
-                selectedIcon: Icon(Icons.insights),
-                label: 'Cockpit',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.terminal_outlined),
-                selectedIcon: Icon(Icons.terminal),
-                label: 'Nodes',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.dns_outlined),
-                selectedIcon: Icon(Icons.dns),
-                label: 'Storage',
-              ),
-              NavigationDestination(
                 icon: Icon(Icons.hub_outlined),
                 selectedIcon: Icon(Icons.hub),
                 label: 'Agent',
               ),
               NavigationDestination(
-                icon: Icon(Icons.shield_outlined),
-                selectedIcon: Icon(Icons.shield),
-                label: 'Vault',
+                icon: Icon(Icons.folder_outlined),
+                selectedIcon: Icon(Icons.folder),
+                label: 'Workspace',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.terminal_outlined),
+                selectedIcon: Icon(Icons.terminal),
+                label: 'Infra',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.tune_outlined),
+                selectedIcon: Icon(Icons.tune),
+                label: 'Réglages',
               ),
             ],
           ),

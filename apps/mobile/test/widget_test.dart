@@ -24,7 +24,7 @@ import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 
 void main() {
   testWidgets(
-    'Noklyr 5-tab navigation (Cockpit, Nodes, Storage, Agent, Vault) works end-to-end',
+    'Noklyr 4 onglets (Agent, Workspace, Infra, Réglages) : ajout d’un nœud, S3, thème',
     (WidgetTester tester) async {
       final db = NoklyrDatabase.memory();
       addTearDown(db.close);
@@ -48,6 +48,7 @@ void main() {
         onDeviceAi: onDeviceAi,
       );
       await cockpitVm.initialize();
+      addTearDown(cockpitVm.dispose);
 
       final loopService = BackgroundLoopService(
         automationsRepository: automationsRepo,
@@ -104,25 +105,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Cockpit tab: add sample chart panel
-      expect(find.text('No Cockpit panels yet'), findsOneWidget);
-      await tester.tap(find.text('+ Sample Chart').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Weekly Revenue'), findsOneWidget);
+      // 1. Agent est l'onglet d'accueil (plus de Cockpit en 1er : la refonte
+      // 4 onglets place l'agent devant, le Cockpit vit dans Workspace).
+      expect(find.text('No assistant configured'), findsOneWidget);
 
-      // 2. Nodes tab: add a node via Quick Import sheet + Ed25519 generator & add a snippet
-      await tester.tap(find.text('Nodes'));
+      // 2. Infra › SSH : ajout d'un nœud via l'import rapide + snippet.
+      await tester.tap(find.text('Infra'));
       await tester.pumpAndSettle();
       expect(find.text('No SSH nodes yet'), findsOneWidget);
 
       await tester.tap(find.text('+ Node'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Importer'));
+      // L'import rapide est passé en action d'AppBar (icône QR).
+      await tester.tap(find.byTooltip('Importer une commande ou un QR'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(
-          TextField,
-          'ssh deploy@100.64.0.12 -p 2222',
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(TextField),
         ),
         'ssh deploy@100.64.0.12 -p 2222',
       );
@@ -156,26 +156,31 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // 3. Storage, Agent, and Vault tabs
-      await tester.tap(find.text('Storage'));
+      // 3. Infra › S3, puis Réglages (thème) et Workspace.
+      await tester.tap(find.text('S3'));
       await tester.pumpAndSettle();
-      expect(find.text('No storage buckets configured'), findsOneWidget);
+      expect(find.text('Aucun compte S3 configuré'), findsOneWidget);
 
-      await tester.tap(find.text('Agent'));
+      await tester.tap(find.text('Réglages'));
       await tester.pumpAndSettle();
-      expect(find.text('No assistant configured'), findsOneWidget);
-
-      await tester.tap(find.text('Vault'));
+      expect(find.text('Assistants'), findsOneWidget);
+      await tester.ensureVisible(find.text('Thème / Apparence'));
       await tester.pumpAndSettle();
-      expect(find.text('Local-First Vault'), findsOneWidget);
+      await tester.tap(find.text('Thème / Apparence'));
+      await tester.pumpAndSettle();
       expect(themeController.isDark, isTrue);
-
-      await tester.ensureVisible(find.byType(Switch));
+      await tester.ensureVisible(find.text('Clair'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.text('Clair'));
       await tester.pumpAndSettle();
       expect(themeController.isDark, isFalse);
-      expect(find.text('Light Slate (#F7F8FA)'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Workspace'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fichiers'), findsOneWidget);
+      expect(find.text('SOUL'), findsOneWidget);
     },
   );
 }

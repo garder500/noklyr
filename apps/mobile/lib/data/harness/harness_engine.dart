@@ -126,6 +126,10 @@ class RunToolExecution extends RunEvent {
 enum RunOutcome {
   completed,
   awaitingApproval,
+
+  /// Plan Mode: the agent asked the user a question (`ask_user`) and the turn
+  /// ends until [AgentViewModel.answerPlanQuestion] starts the next one.
+  awaitingUserInput,
   stopped,
   stepLimit,
   loopDetected,
@@ -727,6 +731,15 @@ class HarnessEngine {
       );
       if (_cancelled) return RunOutcome.stopped;
       if (batch.awaiting) return RunOutcome.awaitingApproval;
+      // Plan Mode: `ask_user` persisted a question, so the turn ends here and
+      // the user answers from the question card (no error, no extra model call).
+      final pendingQuestionId = tools is FileDrivenToolHost
+          ? (tools as FileDrivenToolHost).takePendingQuestionId()
+          : null;
+      if (pendingQuestionId != null) {
+        emit(const RunStatus(null));
+        return RunOutcome.awaitingUserInput;
+      }
 
       final trip = (stepCap == null || step + 1 < stepCap)
           ? guard.observeBatch(
@@ -1321,6 +1334,10 @@ class HarnessEngine {
               errCode == VfsErrorCode.policyBlocked.name ||
               isDeniedPreset) {
             status = ToolExecutionStatus.denied;
+          } else if (rawStatus == 'awaiting_user' ||
+              rawStatus == 'awaiting_user_input') {
+            // Plan Mode `ask_user`: waiting on the user, not a failure.
+            status = ToolExecutionStatus.awaitingApproval;
           } else if (rawStatus == 'ok' ||
               (rawStatus == null && okFlag != false && decoded['error'] == null)) {
             status = ToolExecutionStatus.ok;

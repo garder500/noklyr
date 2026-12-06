@@ -268,6 +268,19 @@ void main() {
       await db.customStatement('DROP TABLE IF EXISTS mini_game_matches_table');
       await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
       await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN group_id');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN jump_chain_node_ids_json');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN proxy_json');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN forwards_json');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN env_json');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN start_command');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN term_type');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN keep_alive_seconds');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN connect_timeout_seconds');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN agent_forwarding');
+      await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN extra_password');
+      await db.customStatement('DROP TABLE IF EXISTS ssh_groups_table');
+      await db.customStatement('DROP TABLE IF EXISTS plan_questions_table');
       await db.customStatement('PRAGMA user_version = 18');
       await db.close();
 

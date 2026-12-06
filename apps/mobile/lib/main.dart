@@ -25,6 +25,7 @@ import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/data/services/onboarding_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
@@ -43,6 +44,7 @@ import 'package:noklyr/ui/core/widgets/noklyr_logo.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/onboarding/onboarding_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
@@ -69,6 +71,8 @@ Future<void> main() async {
   final apiConnectorsRepository = ApiConnectorsRepository(database: database);
   final dynamicToolsRepository = DynamicToolsRepository(database);
   final appSupportDir = await getApplicationSupportDirectory();
+  final onboardingService = OnboardingService(supportDir: appSupportDir);
+  final onboardingCompleted = await onboardingService.isCompleted();
   final artifactsRepository = ArtifactsRepository(
     database,
     blobDirectory: Directory('${appSupportDir.path}/artifacts'),
@@ -213,6 +217,7 @@ Future<void> main() async {
       automationsViewModel: automationsViewModel,
       apiConnectorsRepository: apiConnectorsRepository,
       sessionManager: sessionManager,
+      vfs: noklyrVfs,
       dynamicToolsRepository: dynamicToolsRepository,
       miniGamesRepository: miniGamesRepository,
       artifactsRepository: artifactsRepository,
@@ -224,6 +229,8 @@ Future<void> main() async {
       skillsService: skillsService,
       sandboxRuntimeManager: sandboxRuntimeManager,
       cockpitRepository: cockpitRepository,
+      onboardingService: onboardingService,
+      onboardingCompleted: onboardingCompleted,
     ),
   );
 }
@@ -241,6 +248,7 @@ class NoklyrApp extends StatelessWidget {
     required this.automationsViewModel,
     required this.apiConnectorsRepository,
     required this.sessionManager,
+    this.vfs,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
     this.artifactsRepository,
@@ -252,6 +260,8 @@ class NoklyrApp extends StatelessWidget {
     this.skillsService,
     this.sandboxRuntimeManager,
     this.cockpitRepository,
+    this.onboardingService,
+    this.onboardingCompleted = false,
     this.skipSplash = false,
   });
 
@@ -265,6 +275,7 @@ class NoklyrApp extends StatelessWidget {
   final AutomationsViewModel automationsViewModel;
   final ApiConnectorsRepository apiConnectorsRepository;
   final SshSessionManager sessionManager;
+  final NoklyrVfs? vfs;
   final DynamicToolsRepository? dynamicToolsRepository;
   final MiniGamesRepository? miniGamesRepository;
   final ArtifactsRepository? artifactsRepository;
@@ -276,6 +287,11 @@ class NoklyrApp extends StatelessWidget {
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
   final CockpitRepository? cockpitRepository;
+
+  /// Marqueur d'onboarding ; `null` désactive complètement l'écran d'accueil
+  /// guidé (tests, builds embarqués).
+  final OnboardingService? onboardingService;
+  final bool onboardingCompleted;
   final bool skipSplash;
 
   @override
@@ -296,33 +312,73 @@ class NoklyrApp extends StatelessWidget {
             themeMode: themeController.mode,
             home: NoklyrSplashGate(
               skipSplash: skipSplash,
-              child: NoklyrShell(
-                themeController: themeController,
-                cockpitViewModel: cockpitViewModel,
-                nodesRepository: nodesRepository,
-                nodesViewModel: nodesViewModel,
-                storageViewModel: storageViewModel,
-                agentViewModel: agentViewModel,
-                vaultViewModel: vaultViewModel,
-                automationsViewModel: automationsViewModel,
-                apiConnectorsRepository: apiConnectorsRepository,
-                sessionManager: sessionManager,
-                dynamicToolsRepository: dynamicToolsRepository,
-                miniGamesRepository: miniGamesRepository,
-                artifactsRepository: artifactsRepository,
-                scriptRunnerService: scriptRunnerService,
-                mlKitToolsService: mlKitToolsService,
-                wakeWordService: wakeWordService,
-                shareIntakeService: shareIntakeService,
-                soulService: soulService,
-                skillsService: skillsService,
-                sandboxRuntimeManager: sandboxRuntimeManager,
-                cockpitRepository: cockpitRepository,
+              child: _OnboardingGate(
+                service: onboardingService,
+                completed: onboardingCompleted,
+                child: NoklyrShell(
+                  themeController: themeController,
+                  cockpitViewModel: cockpitViewModel,
+                  nodesRepository: nodesRepository,
+                  nodesViewModel: nodesViewModel,
+                  storageViewModel: storageViewModel,
+                  agentViewModel: agentViewModel,
+                  vaultViewModel: vaultViewModel,
+                  automationsViewModel: automationsViewModel,
+                  apiConnectorsRepository: apiConnectorsRepository,
+                  sessionManager: sessionManager,
+                  vfs: vfs,
+                  dynamicToolsRepository: dynamicToolsRepository,
+                  miniGamesRepository: miniGamesRepository,
+                  artifactsRepository: artifactsRepository,
+                  scriptRunnerService: scriptRunnerService,
+                  mlKitToolsService: mlKitToolsService,
+                  wakeWordService: wakeWordService,
+                  shareIntakeService: shareIntakeService,
+                  soulService: soulService,
+                  skillsService: skillsService,
+                  sandboxRuntimeManager: sandboxRuntimeManager,
+                  cockpitRepository: cockpitRepository,
+                ),
               ),
             ),
           ),
         );
       },
     );
+  }
+}
+
+/// Affiche l'onboarding au premier lancement, puis le shell.
+///
+/// Le marqueur est écrit avant de révéler le shell : un kill pendant la
+/// transition ne rejoue pas les 3 étapes au démarrage suivant.
+class _OnboardingGate extends StatefulWidget {
+  const _OnboardingGate({
+    required this.service,
+    required this.completed,
+    required this.child,
+  });
+
+  final OnboardingService? service;
+  final bool completed;
+  final Widget child;
+
+  @override
+  State<_OnboardingGate> createState() => _OnboardingGateState();
+}
+
+class _OnboardingGateState extends State<_OnboardingGate> {
+  late bool _completed = widget.completed || widget.service == null;
+
+  Future<void> _complete() async {
+    await widget.service?.markCompleted();
+    if (!mounted) return;
+    setState(() => _completed = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_completed) return widget.child;
+    return OnboardingView(onFinish: _complete, onSkip: _complete);
   }
 }

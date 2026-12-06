@@ -24,13 +24,20 @@ enum ToolPolicy {
 enum SshAuthKind {
   ed25519Key,
   rsaKey,
-  password;
+  password,
+
+  /// Password-less interactive challenge/response (2FA / OTP / RADIUS).
+  keyboardInteractive;
 
   String get label => switch (this) {
     SshAuthKind.ed25519Key => 'Ed25519',
     SshAuthKind.rsaKey => 'RSA',
     SshAuthKind.password => 'Password',
+    SshAuthKind.keyboardInteractive => 'Keyboard-Interactive (2FA)',
   };
+
+  bool get usesKey =>
+      this == SshAuthKind.ed25519Key || this == SshAuthKind.rsaKey;
 
   static SshAuthKind fromName(String raw) => SshAuthKind.values.firstWhere(
     (v) => v.name == raw,
@@ -110,22 +117,27 @@ enum AgentExecutionMode {
 }
 
 /// Tool-calling architecture for remote assistants (`File` = file-driven VFS,
-/// `Code` = search_tools + execute_code JS sandbox, `Classic` = direct per-tool schemas).
+/// `Code` = search_tools + execute_code JS sandbox, `Classic` = direct per-tool
+/// schemas, `Plan` = file-driven read-only exploration that only writes
+/// `/plans/<slug>.md` and asks the user before executing anything).
 enum ToolCallingMode {
   fileDriven,
   code,
-  classic;
+  classic,
+  plan;
 
   String get label => switch (this) {
     ToolCallingMode.fileDriven => 'File',
     ToolCallingMode.code => 'Code',
     ToolCallingMode.classic => 'Classic',
+    ToolCallingMode.plan => 'Plan',
   };
 
   ToolCallingMode get toggled => switch (this) {
     ToolCallingMode.fileDriven => ToolCallingMode.code,
     ToolCallingMode.code => ToolCallingMode.classic,
-    ToolCallingMode.classic => ToolCallingMode.fileDriven,
+    ToolCallingMode.classic => ToolCallingMode.plan,
+    ToolCallingMode.plan => ToolCallingMode.fileDriven,
   };
 
   static ToolCallingMode fromName(String raw) {
@@ -134,6 +146,9 @@ enum ToolCallingMode {
         normalized == 'file_driven' ||
         normalized == 'file') {
       return ToolCallingMode.fileDriven;
+    }
+    if (normalized == 'plan' || normalized == 'planmode') {
+      return ToolCallingMode.plan;
     }
     return ToolCallingMode.values.firstWhere(
       (v) => v.name.toLowerCase() == normalized,
@@ -188,6 +203,176 @@ enum ApprovalStatus {
       .firstWhere((v) => v.name == raw, orElse: () => ApprovalStatus.pending);
 }
 
+/// Outbound proxy kind used to reach the SSH endpoint (Termius-like).
+enum SshProxyKind {
+  none,
+  http,
+  socks5;
+
+  String get label => switch (this) {
+    SshProxyKind.none => 'Aucun',
+    SshProxyKind.http => 'HTTP CONNECT',
+    SshProxyKind.socks5 => 'SOCKS5',
+  };
+
+  static SshProxyKind fromName(String? raw) => SshProxyKind.values.firstWhere(
+    (v) => v.name == raw,
+    orElse: () => SshProxyKind.none,
+  );
+}
+
+/// Proxy credentials & endpoint applied before the SSH handshake.
+class SshProxyConfig {
+  const SshProxyConfig({
+    this.kind = SshProxyKind.none,
+    this.host,
+    this.port,
+    this.username,
+    this.password,
+  });
+
+  static const SshProxyConfig none = SshProxyConfig();
+
+  final SshProxyKind kind;
+  final String? host;
+  final int? port;
+  final String? username;
+  final String? password;
+
+  bool get isConfigured =>
+      kind != SshProxyKind.none && (host?.trim().isNotEmpty ?? false);
+
+  int get effectivePort => port ?? (kind == SshProxyKind.http ? 3128 : 1080);
+
+  SshProxyConfig copyWith({
+    SshProxyKind? kind,
+    String? host,
+    int? port,
+    String? username,
+    String? password,
+  }) => SshProxyConfig(
+    kind: kind ?? this.kind,
+    host: host ?? this.host,
+    port: port ?? this.port,
+    username: username ?? this.username,
+    password: password ?? this.password,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.name,
+    if (host != null) 'host': host,
+    if (port != null) 'port': port,
+    if (username != null) 'username': username,
+    if (password != null) 'password': password,
+  };
+
+  static SshProxyConfig fromJson(Object? raw) {
+    if (raw is! Map) return none;
+    return SshProxyConfig(
+      kind: SshProxyKind.fromName(raw['kind'] as String?),
+      host: raw['host'] as String?,
+      port: (raw['port'] as num?)?.toInt(),
+      username: raw['username'] as String?,
+      password: raw['password'] as String?,
+    );
+  }
+
+  static SshProxyConfig? fromJsonOrNull(Object? raw) {
+    final parsed = fromJson(raw);
+    return parsed.isConfigured ? parsed : null;
+  }
+}
+
+/// Direction of a persisted port-forwarding rule (`-L`, `-R`, `-D`).
+enum SshForwardType {
+  local,
+  remote,
+  dynamic;
+
+  String get label => switch (this) {
+    SshForwardType.local => 'Local (-L)',
+    SshForwardType.remote => 'Remote (-R)',
+    SshForwardType.dynamic => 'SOCKS5 (-D)',
+  };
+
+  static SshForwardType fromName(String? raw) => SshForwardType.values
+      .firstWhere((v) => v.name == raw, orElse: () => SshForwardType.local);
+}
+
+/// One persisted forwarding rule attached to a node or an SSH group.
+class SshPortForward {
+  const SshPortForward({
+    required this.type,
+    this.bindHost = '127.0.0.1',
+    required this.bindPort,
+    this.targetHost,
+    this.targetPort,
+    this.enabled = true,
+  });
+
+  final SshForwardType type;
+  final String bindHost;
+  final int bindPort;
+  final String? targetHost;
+  final int? targetPort;
+  final bool enabled;
+
+  /// `ssh`-style specification, e.g. `-L 127.0.0.1:8080:db:5432`.
+  String get spec => switch (type) {
+    SshForwardType.local =>
+      '-L $bindHost:$bindPort:${targetHost ?? 'localhost'}:${targetPort ?? bindPort}',
+    SshForwardType.remote =>
+      '-R $bindHost:$bindPort:${targetHost ?? 'localhost'}:${targetPort ?? bindPort}',
+    SshForwardType.dynamic => '-D $bindHost:$bindPort',
+  };
+
+  SshPortForward copyWith({
+    SshForwardType? type,
+    String? bindHost,
+    int? bindPort,
+    String? targetHost,
+    int? targetPort,
+    bool? enabled,
+  }) => SshPortForward(
+    type: type ?? this.type,
+    bindHost: bindHost ?? this.bindHost,
+    bindPort: bindPort ?? this.bindPort,
+    targetHost: targetHost ?? this.targetHost,
+    targetPort: targetPort ?? this.targetPort,
+    enabled: enabled ?? this.enabled,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'type': type.name,
+    'bind_host': bindHost,
+    'bind_port': bindPort,
+    if (targetHost != null) 'target_host': targetHost,
+    if (targetPort != null) 'target_port': targetPort,
+    'enabled': enabled,
+  };
+
+  static SshPortForward fromJson(Map<dynamic, dynamic> raw) => SshPortForward(
+    type: SshForwardType.fromName(raw['type'] as String?),
+    bindHost: (raw['bind_host'] as String?) ?? '127.0.0.1',
+    bindPort: (raw['bind_port'] as num?)?.toInt() ?? 0,
+    targetHost: raw['target_host'] as String?,
+    targetPort: (raw['target_port'] as num?)?.toInt(),
+    enabled: raw['enabled'] as bool? ?? true,
+  );
+
+  static List<SshPortForward> listFromJson(Object? raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map(SshPortForward.fromJson)
+        .where((f) => f.bindPort > 0)
+        .toList(growable: false);
+  }
+
+  static String encodeList(Iterable<SshPortForward> forwards) =>
+      jsonEncode(forwards.map((f) => f.toJson()).toList());
+}
+
 /// Immutable domain model for an SSH server node.
 class SshNode {
   const SshNode({
@@ -207,6 +392,17 @@ class SshNode {
     this.accessMode = SshAccessMode.direct,
     this.jumpHostNodeId,
     this.tunnelRemotePort,
+    this.groupId,
+    this.jumpChainNodeIds = const [],
+    this.proxy,
+    this.forwards = const [],
+    this.env = const {},
+    this.startCommand,
+    this.termType = 'xterm-256color',
+    this.keepAliveSeconds = 30,
+    this.connectTimeoutSeconds = 15,
+    this.agentForwarding = false,
+    this.extraPassword,
     required this.createdAt,
   });
 
@@ -228,6 +424,45 @@ class SshNode {
   final int? tunnelRemotePort;
   final DateTime createdAt;
 
+  /// Owning folder/group (Termius-style groups with inherited defaults).
+  final String? groupId;
+
+  /// Ordered bastion chain (multi-hop). Empty = direct, unless
+  /// [jumpHostNodeId] carries a legacy single hop.
+  final List<String> jumpChainNodeIds;
+
+  /// Outbound proxy applied before the SSH handshake.
+  final SshProxyConfig? proxy;
+
+  /// Persisted `-L` / `-R` / `-D` rules opened on connect.
+  final List<SshPortForward> forwards;
+
+  /// Extra `env` variables exported for the remote shell.
+  final Map<String, String> env;
+
+  /// Command executed right after the connection is established.
+  final String? startCommand;
+
+  /// Terminal type requested via `pty` (`TERM`).
+  final String termType;
+
+  final int keepAliveSeconds;
+  final int connectTimeoutSeconds;
+
+  /// Request `auth-agent-req@openssh.com` forwarding.
+  final bool agentForwarding;
+
+  /// Optional second secret for keyboard-interactive (OTP/2FA) authentication.
+  final String? extraPassword;
+
+  /// Effective bastion chain, normalising the legacy single [jumpHostNodeId].
+  List<String> get jumpChain =>
+      jumpChainNodeIds.isNotEmpty
+      ? jumpChainNodeIds
+      : (jumpHostNodeId == null ? const <String>[] : [jumpHostNodeId!]);
+
+  bool get hasProxy => proxy?.isConfigured ?? false;
+
   String get endpointDisplay {
     final effectivePort =
         accessMode == SshAccessMode.reverseTunnel && tunnelRemotePort != null
@@ -245,6 +480,7 @@ class SshNode {
     String? username,
     SshAuthKind? authKind,
     String? sshKeyId,
+    bool clearSshKey = false,
     String? password,
     List<String>? tags,
     String? hostKeyFingerprint,
@@ -257,6 +493,21 @@ class SshNode {
     bool clearJumpHost = false,
     int? tunnelRemotePort,
     bool clearTunnelRemotePort = false,
+    String? groupId,
+    bool clearGroup = false,
+    List<String>? jumpChainNodeIds,
+    SshProxyConfig? proxy,
+    bool clearProxy = false,
+    List<SshPortForward>? forwards,
+    Map<String, String>? env,
+    String? startCommand,
+    bool clearStartCommand = false,
+    String? termType,
+    int? keepAliveSeconds,
+    int? connectTimeoutSeconds,
+    bool? agentForwarding,
+    String? extraPassword,
+    bool clearExtraPassword = false,
   }) {
     return SshNode(
       id: id,
@@ -265,7 +516,7 @@ class SshNode {
       port: port ?? this.port,
       username: username ?? this.username,
       authKind: authKind ?? this.authKind,
-      sshKeyId: sshKeyId ?? this.sshKeyId,
+      sshKeyId: clearSshKey ? null : (sshKeyId ?? this.sshKeyId),
       password: password ?? this.password,
       tags: tags ?? this.tags,
       hostKeyFingerprint: clearFingerprint
@@ -281,9 +532,248 @@ class SshNode {
       tunnelRemotePort: clearTunnelRemotePort
           ? null
           : (tunnelRemotePort ?? this.tunnelRemotePort),
+      groupId: clearGroup ? null : (groupId ?? this.groupId),
+      jumpChainNodeIds: jumpChainNodeIds ?? this.jumpChainNodeIds,
+      proxy: clearProxy ? null : (proxy ?? this.proxy),
+      forwards: forwards ?? this.forwards,
+      env: env ?? this.env,
+      startCommand: clearStartCommand
+          ? null
+          : (startCommand ?? this.startCommand),
+      termType: termType ?? this.termType,
+      keepAliveSeconds: keepAliveSeconds ?? this.keepAliveSeconds,
+      connectTimeoutSeconds:
+          connectTimeoutSeconds ?? this.connectTimeoutSeconds,
+      agentForwarding: agentForwarding ?? this.agentForwarding,
+      extraPassword: clearExtraPassword
+          ? null
+          : (extraPassword ?? this.extraPassword),
       createdAt: createdAt,
     );
   }
+}
+
+/// Defaults inherited by nodes living inside an SSH folder/group.
+class SshGroupDefaults {
+  const SshGroupDefaults({
+    this.username,
+    this.authKind,
+    this.sshKeyId,
+    this.port,
+    this.termType,
+    this.keepAliveSeconds,
+    this.connectTimeoutSeconds,
+    this.env = const {},
+    this.startCommand,
+    this.jumpChainNodeIds = const [],
+    this.proxy,
+    this.forwards = const [],
+  });
+
+  static const SshGroupDefaults empty = SshGroupDefaults();
+
+  final String? username;
+  final SshAuthKind? authKind;
+  final String? sshKeyId;
+  final int? port;
+  final String? termType;
+  final int? keepAliveSeconds;
+  final int? connectTimeoutSeconds;
+  final Map<String, String> env;
+  final String? startCommand;
+  final List<String> jumpChainNodeIds;
+  final SshProxyConfig? proxy;
+  final List<SshPortForward> forwards;
+
+  bool get isEmpty =>
+      username == null &&
+      authKind == null &&
+      sshKeyId == null &&
+      port == null &&
+      termType == null &&
+      keepAliveSeconds == null &&
+      connectTimeoutSeconds == null &&
+      env.isEmpty &&
+      startCommand == null &&
+      jumpChainNodeIds.isEmpty &&
+      (proxy?.isConfigured != true) &&
+      forwards.isEmpty;
+
+  /// Nearest-wins merge: values defined in [child] override [this].
+  SshGroupDefaults merge(SshGroupDefaults child) => SshGroupDefaults(
+    username: child.username ?? username,
+    authKind: child.authKind ?? authKind,
+    sshKeyId: child.sshKeyId ?? sshKeyId,
+    port: child.port ?? port,
+    termType: child.termType ?? termType,
+    keepAliveSeconds: child.keepAliveSeconds ?? keepAliveSeconds,
+    connectTimeoutSeconds:
+        child.connectTimeoutSeconds ?? connectTimeoutSeconds,
+    env: {...env, ...child.env},
+    startCommand: child.startCommand ?? startCommand,
+    jumpChainNodeIds: child.jumpChainNodeIds.isNotEmpty
+        ? child.jumpChainNodeIds
+        : jumpChainNodeIds,
+    proxy: child.proxy?.isConfigured == true ? child.proxy : proxy,
+    forwards: child.forwards.isNotEmpty ? child.forwards : forwards,
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (username != null) 'username': username,
+    if (authKind != null) 'auth_kind': authKind!.name,
+    if (sshKeyId != null) 'ssh_key_id': sshKeyId,
+    if (port != null) 'port': port,
+    if (termType != null) 'term_type': termType,
+    if (keepAliveSeconds != null) 'keep_alive_seconds': keepAliveSeconds,
+    if (connectTimeoutSeconds != null)
+      'connect_timeout_seconds': connectTimeoutSeconds,
+    if (env.isNotEmpty) 'env': env,
+    if (startCommand != null) 'start_command': startCommand,
+    if (jumpChainNodeIds.isNotEmpty)
+      'jump_chain_node_ids': jumpChainNodeIds,
+    if (proxy?.isConfigured == true) 'proxy': proxy!.toJson(),
+    if (forwards.isNotEmpty)
+      'forwards': forwards.map((f) => f.toJson()).toList(),
+  };
+
+  static SshGroupDefaults fromJson(Object? raw) {
+    if (raw is! Map) return empty;
+    final envRaw = raw['env'];
+    return SshGroupDefaults(
+      username: raw['username'] as String?,
+      authKind: raw['auth_kind'] == null
+          ? null
+          : SshAuthKind.fromName(raw['auth_kind'] as String),
+      sshKeyId: raw['ssh_key_id'] as String?,
+      port: (raw['port'] as num?)?.toInt(),
+      termType: raw['term_type'] as String?,
+      keepAliveSeconds: (raw['keep_alive_seconds'] as num?)?.toInt(),
+      connectTimeoutSeconds: (raw['connect_timeout_seconds'] as num?)?.toInt(),
+      env: envRaw is Map
+          ? envRaw.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {},
+      startCommand: raw['start_command'] as String?,
+      jumpChainNodeIds: (raw['jump_chain_node_ids'] as List?)
+              ?.map((e) => e.toString())
+              .toList(growable: false) ??
+          const [],
+      proxy: SshProxyConfig.fromJsonOrNull(raw['proxy']),
+      forwards: SshPortForward.listFromJson(raw['forwards']),
+    );
+  }
+}
+
+/// A folder grouping SSH nodes, with defaults inherited by its children.
+class SshGroup {
+  const SshGroup({
+    required this.id,
+    required this.name,
+    this.parentId,
+    this.sortOrder = 0,
+    this.defaults = SshGroupDefaults.empty,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String? parentId;
+  final int sortOrder;
+  final SshGroupDefaults defaults;
+  final DateTime createdAt;
+
+  SshGroup copyWith({
+    String? name,
+    String? parentId,
+    bool clearParent = false,
+    int? sortOrder,
+    SshGroupDefaults? defaults,
+  }) => SshGroup(
+    id: id,
+    name: name ?? this.name,
+    parentId: clearParent ? null : (parentId ?? this.parentId),
+    sortOrder: sortOrder ?? this.sortOrder,
+    defaults: defaults ?? this.defaults,
+    createdAt: createdAt,
+  );
+}
+
+/// Input kind of a persisted Plan-Mode question (`ask_user`).
+enum PlanQuestionKind {
+  singleChoice,
+  multiChoice,
+  freeText;
+
+  static PlanQuestionKind fromName(String? raw) => PlanQuestionKind.values
+      .firstWhere((v) => v.name == raw, orElse: () => PlanQuestionKind.freeText);
+}
+
+enum PlanQuestionStatus {
+  pending,
+  answered,
+  dismissed;
+
+  static PlanQuestionStatus fromName(String? raw) => PlanQuestionStatus.values
+      .firstWhere((v) => v.name == raw, orElse: () => PlanQuestionStatus.pending);
+}
+
+/// A question the Plan-Mode agent asked the user; persisted so it survives
+/// app restarts and can be answered later from the timeline.
+class PlanQuestion {
+  const PlanQuestion({
+    required this.id,
+    required this.conversationId,
+    required this.prompt,
+    this.kind = PlanQuestionKind.freeText,
+    this.options = const [],
+    this.allowOther = true,
+    this.answerOptions = const [],
+    this.answerText,
+    this.status = PlanQuestionStatus.pending,
+    required this.createdAt,
+    this.answeredAt,
+  });
+
+  final String id;
+  final String conversationId;
+  final String prompt;
+  final PlanQuestionKind kind;
+  final List<String> options;
+  final bool allowOther;
+  final List<String> answerOptions;
+  final String? answerText;
+  final PlanQuestionStatus status;
+  final DateTime createdAt;
+  final DateTime? answeredAt;
+
+  bool get isPending => status == PlanQuestionStatus.pending;
+
+  /// Human-readable answer summary used in the transcript and the plan file.
+  String get answerSummary {
+    final parts = <String>[
+      ...answerOptions,
+      if (answerText != null && answerText!.trim().isNotEmpty) answerText!.trim(),
+    ];
+    return parts.isEmpty ? '—' : parts.join(', ');
+  }
+
+  PlanQuestion copyWith({
+    List<String>? answerOptions,
+    String? answerText,
+    PlanQuestionStatus? status,
+    DateTime? answeredAt,
+  }) => PlanQuestion(
+    id: id,
+    conversationId: conversationId,
+    prompt: prompt,
+    kind: kind,
+    options: options,
+    allowOther: allowOther,
+    answerOptions: answerOptions ?? this.answerOptions,
+    answerText: answerText ?? this.answerText,
+    status: status ?? this.status,
+    createdAt: createdAt,
+    answeredAt: answeredAt ?? this.answeredAt,
+  );
 }
 
 /// Immutable domain model for an SSH private/public key stored in the Vault.

@@ -13,25 +13,58 @@ import 'package:noklyr/data/vfs/vfs_path.dart';
 import 'package:noklyr/data/vfs/workspace_store.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
+/// Persists one Plan-Mode `ask_user` question and returns its stored id.
+/// Implemented by the UI layer (see `PlanQuestionRepository`); kept as a port
+/// so the harness host never imports Drift or the Flutter tree.
+typedef PlanQuestionSink = Future<String> Function({
+  required String prompt,
+  required PlanQuestionKind kind,
+  required List<String> options,
+  required bool allowOther,
+});
+
 /// Wraps a [ContextualToolHost] with a File-Driven virtual filesystem toolset
 /// (`fs_ls`, `fs_glob`, `fs_read`, `fs_write`, `fs_edit`, `fs_grep`, `fs_delete`)
 /// plus unified sandbox (`sandbox_exec`, `sandbox_test_ui`), runtime/exec, and MCP
 /// tools when `endpoint.usesFileDrivenMode` is true.
 ///
-/// When `endpoint.usesFileDrivenMode` is false (`Code` or `Classic` mode, local
-/// on-device, or gateway), every call delegates transparently to [inner].
+/// Plan Mode runs the same file toolset under a read-only [VfsAccessLock] (only
+/// `/plans/<slug>.md` writable) and adds the `ask_user` tool; see [_planMode].
 class FileDrivenToolHost implements ContextualToolHost {
   FileDrivenToolHost({
     required this.vfs,
     required this.inner,
     this.sandboxService,
+    this.questionSink,
   });
 
   final NoklyrVfs vfs;
   final ContextualToolHost inner;
   final SandboxService? sandboxService;
 
+  /// Persists `ask_user` questions; `null` means Plan Mode questions are
+  /// unavailable and the tool answers with a typed error.
+  final PlanQuestionSink? questionSink;
+
   VfsAccessLock get accessLock => vfs.accessLock;
+
+  String? _pendingQuestionId;
+
+  /// Consumes the question created by the last successful `ask_user` call.
+  /// The harness ends the turn with `RunOutcome.awaitingUserInput` when this
+  /// returns an id.
+  String? takePendingQuestionId() {
+    final id = _pendingQuestionId;
+    _pendingQuestionId = null;
+    return id;
+  }
+
+  /// Plan Mode keeps `toolCallingMode.plan` (never `fileDriven`) but runs under
+  /// a read-only lock: that lock is what turns the file toolset on.
+  bool get _planMode => vfs.accessLock.readOnly;
+
+  bool _isFileDriven(AgentEndpoint endpoint) =>
+      endpoint.usesFileDrivenMode || _planMode;
 
   static const Set<String> _keptInnerToolNames = {
     'invoke_script',
@@ -335,21 +368,68 @@ class FileDrivenToolHost implements ContextualToolHost {
     for (final t in _sandboxTools) t.name,
   };
 
+  /// Plan Mode only: asks the user one question and ends the turn.
+  static final HarnessToolDefinition _askUserTool = HarnessToolDefinition(
+    name: 'ask_user',
+    description:
+        'Ask the user ONE question when a plan decision is ambiguous, then end the turn. Choose `single_choice`/`multi_choice` with 2-8 options, or `text` for free input.',
+    inputSchema: const {
+      'type': 'object',
+      'properties': {
+        'prompt': {
+          'type': 'string',
+          'description': 'Question posée à l’utilisateur (une seule).',
+        },
+        'kind': {
+          'type': 'string',
+          'enum': ['single_choice', 'multi_choice', 'text'],
+          'description': 'Format de réponse attendu (défaut : text).',
+        },
+        'options': {
+          'type': 'array',
+          'items': {'type': 'string'},
+          'description': '2 à 8 choix pour single_choice / multi_choice.',
+        },
+        'allow_other': {
+          'type': 'boolean',
+          'description':
+              'Autoriser une réponse libre en plus des choix (défaut true).',
+        },
+      },
+      'required': ['prompt'],
+    },
+    source: HarnessToolSource.localVfs,
+  );
+
+  static const String _planModeSuffix = '''
+## Mode Plan — lecture seule
+Le workspace est verrouillé : seule l’écriture de `/plans/<slug>.md` est acceptée, toute autre écriture/exécution est refusée et ne doit pas être tentée.
+Explore avec `fs_ls`, `fs_read`, `fs_grep` puis rédige le plan dans le fichier autorisé.
+Quand une décision te manque, appelle `ask_user` (une seule question par tour, 2 à 8 options) : le tour s’arrête jusqu’à la réponse de l’utilisateur. N’exécute rien avant l’approbation explicite du plan.''';
+
   @override
   List<String> get issues => inner.issues;
 
   @override
   Future<List<HarnessToolDefinition>> catalog(AgentEndpoint endpoint) async {
-    if (!endpoint.usesFileDrivenMode) {
+    if (!_isFileDriven(endpoint)) {
       return inner.catalog(endpoint);
     }
 
+    final plan = _planMode;
     final innerTools = await inner.catalog(endpoint);
     final selected = <HarnessToolDefinition>[
       ..._fsTools,
+      // Sandbox tools stay visible in Plan Mode but always resolve to DENY:
+      // the model gets an explicit policy refusal instead of a confusing
+      // "tool not enabled" (and the Timeline shows a typed `denied`).
       if (sandboxService != null) ..._sandboxTools,
       for (final tool in innerTools)
-        if (_shouldExposeInnerTool(tool)) tool,
+        if (plan
+            ? _readOnlyInnerTools.contains(tool.name)
+            : _shouldExposeInnerTool(tool))
+          tool,
+      if (plan) _askUserTool,
     ];
     // Alphabetical order stabilizes provider prompt caching prefixes.
     selected.sort((a, b) => a.name.compareTo(b.name));
@@ -358,10 +438,10 @@ class FileDrivenToolHost implements ContextualToolHost {
 
   @override
   Future<String?> systemPromptSuffix(AgentEndpoint endpoint) async {
-    if (!endpoint.usesFileDrivenMode) {
+    if (!_isFileDriven(endpoint)) {
       return inner.systemPromptSuffix(endpoint);
     }
-    return '''
+    final base = '''
 ## File-Driven Workspace
 Everything in Noklyr is exposed as files under one unified VFS:
 - `/SOUL.md`, `/MEMORY.md`: your core system identity & persistent memory.
@@ -373,6 +453,7 @@ Everything in Noklyr is exposed as files under one unified VFS:
 
 Use `fs_ls`, `fs_glob`, `fs_grep`, `fs_read`, `fs_write`, `fs_edit`, and `fs_delete` before resorting to shell execution. Read files before editing them.
 When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`, `sh`, `ssh`, `companion`) or `sandbox_test_ui` (headless WebView with async steps, console logs, and visual screenshot feedback).''';
+    return _planMode ? '$base\n\n$_planModeSuffix' : base;
   }
 
   @override
@@ -381,10 +462,15 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     HarnessToolDefinition tool,
     Map<String, dynamic> arguments,
   ) async {
+    if (tool.name == _askUserTool.name) {
+      return _planMode && questionSink != null
+          ? EffectiveToolDecision.allow
+          : EffectiveToolDecision.deny;
+    }
     final isOwnedTool =
         _fsToolNames.contains(tool.name) ||
         (sandboxService != null && _sandboxToolNames.contains(tool.name));
-    if (!endpoint.usesFileDrivenMode) {
+    if (!_isFileDriven(endpoint)) {
       return inner.decide(endpoint, tool, arguments);
     }
     if (!isOwnedTool) {
@@ -485,6 +571,9 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     HarnessToolDefinition tool,
     Map<String, dynamic> arguments,
   ) {
+    if (tool.name == _askUserTool.name) {
+      return _executeAskUser(arguments);
+    }
     if (_fsToolNames.contains(tool.name)) {
       return _executeFsTool(tool.name, arguments);
     }
@@ -514,15 +603,18 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     Map<String, dynamic> arguments,
     ToolExecutionContext context,
   ) {
-    if (endpoint.usesFileDrivenMode && _fsToolNames.contains(tool.name)) {
+    if (tool.name == _askUserTool.name) {
+      return _executeAskUser(arguments);
+    }
+    if (_isFileDriven(endpoint) && _fsToolNames.contains(tool.name)) {
       return _executeFsTool(tool.name, arguments);
     }
-    if (endpoint.usesFileDrivenMode &&
+    if (_isFileDriven(endpoint) &&
         sandboxService != null &&
         _sandboxToolNames.contains(tool.name)) {
       return _executeSandboxTool(endpoint, tool.name, arguments, context);
     }
-    if (endpoint.usesFileDrivenMode && vfs.accessLock.readOnly) {
+    if (_isFileDriven(endpoint) && vfs.accessLock.readOnly) {
       if (!_readOnlyInnerTools.contains(tool.name)) {
         return Future<String>.value(
           _errorJson(
@@ -570,6 +662,62 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
       ),
       _ => (path: '/', op: VfsOperation.read),
     };
+  }
+
+  /// Validates one `ask_user` call, persists the question through
+  /// [questionSink] and remembers its id for [takePendingQuestionId].
+  Future<String> _executeAskUser(Map<String, dynamic> args) async {
+    final prompt = args['prompt']?.toString().trim() ?? '';
+    if (prompt.isEmpty) {
+      return _errorJson(VfsErrorCode.invalidPath, 'prompt is required.');
+    }
+    final kind = switch (args['kind']?.toString().trim().toLowerCase()) {
+      'single_choice' || 'singlechoice' => PlanQuestionKind.singleChoice,
+      'multi_choice' || 'multichoice' => PlanQuestionKind.multiChoice,
+      _ => PlanQuestionKind.freeText,
+    };
+    final rawOptions = args['options'];
+    final options = <String>[
+      if (rawOptions is List)
+        for (final o in rawOptions)
+          if (o?.toString().trim().isNotEmpty ?? false) o.toString().trim(),
+    ];
+    if (kind != PlanQuestionKind.freeText) {
+      if (options.length < 2 || options.length > 8) {
+        return _errorJson(
+          VfsErrorCode.invalidPath,
+          'options must contain between 2 and 8 entries for '
+          '${kind == PlanQuestionKind.singleChoice ? 'single_choice' : 'multi_choice'}.',
+        );
+      }
+    }
+    final sink = questionSink;
+    if (sink == null) {
+      return _errorJson(
+        VfsErrorCode.unavailable,
+        'ask_user is unavailable: no PlanQuestionSink is wired to this host.',
+      );
+    }
+    try {
+      final id = await sink(
+        prompt: prompt,
+        kind: kind,
+        options: kind == PlanQuestionKind.freeText ? const [] : options,
+        allowOther: args['allow_other'] != false,
+      );
+      _pendingQuestionId = id;
+      return jsonEncode({
+        'ok': true,
+        'status': 'awaiting_user',
+        'question_id': id,
+        'kind': kind.name,
+        'prompt': prompt,
+      });
+    } on VfsException catch (e) {
+      return _errorJson(e.code, e.message);
+    } catch (e) {
+      return _errorJson(VfsErrorCode.unavailable, '$e');
+    }
   }
 
   Future<String> _executeFsTool(

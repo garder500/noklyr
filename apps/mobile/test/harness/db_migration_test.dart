@@ -40,6 +40,29 @@ Future<void> _dropOauthColumns(NoklyrDatabase db) async {
   await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
 }
 
+/// Turns the SSH nodes table back into its pre-v27 shape and removes the v27
+/// tables, so a legacy simulation does not hit `SqliteException(1): duplicate
+/// column name` inside `onUpgrade`.
+Future<void> _dropV27(NoklyrDatabase db) async {
+  for (final column in const [
+    'group_id',
+    'jump_chain_node_ids_json',
+    'proxy_json',
+    'forwards_json',
+    'env_json',
+    'start_command',
+    'term_type',
+    'keep_alive_seconds',
+    'connect_timeout_seconds',
+    'agent_forwarding',
+    'extra_password',
+  ]) {
+    await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN $column');
+  }
+  await db.customStatement('DROP TABLE IF EXISTS ssh_groups_table');
+  await db.customStatement('DROP TABLE IF EXISTS plan_questions_table');
+}
+
 void main() {
   test('v12 -> v18 adds v13..v18 columns on agent & ssh tables, keeps data', () async {
     final dir = Directory.systemTemp.createTempSync('noklyr_mig');
@@ -77,6 +100,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 12');
     await db.close();
 
@@ -158,6 +182,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 13');
     await db.close();
 
@@ -196,6 +221,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 14');
     await db.close();
 
@@ -235,6 +261,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_nodes_table DROP COLUMN tunnel_remote_port');
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 15');
     await db.close();
 
@@ -294,6 +321,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN provider_order_json');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
     await _dropOauthColumns(db);
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 16');
     await db.close();
 
@@ -346,6 +374,7 @@ void main() {
       'ALTER TABLE agent_endpoints_table DROP COLUMN project_id',
     );
     await _dropOauthColumns(db);
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 19');
     await db.close();
 
@@ -407,6 +436,7 @@ void main() {
     await db.customStatement('DROP TABLE IF EXISTS mini_game_matches_table');
     await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
     await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 21');
     await db.close();
 
@@ -461,6 +491,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
     await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
     await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 22');
     await db.close();
 
@@ -512,6 +543,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
     await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 23');
     await db.close();
 
@@ -581,6 +613,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
     await db.customStatement('ALTER TABLE artifacts_table DROP COLUMN storage_path');
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 24');
     await db.close();
 
@@ -630,6 +663,7 @@ void main() {
       ),
     );
     await db.customStatement('ALTER TABLE artifacts_table DROP COLUMN storage_path');
+    await _dropV27(db);
     await db.customStatement('PRAGMA user_version = 25');
     await db.close();
 

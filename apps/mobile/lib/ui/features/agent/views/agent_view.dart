@@ -27,6 +27,7 @@ import 'package:noklyr/ui/features/skills/views/skills_view.dart';
 import 'package:noklyr/ui/features/soul/views/soul_editor_view.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
+import 'package:noklyr/ui/features/agent/widgets/plan_question_card.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_activity_card.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_timeline_grouper.dart';
 
@@ -1013,6 +1014,25 @@ class _AgentViewState extends State<AgentView> {
   Future<void> _send() async {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty && _pendingAttachments.isEmpty) return;
+
+    // `/plan <objectif>` démarre un tour en Mode Plan (lecture seule) : le
+    // préfixe est consommé ici, sinon il partirait au modèle comme du texte.
+    if (text == '/plan' || text.startsWith('/plan ')) {
+      final goal = text.substring('/plan'.length).trim();
+      _inputCtrl.clear();
+      if (goal.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Décris ton objectif : /plan <ce que tu veux faire>'),
+          ),
+        );
+        return;
+      }
+      await widget.viewModel.startPlan(goal);
+      _stickToBottom = true;
+      return;
+    }
+
     final attachments = List<AgentAttachment>.from(_pendingAttachments);
     _inputCtrl.clear();
     setState(() => _pendingAttachments.clear());
@@ -1511,6 +1531,33 @@ class _AgentViewState extends State<AgentView> {
                                 );
                               },
                             ),
+                          ),
+
+                        // Mode Plan : question persistée de l'agent, puis barre
+                        // d'approbation dès qu'un fichier /plans/*.md a été écrit.
+                        if (widget.viewModel.pendingPlanQuestion != null)
+                          PlanQuestionCard(
+                            key: ValueKey(
+                              widget.viewModel.pendingPlanQuestion!.id,
+                            ),
+                            question: widget.viewModel.pendingPlanQuestion!,
+                            enabled: !widget.viewModel.isStreaming,
+                            onSubmit: (options, text) {
+                              final question =
+                                  widget.viewModel.pendingPlanQuestion;
+                              if (question == null) return;
+                              widget.viewModel.answerPlanQuestion(
+                                question,
+                                options: options,
+                                text: text,
+                              );
+                            },
+                          ),
+                        if (widget.viewModel.lastPlanPath != null &&
+                            !widget.viewModel.isStreaming)
+                          PlanApproveBar(
+                            path: widget.viewModel.lastPlanPath!,
+                            onApprove: widget.viewModel.approvePlan,
                           ),
 
                         // Docked single-box obsidian composer

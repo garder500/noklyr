@@ -18,9 +18,11 @@ void main() {
     expect(prompt, contains('multijoueur'));
     expect(prompt, contains('noklyr_patch_minigame'));
     expect(prompt, contains('matches'));
-    for (final tab in ['Cockpit', 'Nodes', 'Storage', 'Agent', 'Vault']) {
+    for (final tab in ['Agent', 'Workspace', 'Infra', 'Réglages']) {
       expect(prompt, contains(tab), reason: 'missing tab $tab');
     }
+    expect(prompt, contains('Mode Plan'));
+    expect(prompt, contains('ask_user'));
   });
 
   group('search', () {

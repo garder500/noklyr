@@ -187,6 +187,137 @@ class $SshNodesTableTable extends SshNodesTable
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _groupIdMeta = const VerificationMeta(
+    'groupId',
+  );
+  @override
+  late final GeneratedColumn<String> groupId = GeneratedColumn<String>(
+    'group_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _jumpChainNodeIdsJsonMeta =
+      const VerificationMeta('jumpChainNodeIdsJson');
+  @override
+  late final GeneratedColumn<String> jumpChainNodeIdsJson =
+      GeneratedColumn<String>(
+        'jump_chain_node_ids_json',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      );
+  static const VerificationMeta _proxyJsonMeta = const VerificationMeta(
+    'proxyJson',
+  );
+  @override
+  late final GeneratedColumn<String> proxyJson = GeneratedColumn<String>(
+    'proxy_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _forwardsJsonMeta = const VerificationMeta(
+    'forwardsJson',
+  );
+  @override
+  late final GeneratedColumn<String> forwardsJson = GeneratedColumn<String>(
+    'forwards_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _envJsonMeta = const VerificationMeta(
+    'envJson',
+  );
+  @override
+  late final GeneratedColumn<String> envJson = GeneratedColumn<String>(
+    'env_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _startCommandMeta = const VerificationMeta(
+    'startCommand',
+  );
+  @override
+  late final GeneratedColumn<String> startCommand = GeneratedColumn<String>(
+    'start_command',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _termTypeMeta = const VerificationMeta(
+    'termType',
+  );
+  @override
+  late final GeneratedColumn<String> termType = GeneratedColumn<String>(
+    'term_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('xterm-256color'),
+  );
+  static const VerificationMeta _keepAliveSecondsMeta = const VerificationMeta(
+    'keepAliveSeconds',
+  );
+  @override
+  late final GeneratedColumn<int> keepAliveSeconds = GeneratedColumn<int>(
+    'keep_alive_seconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _connectTimeoutSecondsMeta =
+      const VerificationMeta('connectTimeoutSeconds');
+  @override
+  late final GeneratedColumn<int> connectTimeoutSeconds = GeneratedColumn<int>(
+    'connect_timeout_seconds',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(15),
+  );
+  static const VerificationMeta _agentForwardingMeta = const VerificationMeta(
+    'agentForwarding',
+  );
+  @override
+  late final GeneratedColumn<bool> agentForwarding = GeneratedColumn<bool>(
+    'agent_forwarding',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("agent_forwarding" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _extraPasswordMeta = const VerificationMeta(
+    'extraPassword',
+  );
+  @override
+  late final GeneratedColumn<String> extraPassword = GeneratedColumn<String>(
+    'extra_password',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -216,6 +347,17 @@ class $SshNodesTableTable extends SshNodesTable
     accessMode,
     jumpHostNodeId,
     tunnelRemotePort,
+    groupId,
+    jumpChainNodeIdsJson,
+    proxyJson,
+    forwardsJson,
+    envJson,
+    startCommand,
+    termType,
+    keepAliveSeconds,
+    connectTimeoutSeconds,
+    agentForwarding,
+    extraPassword,
     createdAt,
   ];
   @override
@@ -351,6 +493,93 @@ class $SshNodesTableTable extends SshNodesTable
         ),
       );
     }
+    if (data.containsKey('group_id')) {
+      context.handle(
+        _groupIdMeta,
+        groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta),
+      );
+    }
+    if (data.containsKey('jump_chain_node_ids_json')) {
+      context.handle(
+        _jumpChainNodeIdsJsonMeta,
+        jumpChainNodeIdsJson.isAcceptableOrUnknown(
+          data['jump_chain_node_ids_json']!,
+          _jumpChainNodeIdsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('proxy_json')) {
+      context.handle(
+        _proxyJsonMeta,
+        proxyJson.isAcceptableOrUnknown(data['proxy_json']!, _proxyJsonMeta),
+      );
+    }
+    if (data.containsKey('forwards_json')) {
+      context.handle(
+        _forwardsJsonMeta,
+        forwardsJson.isAcceptableOrUnknown(
+          data['forwards_json']!,
+          _forwardsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('env_json')) {
+      context.handle(
+        _envJsonMeta,
+        envJson.isAcceptableOrUnknown(data['env_json']!, _envJsonMeta),
+      );
+    }
+    if (data.containsKey('start_command')) {
+      context.handle(
+        _startCommandMeta,
+        startCommand.isAcceptableOrUnknown(
+          data['start_command']!,
+          _startCommandMeta,
+        ),
+      );
+    }
+    if (data.containsKey('term_type')) {
+      context.handle(
+        _termTypeMeta,
+        termType.isAcceptableOrUnknown(data['term_type']!, _termTypeMeta),
+      );
+    }
+    if (data.containsKey('keep_alive_seconds')) {
+      context.handle(
+        _keepAliveSecondsMeta,
+        keepAliveSeconds.isAcceptableOrUnknown(
+          data['keep_alive_seconds']!,
+          _keepAliveSecondsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('connect_timeout_seconds')) {
+      context.handle(
+        _connectTimeoutSecondsMeta,
+        connectTimeoutSeconds.isAcceptableOrUnknown(
+          data['connect_timeout_seconds']!,
+          _connectTimeoutSecondsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('agent_forwarding')) {
+      context.handle(
+        _agentForwardingMeta,
+        agentForwarding.isAcceptableOrUnknown(
+          data['agent_forwarding']!,
+          _agentForwardingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('extra_password')) {
+      context.handle(
+        _extraPasswordMeta,
+        extraPassword.isAcceptableOrUnknown(
+          data['extra_password']!,
+          _extraPasswordMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -432,6 +661,50 @@ class $SshNodesTableTable extends SshNodesTable
         DriftSqlType.int,
         data['${effectivePrefix}tunnel_remote_port'],
       ),
+      groupId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_id'],
+      ),
+      jumpChainNodeIdsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}jump_chain_node_ids_json'],
+      )!,
+      proxyJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}proxy_json'],
+      )!,
+      forwardsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}forwards_json'],
+      )!,
+      envJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}env_json'],
+      )!,
+      startCommand: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}start_command'],
+      ),
+      termType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}term_type'],
+      )!,
+      keepAliveSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}keep_alive_seconds'],
+      )!,
+      connectTimeoutSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}connect_timeout_seconds'],
+      )!,
+      agentForwarding: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}agent_forwarding'],
+      )!,
+      extraPassword: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}extra_password'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -463,6 +736,17 @@ class SshNodesTableData extends DataClass
   final String accessMode;
   final String? jumpHostNodeId;
   final int? tunnelRemotePort;
+  final String? groupId;
+  final String jumpChainNodeIdsJson;
+  final String proxyJson;
+  final String forwardsJson;
+  final String envJson;
+  final String? startCommand;
+  final String termType;
+  final int keepAliveSeconds;
+  final int connectTimeoutSeconds;
+  final bool agentForwarding;
+  final String? extraPassword;
   final DateTime createdAt;
   const SshNodesTableData({
     required this.id,
@@ -481,6 +765,17 @@ class SshNodesTableData extends DataClass
     required this.accessMode,
     this.jumpHostNodeId,
     this.tunnelRemotePort,
+    this.groupId,
+    required this.jumpChainNodeIdsJson,
+    required this.proxyJson,
+    required this.forwardsJson,
+    required this.envJson,
+    this.startCommand,
+    required this.termType,
+    required this.keepAliveSeconds,
+    required this.connectTimeoutSeconds,
+    required this.agentForwarding,
+    this.extraPassword,
     required this.createdAt,
   });
   @override
@@ -511,6 +806,23 @@ class SshNodesTableData extends DataClass
     }
     if (!nullToAbsent || tunnelRemotePort != null) {
       map['tunnel_remote_port'] = Variable<int>(tunnelRemotePort);
+    }
+    if (!nullToAbsent || groupId != null) {
+      map['group_id'] = Variable<String>(groupId);
+    }
+    map['jump_chain_node_ids_json'] = Variable<String>(jumpChainNodeIdsJson);
+    map['proxy_json'] = Variable<String>(proxyJson);
+    map['forwards_json'] = Variable<String>(forwardsJson);
+    map['env_json'] = Variable<String>(envJson);
+    if (!nullToAbsent || startCommand != null) {
+      map['start_command'] = Variable<String>(startCommand);
+    }
+    map['term_type'] = Variable<String>(termType);
+    map['keep_alive_seconds'] = Variable<int>(keepAliveSeconds);
+    map['connect_timeout_seconds'] = Variable<int>(connectTimeoutSeconds);
+    map['agent_forwarding'] = Variable<bool>(agentForwarding);
+    if (!nullToAbsent || extraPassword != null) {
+      map['extra_password'] = Variable<String>(extraPassword);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
@@ -544,6 +856,23 @@ class SshNodesTableData extends DataClass
       tunnelRemotePort: tunnelRemotePort == null && nullToAbsent
           ? const Value.absent()
           : Value(tunnelRemotePort),
+      groupId: groupId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(groupId),
+      jumpChainNodeIdsJson: Value(jumpChainNodeIdsJson),
+      proxyJson: Value(proxyJson),
+      forwardsJson: Value(forwardsJson),
+      envJson: Value(envJson),
+      startCommand: startCommand == null && nullToAbsent
+          ? const Value.absent()
+          : Value(startCommand),
+      termType: Value(termType),
+      keepAliveSeconds: Value(keepAliveSeconds),
+      connectTimeoutSeconds: Value(connectTimeoutSeconds),
+      agentForwarding: Value(agentForwarding),
+      extraPassword: extraPassword == null && nullToAbsent
+          ? const Value.absent()
+          : Value(extraPassword),
       createdAt: Value(createdAt),
     );
   }
@@ -572,6 +901,21 @@ class SshNodesTableData extends DataClass
       accessMode: serializer.fromJson<String>(json['accessMode']),
       jumpHostNodeId: serializer.fromJson<String?>(json['jumpHostNodeId']),
       tunnelRemotePort: serializer.fromJson<int?>(json['tunnelRemotePort']),
+      groupId: serializer.fromJson<String?>(json['groupId']),
+      jumpChainNodeIdsJson: serializer.fromJson<String>(
+        json['jumpChainNodeIdsJson'],
+      ),
+      proxyJson: serializer.fromJson<String>(json['proxyJson']),
+      forwardsJson: serializer.fromJson<String>(json['forwardsJson']),
+      envJson: serializer.fromJson<String>(json['envJson']),
+      startCommand: serializer.fromJson<String?>(json['startCommand']),
+      termType: serializer.fromJson<String>(json['termType']),
+      keepAliveSeconds: serializer.fromJson<int>(json['keepAliveSeconds']),
+      connectTimeoutSeconds: serializer.fromJson<int>(
+        json['connectTimeoutSeconds'],
+      ),
+      agentForwarding: serializer.fromJson<bool>(json['agentForwarding']),
+      extraPassword: serializer.fromJson<String?>(json['extraPassword']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -595,6 +939,17 @@ class SshNodesTableData extends DataClass
       'accessMode': serializer.toJson<String>(accessMode),
       'jumpHostNodeId': serializer.toJson<String?>(jumpHostNodeId),
       'tunnelRemotePort': serializer.toJson<int?>(tunnelRemotePort),
+      'groupId': serializer.toJson<String?>(groupId),
+      'jumpChainNodeIdsJson': serializer.toJson<String>(jumpChainNodeIdsJson),
+      'proxyJson': serializer.toJson<String>(proxyJson),
+      'forwardsJson': serializer.toJson<String>(forwardsJson),
+      'envJson': serializer.toJson<String>(envJson),
+      'startCommand': serializer.toJson<String?>(startCommand),
+      'termType': serializer.toJson<String>(termType),
+      'keepAliveSeconds': serializer.toJson<int>(keepAliveSeconds),
+      'connectTimeoutSeconds': serializer.toJson<int>(connectTimeoutSeconds),
+      'agentForwarding': serializer.toJson<bool>(agentForwarding),
+      'extraPassword': serializer.toJson<String?>(extraPassword),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -616,6 +971,17 @@ class SshNodesTableData extends DataClass
     String? accessMode,
     Value<String?> jumpHostNodeId = const Value.absent(),
     Value<int?> tunnelRemotePort = const Value.absent(),
+    Value<String?> groupId = const Value.absent(),
+    String? jumpChainNodeIdsJson,
+    String? proxyJson,
+    String? forwardsJson,
+    String? envJson,
+    Value<String?> startCommand = const Value.absent(),
+    String? termType,
+    int? keepAliveSeconds,
+    int? connectTimeoutSeconds,
+    bool? agentForwarding,
+    Value<String?> extraPassword = const Value.absent(),
     DateTime? createdAt,
   }) => SshNodesTableData(
     id: id ?? this.id,
@@ -640,6 +1006,19 @@ class SshNodesTableData extends DataClass
     tunnelRemotePort: tunnelRemotePort.present
         ? tunnelRemotePort.value
         : this.tunnelRemotePort,
+    groupId: groupId.present ? groupId.value : this.groupId,
+    jumpChainNodeIdsJson: jumpChainNodeIdsJson ?? this.jumpChainNodeIdsJson,
+    proxyJson: proxyJson ?? this.proxyJson,
+    forwardsJson: forwardsJson ?? this.forwardsJson,
+    envJson: envJson ?? this.envJson,
+    startCommand: startCommand.present ? startCommand.value : this.startCommand,
+    termType: termType ?? this.termType,
+    keepAliveSeconds: keepAliveSeconds ?? this.keepAliveSeconds,
+    connectTimeoutSeconds: connectTimeoutSeconds ?? this.connectTimeoutSeconds,
+    agentForwarding: agentForwarding ?? this.agentForwarding,
+    extraPassword: extraPassword.present
+        ? extraPassword.value
+        : this.extraPassword,
     createdAt: createdAt ?? this.createdAt,
   );
   SshNodesTableData copyWithCompanion(SshNodesTableCompanion data) {
@@ -674,6 +1053,31 @@ class SshNodesTableData extends DataClass
       tunnelRemotePort: data.tunnelRemotePort.present
           ? data.tunnelRemotePort.value
           : this.tunnelRemotePort,
+      groupId: data.groupId.present ? data.groupId.value : this.groupId,
+      jumpChainNodeIdsJson: data.jumpChainNodeIdsJson.present
+          ? data.jumpChainNodeIdsJson.value
+          : this.jumpChainNodeIdsJson,
+      proxyJson: data.proxyJson.present ? data.proxyJson.value : this.proxyJson,
+      forwardsJson: data.forwardsJson.present
+          ? data.forwardsJson.value
+          : this.forwardsJson,
+      envJson: data.envJson.present ? data.envJson.value : this.envJson,
+      startCommand: data.startCommand.present
+          ? data.startCommand.value
+          : this.startCommand,
+      termType: data.termType.present ? data.termType.value : this.termType,
+      keepAliveSeconds: data.keepAliveSeconds.present
+          ? data.keepAliveSeconds.value
+          : this.keepAliveSeconds,
+      connectTimeoutSeconds: data.connectTimeoutSeconds.present
+          ? data.connectTimeoutSeconds.value
+          : this.connectTimeoutSeconds,
+      agentForwarding: data.agentForwarding.present
+          ? data.agentForwarding.value
+          : this.agentForwarding,
+      extraPassword: data.extraPassword.present
+          ? data.extraPassword.value
+          : this.extraPassword,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -697,13 +1101,24 @@ class SshNodesTableData extends DataClass
           ..write('accessMode: $accessMode, ')
           ..write('jumpHostNodeId: $jumpHostNodeId, ')
           ..write('tunnelRemotePort: $tunnelRemotePort, ')
+          ..write('groupId: $groupId, ')
+          ..write('jumpChainNodeIdsJson: $jumpChainNodeIdsJson, ')
+          ..write('proxyJson: $proxyJson, ')
+          ..write('forwardsJson: $forwardsJson, ')
+          ..write('envJson: $envJson, ')
+          ..write('startCommand: $startCommand, ')
+          ..write('termType: $termType, ')
+          ..write('keepAliveSeconds: $keepAliveSeconds, ')
+          ..write('connectTimeoutSeconds: $connectTimeoutSeconds, ')
+          ..write('agentForwarding: $agentForwarding, ')
+          ..write('extraPassword: $extraPassword, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     label,
     host,
@@ -720,8 +1135,19 @@ class SshNodesTableData extends DataClass
     accessMode,
     jumpHostNodeId,
     tunnelRemotePort,
+    groupId,
+    jumpChainNodeIdsJson,
+    proxyJson,
+    forwardsJson,
+    envJson,
+    startCommand,
+    termType,
+    keepAliveSeconds,
+    connectTimeoutSeconds,
+    agentForwarding,
+    extraPassword,
     createdAt,
-  );
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -742,6 +1168,17 @@ class SshNodesTableData extends DataClass
           other.accessMode == this.accessMode &&
           other.jumpHostNodeId == this.jumpHostNodeId &&
           other.tunnelRemotePort == this.tunnelRemotePort &&
+          other.groupId == this.groupId &&
+          other.jumpChainNodeIdsJson == this.jumpChainNodeIdsJson &&
+          other.proxyJson == this.proxyJson &&
+          other.forwardsJson == this.forwardsJson &&
+          other.envJson == this.envJson &&
+          other.startCommand == this.startCommand &&
+          other.termType == this.termType &&
+          other.keepAliveSeconds == this.keepAliveSeconds &&
+          other.connectTimeoutSeconds == this.connectTimeoutSeconds &&
+          other.agentForwarding == this.agentForwarding &&
+          other.extraPassword == this.extraPassword &&
           other.createdAt == this.createdAt);
 }
 
@@ -762,6 +1199,17 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
   final Value<String> accessMode;
   final Value<String?> jumpHostNodeId;
   final Value<int?> tunnelRemotePort;
+  final Value<String?> groupId;
+  final Value<String> jumpChainNodeIdsJson;
+  final Value<String> proxyJson;
+  final Value<String> forwardsJson;
+  final Value<String> envJson;
+  final Value<String?> startCommand;
+  final Value<String> termType;
+  final Value<int> keepAliveSeconds;
+  final Value<int> connectTimeoutSeconds;
+  final Value<bool> agentForwarding;
+  final Value<String?> extraPassword;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const SshNodesTableCompanion({
@@ -781,6 +1229,17 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     this.accessMode = const Value.absent(),
     this.jumpHostNodeId = const Value.absent(),
     this.tunnelRemotePort = const Value.absent(),
+    this.groupId = const Value.absent(),
+    this.jumpChainNodeIdsJson = const Value.absent(),
+    this.proxyJson = const Value.absent(),
+    this.forwardsJson = const Value.absent(),
+    this.envJson = const Value.absent(),
+    this.startCommand = const Value.absent(),
+    this.termType = const Value.absent(),
+    this.keepAliveSeconds = const Value.absent(),
+    this.connectTimeoutSeconds = const Value.absent(),
+    this.agentForwarding = const Value.absent(),
+    this.extraPassword = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -801,6 +1260,17 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     this.accessMode = const Value.absent(),
     this.jumpHostNodeId = const Value.absent(),
     this.tunnelRemotePort = const Value.absent(),
+    this.groupId = const Value.absent(),
+    this.jumpChainNodeIdsJson = const Value.absent(),
+    this.proxyJson = const Value.absent(),
+    this.forwardsJson = const Value.absent(),
+    this.envJson = const Value.absent(),
+    this.startCommand = const Value.absent(),
+    this.termType = const Value.absent(),
+    this.keepAliveSeconds = const Value.absent(),
+    this.connectTimeoutSeconds = const Value.absent(),
+    this.agentForwarding = const Value.absent(),
+    this.extraPassword = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -826,6 +1296,17 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     Expression<String>? accessMode,
     Expression<String>? jumpHostNodeId,
     Expression<int>? tunnelRemotePort,
+    Expression<String>? groupId,
+    Expression<String>? jumpChainNodeIdsJson,
+    Expression<String>? proxyJson,
+    Expression<String>? forwardsJson,
+    Expression<String>? envJson,
+    Expression<String>? startCommand,
+    Expression<String>? termType,
+    Expression<int>? keepAliveSeconds,
+    Expression<int>? connectTimeoutSeconds,
+    Expression<bool>? agentForwarding,
+    Expression<String>? extraPassword,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -847,6 +1328,19 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
       if (accessMode != null) 'access_mode': accessMode,
       if (jumpHostNodeId != null) 'jump_host_node_id': jumpHostNodeId,
       if (tunnelRemotePort != null) 'tunnel_remote_port': tunnelRemotePort,
+      if (groupId != null) 'group_id': groupId,
+      if (jumpChainNodeIdsJson != null)
+        'jump_chain_node_ids_json': jumpChainNodeIdsJson,
+      if (proxyJson != null) 'proxy_json': proxyJson,
+      if (forwardsJson != null) 'forwards_json': forwardsJson,
+      if (envJson != null) 'env_json': envJson,
+      if (startCommand != null) 'start_command': startCommand,
+      if (termType != null) 'term_type': termType,
+      if (keepAliveSeconds != null) 'keep_alive_seconds': keepAliveSeconds,
+      if (connectTimeoutSeconds != null)
+        'connect_timeout_seconds': connectTimeoutSeconds,
+      if (agentForwarding != null) 'agent_forwarding': agentForwarding,
+      if (extraPassword != null) 'extra_password': extraPassword,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -869,6 +1363,17 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     Value<String>? accessMode,
     Value<String?>? jumpHostNodeId,
     Value<int?>? tunnelRemotePort,
+    Value<String?>? groupId,
+    Value<String>? jumpChainNodeIdsJson,
+    Value<String>? proxyJson,
+    Value<String>? forwardsJson,
+    Value<String>? envJson,
+    Value<String?>? startCommand,
+    Value<String>? termType,
+    Value<int>? keepAliveSeconds,
+    Value<int>? connectTimeoutSeconds,
+    Value<bool>? agentForwarding,
+    Value<String?>? extraPassword,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -889,6 +1394,18 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
       accessMode: accessMode ?? this.accessMode,
       jumpHostNodeId: jumpHostNodeId ?? this.jumpHostNodeId,
       tunnelRemotePort: tunnelRemotePort ?? this.tunnelRemotePort,
+      groupId: groupId ?? this.groupId,
+      jumpChainNodeIdsJson: jumpChainNodeIdsJson ?? this.jumpChainNodeIdsJson,
+      proxyJson: proxyJson ?? this.proxyJson,
+      forwardsJson: forwardsJson ?? this.forwardsJson,
+      envJson: envJson ?? this.envJson,
+      startCommand: startCommand ?? this.startCommand,
+      termType: termType ?? this.termType,
+      keepAliveSeconds: keepAliveSeconds ?? this.keepAliveSeconds,
+      connectTimeoutSeconds:
+          connectTimeoutSeconds ?? this.connectTimeoutSeconds,
+      agentForwarding: agentForwarding ?? this.agentForwarding,
+      extraPassword: extraPassword ?? this.extraPassword,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -945,6 +1462,43 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
     if (tunnelRemotePort.present) {
       map['tunnel_remote_port'] = Variable<int>(tunnelRemotePort.value);
     }
+    if (groupId.present) {
+      map['group_id'] = Variable<String>(groupId.value);
+    }
+    if (jumpChainNodeIdsJson.present) {
+      map['jump_chain_node_ids_json'] = Variable<String>(
+        jumpChainNodeIdsJson.value,
+      );
+    }
+    if (proxyJson.present) {
+      map['proxy_json'] = Variable<String>(proxyJson.value);
+    }
+    if (forwardsJson.present) {
+      map['forwards_json'] = Variable<String>(forwardsJson.value);
+    }
+    if (envJson.present) {
+      map['env_json'] = Variable<String>(envJson.value);
+    }
+    if (startCommand.present) {
+      map['start_command'] = Variable<String>(startCommand.value);
+    }
+    if (termType.present) {
+      map['term_type'] = Variable<String>(termType.value);
+    }
+    if (keepAliveSeconds.present) {
+      map['keep_alive_seconds'] = Variable<int>(keepAliveSeconds.value);
+    }
+    if (connectTimeoutSeconds.present) {
+      map['connect_timeout_seconds'] = Variable<int>(
+        connectTimeoutSeconds.value,
+      );
+    }
+    if (agentForwarding.present) {
+      map['agent_forwarding'] = Variable<bool>(agentForwarding.value);
+    }
+    if (extraPassword.present) {
+      map['extra_password'] = Variable<String>(extraPassword.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -973,6 +1527,428 @@ class SshNodesTableCompanion extends UpdateCompanion<SshNodesTableData> {
           ..write('accessMode: $accessMode, ')
           ..write('jumpHostNodeId: $jumpHostNodeId, ')
           ..write('tunnelRemotePort: $tunnelRemotePort, ')
+          ..write('groupId: $groupId, ')
+          ..write('jumpChainNodeIdsJson: $jumpChainNodeIdsJson, ')
+          ..write('proxyJson: $proxyJson, ')
+          ..write('forwardsJson: $forwardsJson, ')
+          ..write('envJson: $envJson, ')
+          ..write('startCommand: $startCommand, ')
+          ..write('termType: $termType, ')
+          ..write('keepAliveSeconds: $keepAliveSeconds, ')
+          ..write('connectTimeoutSeconds: $connectTimeoutSeconds, ')
+          ..write('agentForwarding: $agentForwarding, ')
+          ..write('extraPassword: $extraPassword, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SshGroupsTableTable extends SshGroupsTable
+    with TableInfo<$SshGroupsTableTable, SshGroupsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SshGroupsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _parentIdMeta = const VerificationMeta(
+    'parentId',
+  );
+  @override
+  late final GeneratedColumn<String> parentId = GeneratedColumn<String>(
+    'parent_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _defaultsJsonMeta = const VerificationMeta(
+    'defaultsJson',
+  );
+  @override
+  late final GeneratedColumn<String> defaultsJson = GeneratedColumn<String>(
+    'defaults_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    parentId,
+    sortOrder,
+    defaultsJson,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ssh_groups_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SshGroupsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('parent_id')) {
+      context.handle(
+        _parentIdMeta,
+        parentId.isAcceptableOrUnknown(data['parent_id']!, _parentIdMeta),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
+    if (data.containsKey('defaults_json')) {
+      context.handle(
+        _defaultsJsonMeta,
+        defaultsJson.isAcceptableOrUnknown(
+          data['defaults_json']!,
+          _defaultsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SshGroupsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SshGroupsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      parentId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_id'],
+      ),
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
+      defaultsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}defaults_json'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SshGroupsTableTable createAlias(String alias) {
+    return $SshGroupsTableTable(attachedDatabase, alias);
+  }
+}
+
+class SshGroupsTableData extends DataClass
+    implements Insertable<SshGroupsTableData> {
+  final String id;
+  final String name;
+  final String? parentId;
+  final int sortOrder;
+  final String defaultsJson;
+  final DateTime createdAt;
+  const SshGroupsTableData({
+    required this.id,
+    required this.name,
+    this.parentId,
+    required this.sortOrder,
+    required this.defaultsJson,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || parentId != null) {
+      map['parent_id'] = Variable<String>(parentId);
+    }
+    map['sort_order'] = Variable<int>(sortOrder);
+    map['defaults_json'] = Variable<String>(defaultsJson);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  SshGroupsTableCompanion toCompanion(bool nullToAbsent) {
+    return SshGroupsTableCompanion(
+      id: Value(id),
+      name: Value(name),
+      parentId: parentId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentId),
+      sortOrder: Value(sortOrder),
+      defaultsJson: Value(defaultsJson),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory SshGroupsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SshGroupsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      parentId: serializer.fromJson<String?>(json['parentId']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
+      defaultsJson: serializer.fromJson<String>(json['defaultsJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'parentId': serializer.toJson<String?>(parentId),
+      'sortOrder': serializer.toJson<int>(sortOrder),
+      'defaultsJson': serializer.toJson<String>(defaultsJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  SshGroupsTableData copyWith({
+    String? id,
+    String? name,
+    Value<String?> parentId = const Value.absent(),
+    int? sortOrder,
+    String? defaultsJson,
+    DateTime? createdAt,
+  }) => SshGroupsTableData(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    parentId: parentId.present ? parentId.value : this.parentId,
+    sortOrder: sortOrder ?? this.sortOrder,
+    defaultsJson: defaultsJson ?? this.defaultsJson,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  SshGroupsTableData copyWithCompanion(SshGroupsTableCompanion data) {
+    return SshGroupsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      parentId: data.parentId.present ? data.parentId.value : this.parentId,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
+      defaultsJson: data.defaultsJson.present
+          ? data.defaultsJson.value
+          : this.defaultsJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SshGroupsTableData(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('parentId: $parentId, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('defaultsJson: $defaultsJson, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, parentId, sortOrder, defaultsJson, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SshGroupsTableData &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.parentId == this.parentId &&
+          other.sortOrder == this.sortOrder &&
+          other.defaultsJson == this.defaultsJson &&
+          other.createdAt == this.createdAt);
+}
+
+class SshGroupsTableCompanion extends UpdateCompanion<SshGroupsTableData> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> parentId;
+  final Value<int> sortOrder;
+  final Value<String> defaultsJson;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const SshGroupsTableCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.parentId = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.defaultsJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SshGroupsTableCompanion.insert({
+    required String id,
+    required String name,
+    this.parentId = const Value.absent(),
+    this.sortOrder = const Value.absent(),
+    this.defaultsJson = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAt = Value(createdAt);
+  static Insertable<SshGroupsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? parentId,
+    Expression<int>? sortOrder,
+    Expression<String>? defaultsJson,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (parentId != null) 'parent_id': parentId,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      if (defaultsJson != null) 'defaults_json': defaultsJson,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SshGroupsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? parentId,
+    Value<int>? sortOrder,
+    Value<String>? defaultsJson,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return SshGroupsTableCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      parentId: parentId ?? this.parentId,
+      sortOrder: sortOrder ?? this.sortOrder,
+      defaultsJson: defaultsJson ?? this.defaultsJson,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (parentId.present) {
+      map['parent_id'] = Variable<String>(parentId.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
+    if (defaultsJson.present) {
+      map['defaults_json'] = Variable<String>(defaultsJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SshGroupsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('parentId: $parentId, ')
+          ..write('sortOrder: $sortOrder, ')
+          ..write('defaultsJson: $defaultsJson, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -1921,6 +2897,675 @@ class SshSnippetsTableCompanion extends UpdateCompanion<SshSnippetsTableData> {
           ..write('command: $command, ')
           ..write('confirmBeforeRun: $confirmBeforeRun, ')
           ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $PlanQuestionsTableTable extends PlanQuestionsTable
+    with TableInfo<$PlanQuestionsTableTable, PlanQuestionsTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PlanQuestionsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _conversationIdMeta = const VerificationMeta(
+    'conversationId',
+  );
+  @override
+  late final GeneratedColumn<String> conversationId = GeneratedColumn<String>(
+    'conversation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _promptMeta = const VerificationMeta('prompt');
+  @override
+  late final GeneratedColumn<String> prompt = GeneratedColumn<String>(
+    'prompt',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('freeText'),
+  );
+  static const VerificationMeta _optionsJsonMeta = const VerificationMeta(
+    'optionsJson',
+  );
+  @override
+  late final GeneratedColumn<String> optionsJson = GeneratedColumn<String>(
+    'options_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _allowOtherMeta = const VerificationMeta(
+    'allowOther',
+  );
+  @override
+  late final GeneratedColumn<bool> allowOther = GeneratedColumn<bool>(
+    'allow_other',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("allow_other" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _answerOptionsJsonMeta = const VerificationMeta(
+    'answerOptionsJson',
+  );
+  @override
+  late final GeneratedColumn<String> answerOptionsJson =
+      GeneratedColumn<String>(
+        'answer_options_json',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      );
+  static const VerificationMeta _answerTextMeta = const VerificationMeta(
+    'answerText',
+  );
+  @override
+  late final GeneratedColumn<String> answerText = GeneratedColumn<String>(
+    'answer_text',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _answeredAtMeta = const VerificationMeta(
+    'answeredAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> answeredAt = GeneratedColumn<DateTime>(
+    'answered_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    conversationId,
+    prompt,
+    kind,
+    optionsJson,
+    allowOther,
+    answerOptionsJson,
+    answerText,
+    status,
+    createdAt,
+    answeredAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'plan_questions_table';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PlanQuestionsTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('conversation_id')) {
+      context.handle(
+        _conversationIdMeta,
+        conversationId.isAcceptableOrUnknown(
+          data['conversation_id']!,
+          _conversationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_conversationIdMeta);
+    }
+    if (data.containsKey('prompt')) {
+      context.handle(
+        _promptMeta,
+        prompt.isAcceptableOrUnknown(data['prompt']!, _promptMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_promptMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    }
+    if (data.containsKey('options_json')) {
+      context.handle(
+        _optionsJsonMeta,
+        optionsJson.isAcceptableOrUnknown(
+          data['options_json']!,
+          _optionsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('allow_other')) {
+      context.handle(
+        _allowOtherMeta,
+        allowOther.isAcceptableOrUnknown(data['allow_other']!, _allowOtherMeta),
+      );
+    }
+    if (data.containsKey('answer_options_json')) {
+      context.handle(
+        _answerOptionsJsonMeta,
+        answerOptionsJson.isAcceptableOrUnknown(
+          data['answer_options_json']!,
+          _answerOptionsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('answer_text')) {
+      context.handle(
+        _answerTextMeta,
+        answerText.isAcceptableOrUnknown(data['answer_text']!, _answerTextMeta),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('answered_at')) {
+      context.handle(
+        _answeredAtMeta,
+        answeredAt.isAcceptableOrUnknown(data['answered_at']!, _answeredAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PlanQuestionsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PlanQuestionsTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      conversationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conversation_id'],
+      )!,
+      prompt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}prompt'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      optionsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}options_json'],
+      )!,
+      allowOther: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}allow_other'],
+      )!,
+      answerOptionsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}answer_options_json'],
+      )!,
+      answerText: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}answer_text'],
+      ),
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      answeredAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}answered_at'],
+      ),
+    );
+  }
+
+  @override
+  $PlanQuestionsTableTable createAlias(String alias) {
+    return $PlanQuestionsTableTable(attachedDatabase, alias);
+  }
+}
+
+class PlanQuestionsTableData extends DataClass
+    implements Insertable<PlanQuestionsTableData> {
+  final String id;
+  final String conversationId;
+  final String prompt;
+  final String kind;
+  final String optionsJson;
+  final bool allowOther;
+  final String answerOptionsJson;
+  final String? answerText;
+  final String status;
+  final DateTime createdAt;
+  final DateTime? answeredAt;
+  const PlanQuestionsTableData({
+    required this.id,
+    required this.conversationId,
+    required this.prompt,
+    required this.kind,
+    required this.optionsJson,
+    required this.allowOther,
+    required this.answerOptionsJson,
+    this.answerText,
+    required this.status,
+    required this.createdAt,
+    this.answeredAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['conversation_id'] = Variable<String>(conversationId);
+    map['prompt'] = Variable<String>(prompt);
+    map['kind'] = Variable<String>(kind);
+    map['options_json'] = Variable<String>(optionsJson);
+    map['allow_other'] = Variable<bool>(allowOther);
+    map['answer_options_json'] = Variable<String>(answerOptionsJson);
+    if (!nullToAbsent || answerText != null) {
+      map['answer_text'] = Variable<String>(answerText);
+    }
+    map['status'] = Variable<String>(status);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || answeredAt != null) {
+      map['answered_at'] = Variable<DateTime>(answeredAt);
+    }
+    return map;
+  }
+
+  PlanQuestionsTableCompanion toCompanion(bool nullToAbsent) {
+    return PlanQuestionsTableCompanion(
+      id: Value(id),
+      conversationId: Value(conversationId),
+      prompt: Value(prompt),
+      kind: Value(kind),
+      optionsJson: Value(optionsJson),
+      allowOther: Value(allowOther),
+      answerOptionsJson: Value(answerOptionsJson),
+      answerText: answerText == null && nullToAbsent
+          ? const Value.absent()
+          : Value(answerText),
+      status: Value(status),
+      createdAt: Value(createdAt),
+      answeredAt: answeredAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(answeredAt),
+    );
+  }
+
+  factory PlanQuestionsTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PlanQuestionsTableData(
+      id: serializer.fromJson<String>(json['id']),
+      conversationId: serializer.fromJson<String>(json['conversationId']),
+      prompt: serializer.fromJson<String>(json['prompt']),
+      kind: serializer.fromJson<String>(json['kind']),
+      optionsJson: serializer.fromJson<String>(json['optionsJson']),
+      allowOther: serializer.fromJson<bool>(json['allowOther']),
+      answerOptionsJson: serializer.fromJson<String>(json['answerOptionsJson']),
+      answerText: serializer.fromJson<String?>(json['answerText']),
+      status: serializer.fromJson<String>(json['status']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      answeredAt: serializer.fromJson<DateTime?>(json['answeredAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'conversationId': serializer.toJson<String>(conversationId),
+      'prompt': serializer.toJson<String>(prompt),
+      'kind': serializer.toJson<String>(kind),
+      'optionsJson': serializer.toJson<String>(optionsJson),
+      'allowOther': serializer.toJson<bool>(allowOther),
+      'answerOptionsJson': serializer.toJson<String>(answerOptionsJson),
+      'answerText': serializer.toJson<String?>(answerText),
+      'status': serializer.toJson<String>(status),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'answeredAt': serializer.toJson<DateTime?>(answeredAt),
+    };
+  }
+
+  PlanQuestionsTableData copyWith({
+    String? id,
+    String? conversationId,
+    String? prompt,
+    String? kind,
+    String? optionsJson,
+    bool? allowOther,
+    String? answerOptionsJson,
+    Value<String?> answerText = const Value.absent(),
+    String? status,
+    DateTime? createdAt,
+    Value<DateTime?> answeredAt = const Value.absent(),
+  }) => PlanQuestionsTableData(
+    id: id ?? this.id,
+    conversationId: conversationId ?? this.conversationId,
+    prompt: prompt ?? this.prompt,
+    kind: kind ?? this.kind,
+    optionsJson: optionsJson ?? this.optionsJson,
+    allowOther: allowOther ?? this.allowOther,
+    answerOptionsJson: answerOptionsJson ?? this.answerOptionsJson,
+    answerText: answerText.present ? answerText.value : this.answerText,
+    status: status ?? this.status,
+    createdAt: createdAt ?? this.createdAt,
+    answeredAt: answeredAt.present ? answeredAt.value : this.answeredAt,
+  );
+  PlanQuestionsTableData copyWithCompanion(PlanQuestionsTableCompanion data) {
+    return PlanQuestionsTableData(
+      id: data.id.present ? data.id.value : this.id,
+      conversationId: data.conversationId.present
+          ? data.conversationId.value
+          : this.conversationId,
+      prompt: data.prompt.present ? data.prompt.value : this.prompt,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      optionsJson: data.optionsJson.present
+          ? data.optionsJson.value
+          : this.optionsJson,
+      allowOther: data.allowOther.present
+          ? data.allowOther.value
+          : this.allowOther,
+      answerOptionsJson: data.answerOptionsJson.present
+          ? data.answerOptionsJson.value
+          : this.answerOptionsJson,
+      answerText: data.answerText.present
+          ? data.answerText.value
+          : this.answerText,
+      status: data.status.present ? data.status.value : this.status,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      answeredAt: data.answeredAt.present
+          ? data.answeredAt.value
+          : this.answeredAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlanQuestionsTableData(')
+          ..write('id: $id, ')
+          ..write('conversationId: $conversationId, ')
+          ..write('prompt: $prompt, ')
+          ..write('kind: $kind, ')
+          ..write('optionsJson: $optionsJson, ')
+          ..write('allowOther: $allowOther, ')
+          ..write('answerOptionsJson: $answerOptionsJson, ')
+          ..write('answerText: $answerText, ')
+          ..write('status: $status, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('answeredAt: $answeredAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    conversationId,
+    prompt,
+    kind,
+    optionsJson,
+    allowOther,
+    answerOptionsJson,
+    answerText,
+    status,
+    createdAt,
+    answeredAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PlanQuestionsTableData &&
+          other.id == this.id &&
+          other.conversationId == this.conversationId &&
+          other.prompt == this.prompt &&
+          other.kind == this.kind &&
+          other.optionsJson == this.optionsJson &&
+          other.allowOther == this.allowOther &&
+          other.answerOptionsJson == this.answerOptionsJson &&
+          other.answerText == this.answerText &&
+          other.status == this.status &&
+          other.createdAt == this.createdAt &&
+          other.answeredAt == this.answeredAt);
+}
+
+class PlanQuestionsTableCompanion
+    extends UpdateCompanion<PlanQuestionsTableData> {
+  final Value<String> id;
+  final Value<String> conversationId;
+  final Value<String> prompt;
+  final Value<String> kind;
+  final Value<String> optionsJson;
+  final Value<bool> allowOther;
+  final Value<String> answerOptionsJson;
+  final Value<String?> answerText;
+  final Value<String> status;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> answeredAt;
+  final Value<int> rowid;
+  const PlanQuestionsTableCompanion({
+    this.id = const Value.absent(),
+    this.conversationId = const Value.absent(),
+    this.prompt = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.optionsJson = const Value.absent(),
+    this.allowOther = const Value.absent(),
+    this.answerOptionsJson = const Value.absent(),
+    this.answerText = const Value.absent(),
+    this.status = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.answeredAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PlanQuestionsTableCompanion.insert({
+    required String id,
+    required String conversationId,
+    required String prompt,
+    this.kind = const Value.absent(),
+    this.optionsJson = const Value.absent(),
+    this.allowOther = const Value.absent(),
+    this.answerOptionsJson = const Value.absent(),
+    this.answerText = const Value.absent(),
+    this.status = const Value.absent(),
+    required DateTime createdAt,
+    this.answeredAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       conversationId = Value(conversationId),
+       prompt = Value(prompt),
+       createdAt = Value(createdAt);
+  static Insertable<PlanQuestionsTableData> custom({
+    Expression<String>? id,
+    Expression<String>? conversationId,
+    Expression<String>? prompt,
+    Expression<String>? kind,
+    Expression<String>? optionsJson,
+    Expression<bool>? allowOther,
+    Expression<String>? answerOptionsJson,
+    Expression<String>? answerText,
+    Expression<String>? status,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? answeredAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (conversationId != null) 'conversation_id': conversationId,
+      if (prompt != null) 'prompt': prompt,
+      if (kind != null) 'kind': kind,
+      if (optionsJson != null) 'options_json': optionsJson,
+      if (allowOther != null) 'allow_other': allowOther,
+      if (answerOptionsJson != null) 'answer_options_json': answerOptionsJson,
+      if (answerText != null) 'answer_text': answerText,
+      if (status != null) 'status': status,
+      if (createdAt != null) 'created_at': createdAt,
+      if (answeredAt != null) 'answered_at': answeredAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PlanQuestionsTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? conversationId,
+    Value<String>? prompt,
+    Value<String>? kind,
+    Value<String>? optionsJson,
+    Value<bool>? allowOther,
+    Value<String>? answerOptionsJson,
+    Value<String?>? answerText,
+    Value<String>? status,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? answeredAt,
+    Value<int>? rowid,
+  }) {
+    return PlanQuestionsTableCompanion(
+      id: id ?? this.id,
+      conversationId: conversationId ?? this.conversationId,
+      prompt: prompt ?? this.prompt,
+      kind: kind ?? this.kind,
+      optionsJson: optionsJson ?? this.optionsJson,
+      allowOther: allowOther ?? this.allowOther,
+      answerOptionsJson: answerOptionsJson ?? this.answerOptionsJson,
+      answerText: answerText ?? this.answerText,
+      status: status ?? this.status,
+      createdAt: createdAt ?? this.createdAt,
+      answeredAt: answeredAt ?? this.answeredAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (conversationId.present) {
+      map['conversation_id'] = Variable<String>(conversationId.value);
+    }
+    if (prompt.present) {
+      map['prompt'] = Variable<String>(prompt.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (optionsJson.present) {
+      map['options_json'] = Variable<String>(optionsJson.value);
+    }
+    if (allowOther.present) {
+      map['allow_other'] = Variable<bool>(allowOther.value);
+    }
+    if (answerOptionsJson.present) {
+      map['answer_options_json'] = Variable<String>(answerOptionsJson.value);
+    }
+    if (answerText.present) {
+      map['answer_text'] = Variable<String>(answerText.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (answeredAt.present) {
+      map['answered_at'] = Variable<DateTime>(answeredAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PlanQuestionsTableCompanion(')
+          ..write('id: $id, ')
+          ..write('conversationId: $conversationId, ')
+          ..write('prompt: $prompt, ')
+          ..write('kind: $kind, ')
+          ..write('optionsJson: $optionsJson, ')
+          ..write('allowOther: $allowOther, ')
+          ..write('answerOptionsJson: $answerOptionsJson, ')
+          ..write('answerText: $answerText, ')
+          ..write('status: $status, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('answeredAt: $answeredAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -14024,10 +15669,13 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   _$NoklyrDatabase(QueryExecutor e) : super(e);
   $NoklyrDatabaseManager get managers => $NoklyrDatabaseManager(this);
   late final $SshNodesTableTable sshNodesTable = $SshNodesTableTable(this);
+  late final $SshGroupsTableTable sshGroupsTable = $SshGroupsTableTable(this);
   late final $SshKeysTableTable sshKeysTable = $SshKeysTableTable(this);
   late final $SshSnippetsTableTable sshSnippetsTable = $SshSnippetsTableTable(
     this,
   );
+  late final $PlanQuestionsTableTable planQuestionsTable =
+      $PlanQuestionsTableTable(this);
   late final $S3ProfilesTableTable s3ProfilesTable = $S3ProfilesTableTable(
     this,
   );
@@ -14066,8 +15714,10 @@ abstract class _$NoklyrDatabase extends GeneratedDatabase {
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     sshNodesTable,
+    sshGroupsTable,
     sshKeysTable,
     sshSnippetsTable,
+    planQuestionsTable,
     s3ProfilesTable,
     agentEndpointsTable,
     agentConversationsTable,
@@ -14106,6 +15756,17 @@ typedef $$SshNodesTableTableCreateCompanionBuilder =
       Value<String> accessMode,
       Value<String?> jumpHostNodeId,
       Value<int?> tunnelRemotePort,
+      Value<String?> groupId,
+      Value<String> jumpChainNodeIdsJson,
+      Value<String> proxyJson,
+      Value<String> forwardsJson,
+      Value<String> envJson,
+      Value<String?> startCommand,
+      Value<String> termType,
+      Value<int> keepAliveSeconds,
+      Value<int> connectTimeoutSeconds,
+      Value<bool> agentForwarding,
+      Value<String?> extraPassword,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -14127,6 +15788,17 @@ typedef $$SshNodesTableTableUpdateCompanionBuilder =
       Value<String> accessMode,
       Value<String?> jumpHostNodeId,
       Value<int?> tunnelRemotePort,
+      Value<String?> groupId,
+      Value<String> jumpChainNodeIdsJson,
+      Value<String> proxyJson,
+      Value<String> forwardsJson,
+      Value<String> envJson,
+      Value<String?> startCommand,
+      Value<String> termType,
+      Value<int> keepAliveSeconds,
+      Value<int> connectTimeoutSeconds,
+      Value<bool> agentForwarding,
+      Value<String?> extraPassword,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -14217,6 +15889,61 @@ class $$SshNodesTableTableFilterComposer
 
   ColumnFilters<int> get tunnelRemotePort => $composableBuilder(
     column: $table.tunnelRemotePort,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get jumpChainNodeIdsJson => $composableBuilder(
+    column: $table.jumpChainNodeIdsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get proxyJson => $composableBuilder(
+    column: $table.proxyJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get forwardsJson => $composableBuilder(
+    column: $table.forwardsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get envJson => $composableBuilder(
+    column: $table.envJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get startCommand => $composableBuilder(
+    column: $table.startCommand,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get termType => $composableBuilder(
+    column: $table.termType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get keepAliveSeconds => $composableBuilder(
+    column: $table.keepAliveSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get connectTimeoutSeconds => $composableBuilder(
+    column: $table.connectTimeoutSeconds,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get agentForwarding => $composableBuilder(
+    column: $table.agentForwarding,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get extraPassword => $composableBuilder(
+    column: $table.extraPassword,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14315,6 +16042,61 @@ class $$SshNodesTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get jumpChainNodeIdsJson => $composableBuilder(
+    column: $table.jumpChainNodeIdsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get proxyJson => $composableBuilder(
+    column: $table.proxyJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get forwardsJson => $composableBuilder(
+    column: $table.forwardsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get envJson => $composableBuilder(
+    column: $table.envJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get startCommand => $composableBuilder(
+    column: $table.startCommand,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get termType => $composableBuilder(
+    column: $table.termType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get keepAliveSeconds => $composableBuilder(
+    column: $table.keepAliveSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get connectTimeoutSeconds => $composableBuilder(
+    column: $table.connectTimeoutSeconds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get agentForwarding => $composableBuilder(
+    column: $table.agentForwarding,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get extraPassword => $composableBuilder(
+    column: $table.extraPassword,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -14392,6 +16174,53 @@ class $$SshNodesTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get groupId =>
+      $composableBuilder(column: $table.groupId, builder: (column) => column);
+
+  GeneratedColumn<String> get jumpChainNodeIdsJson => $composableBuilder(
+    column: $table.jumpChainNodeIdsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get proxyJson =>
+      $composableBuilder(column: $table.proxyJson, builder: (column) => column);
+
+  GeneratedColumn<String> get forwardsJson => $composableBuilder(
+    column: $table.forwardsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get envJson =>
+      $composableBuilder(column: $table.envJson, builder: (column) => column);
+
+  GeneratedColumn<String> get startCommand => $composableBuilder(
+    column: $table.startCommand,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get termType =>
+      $composableBuilder(column: $table.termType, builder: (column) => column);
+
+  GeneratedColumn<int> get keepAliveSeconds => $composableBuilder(
+    column: $table.keepAliveSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get connectTimeoutSeconds => $composableBuilder(
+    column: $table.connectTimeoutSeconds,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get agentForwarding => $composableBuilder(
+    column: $table.agentForwarding,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get extraPassword => $composableBuilder(
+    column: $table.extraPassword,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -14449,6 +16278,17 @@ class $$SshNodesTableTableTableManager
                 Value<String> accessMode = const Value.absent(),
                 Value<String?> jumpHostNodeId = const Value.absent(),
                 Value<int?> tunnelRemotePort = const Value.absent(),
+                Value<String?> groupId = const Value.absent(),
+                Value<String> jumpChainNodeIdsJson = const Value.absent(),
+                Value<String> proxyJson = const Value.absent(),
+                Value<String> forwardsJson = const Value.absent(),
+                Value<String> envJson = const Value.absent(),
+                Value<String?> startCommand = const Value.absent(),
+                Value<String> termType = const Value.absent(),
+                Value<int> keepAliveSeconds = const Value.absent(),
+                Value<int> connectTimeoutSeconds = const Value.absent(),
+                Value<bool> agentForwarding = const Value.absent(),
+                Value<String?> extraPassword = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SshNodesTableCompanion(
@@ -14468,6 +16308,17 @@ class $$SshNodesTableTableTableManager
                 accessMode: accessMode,
                 jumpHostNodeId: jumpHostNodeId,
                 tunnelRemotePort: tunnelRemotePort,
+                groupId: groupId,
+                jumpChainNodeIdsJson: jumpChainNodeIdsJson,
+                proxyJson: proxyJson,
+                forwardsJson: forwardsJson,
+                envJson: envJson,
+                startCommand: startCommand,
+                termType: termType,
+                keepAliveSeconds: keepAliveSeconds,
+                connectTimeoutSeconds: connectTimeoutSeconds,
+                agentForwarding: agentForwarding,
+                extraPassword: extraPassword,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -14489,6 +16340,17 @@ class $$SshNodesTableTableTableManager
                 Value<String> accessMode = const Value.absent(),
                 Value<String?> jumpHostNodeId = const Value.absent(),
                 Value<int?> tunnelRemotePort = const Value.absent(),
+                Value<String?> groupId = const Value.absent(),
+                Value<String> jumpChainNodeIdsJson = const Value.absent(),
+                Value<String> proxyJson = const Value.absent(),
+                Value<String> forwardsJson = const Value.absent(),
+                Value<String> envJson = const Value.absent(),
+                Value<String?> startCommand = const Value.absent(),
+                Value<String> termType = const Value.absent(),
+                Value<int> keepAliveSeconds = const Value.absent(),
+                Value<int> connectTimeoutSeconds = const Value.absent(),
+                Value<bool> agentForwarding = const Value.absent(),
+                Value<String?> extraPassword = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => SshNodesTableCompanion.insert(
@@ -14508,6 +16370,17 @@ class $$SshNodesTableTableTableManager
                 accessMode: accessMode,
                 jumpHostNodeId: jumpHostNodeId,
                 tunnelRemotePort: tunnelRemotePort,
+                groupId: groupId,
+                jumpChainNodeIdsJson: jumpChainNodeIdsJson,
+                proxyJson: proxyJson,
+                forwardsJson: forwardsJson,
+                envJson: envJson,
+                startCommand: startCommand,
+                termType: termType,
+                keepAliveSeconds: keepAliveSeconds,
+                connectTimeoutSeconds: connectTimeoutSeconds,
+                agentForwarding: agentForwarding,
+                extraPassword: extraPassword,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -14547,6 +16420,246 @@ typedef $$SshNodesTableTableProcessedTableManager =
         >,
       ),
       SshNodesTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$SshGroupsTableTableCreateCompanionBuilder =
+    SshGroupsTableCompanion Function({
+      required String id,
+      required String name,
+      Value<String?> parentId,
+      Value<int> sortOrder,
+      Value<String> defaultsJson,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$SshGroupsTableTableUpdateCompanionBuilder =
+    SshGroupsTableCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String?> parentId,
+      Value<int> sortOrder,
+      Value<String> defaultsJson,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$SshGroupsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $SshGroupsTableTable> {
+  $$SshGroupsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get parentId => $composableBuilder(
+    column: $table.parentId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get defaultsJson => $composableBuilder(
+    column: $table.defaultsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SshGroupsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $SshGroupsTableTable> {
+  $$SshGroupsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get parentId => $composableBuilder(
+    column: $table.parentId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get defaultsJson => $composableBuilder(
+    column: $table.defaultsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SshGroupsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $SshGroupsTableTable> {
+  $$SshGroupsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get parentId =>
+      $composableBuilder(column: $table.parentId, builder: (column) => column);
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
+  GeneratedColumn<String> get defaultsJson => $composableBuilder(
+    column: $table.defaultsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$SshGroupsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $SshGroupsTableTable,
+          SshGroupsTableData,
+          $$SshGroupsTableTableFilterComposer,
+          $$SshGroupsTableTableOrderingComposer,
+          $$SshGroupsTableTableAnnotationComposer,
+          $$SshGroupsTableTableCreateCompanionBuilder,
+          $$SshGroupsTableTableUpdateCompanionBuilder,
+          (
+            SshGroupsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $SshGroupsTableTable,
+              SshGroupsTableData
+            >,
+          ),
+          SshGroupsTableData,
+          PrefetchHooks Function()
+        > {
+  $$SshGroupsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $SshGroupsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SshGroupsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SshGroupsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SshGroupsTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> parentId = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<String> defaultsJson = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SshGroupsTableCompanion(
+                id: id,
+                name: name,
+                parentId: parentId,
+                sortOrder: sortOrder,
+                defaultsJson: defaultsJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String?> parentId = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
+                Value<String> defaultsJson = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SshGroupsTableCompanion.insert(
+                id: id,
+                name: name,
+                parentId: parentId,
+                sortOrder: sortOrder,
+                defaultsJson: defaultsJson,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SshGroupsTableTable, SshGroupsTableData>(table),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $SshGroupsTableTable,
+                    SshGroupsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SshGroupsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $SshGroupsTableTable,
+      SshGroupsTableData,
+      $$SshGroupsTableTableFilterComposer,
+      $$SshGroupsTableTableOrderingComposer,
+      $$SshGroupsTableTableAnnotationComposer,
+      $$SshGroupsTableTableCreateCompanionBuilder,
+      $$SshGroupsTableTableUpdateCompanionBuilder,
+      (
+        SshGroupsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $SshGroupsTableTable,
+          SshGroupsTableData
+        >,
+      ),
+      SshGroupsTableData,
       PrefetchHooks Function()
     >;
 typedef $$SshKeysTableTableCreateCompanionBuilder =
@@ -15067,6 +17180,356 @@ typedef $$SshSnippetsTableTableProcessedTableManager =
         >,
       ),
       SshSnippetsTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$PlanQuestionsTableTableCreateCompanionBuilder =
+    PlanQuestionsTableCompanion Function({
+      required String id,
+      required String conversationId,
+      required String prompt,
+      Value<String> kind,
+      Value<String> optionsJson,
+      Value<bool> allowOther,
+      Value<String> answerOptionsJson,
+      Value<String?> answerText,
+      Value<String> status,
+      required DateTime createdAt,
+      Value<DateTime?> answeredAt,
+      Value<int> rowid,
+    });
+typedef $$PlanQuestionsTableTableUpdateCompanionBuilder =
+    PlanQuestionsTableCompanion Function({
+      Value<String> id,
+      Value<String> conversationId,
+      Value<String> prompt,
+      Value<String> kind,
+      Value<String> optionsJson,
+      Value<bool> allowOther,
+      Value<String> answerOptionsJson,
+      Value<String?> answerText,
+      Value<String> status,
+      Value<DateTime> createdAt,
+      Value<DateTime?> answeredAt,
+      Value<int> rowid,
+    });
+
+class $$PlanQuestionsTableTableFilterComposer
+    extends Composer<_$NoklyrDatabase, $PlanQuestionsTableTable> {
+  $$PlanQuestionsTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get conversationId => $composableBuilder(
+    column: $table.conversationId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get prompt => $composableBuilder(
+    column: $table.prompt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get optionsJson => $composableBuilder(
+    column: $table.optionsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get allowOther => $composableBuilder(
+    column: $table.allowOther,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get answerOptionsJson => $composableBuilder(
+    column: $table.answerOptionsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get answerText => $composableBuilder(
+    column: $table.answerText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get answeredAt => $composableBuilder(
+    column: $table.answeredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PlanQuestionsTableTableOrderingComposer
+    extends Composer<_$NoklyrDatabase, $PlanQuestionsTableTable> {
+  $$PlanQuestionsTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conversationId => $composableBuilder(
+    column: $table.conversationId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get prompt => $composableBuilder(
+    column: $table.prompt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get optionsJson => $composableBuilder(
+    column: $table.optionsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get allowOther => $composableBuilder(
+    column: $table.allowOther,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get answerOptionsJson => $composableBuilder(
+    column: $table.answerOptionsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get answerText => $composableBuilder(
+    column: $table.answerText,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get answeredAt => $composableBuilder(
+    column: $table.answeredAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PlanQuestionsTableTableAnnotationComposer
+    extends Composer<_$NoklyrDatabase, $PlanQuestionsTableTable> {
+  $$PlanQuestionsTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get conversationId => $composableBuilder(
+    column: $table.conversationId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get prompt =>
+      $composableBuilder(column: $table.prompt, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get optionsJson => $composableBuilder(
+    column: $table.optionsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get allowOther => $composableBuilder(
+    column: $table.allowOther,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get answerOptionsJson => $composableBuilder(
+    column: $table.answerOptionsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get answerText => $composableBuilder(
+    column: $table.answerText,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get answeredAt => $composableBuilder(
+    column: $table.answeredAt,
+    builder: (column) => column,
+  );
+}
+
+class $$PlanQuestionsTableTableTableManager
+    extends
+        RootTableManager<
+          _$NoklyrDatabase,
+          $PlanQuestionsTableTable,
+          PlanQuestionsTableData,
+          $$PlanQuestionsTableTableFilterComposer,
+          $$PlanQuestionsTableTableOrderingComposer,
+          $$PlanQuestionsTableTableAnnotationComposer,
+          $$PlanQuestionsTableTableCreateCompanionBuilder,
+          $$PlanQuestionsTableTableUpdateCompanionBuilder,
+          (
+            PlanQuestionsTableData,
+            BaseReferences<
+              _$NoklyrDatabase,
+              $PlanQuestionsTableTable,
+              PlanQuestionsTableData
+            >,
+          ),
+          PlanQuestionsTableData,
+          PrefetchHooks Function()
+        > {
+  $$PlanQuestionsTableTableTableManager(
+    _$NoklyrDatabase db,
+    $PlanQuestionsTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PlanQuestionsTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PlanQuestionsTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PlanQuestionsTableTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> conversationId = const Value.absent(),
+                Value<String> prompt = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> optionsJson = const Value.absent(),
+                Value<bool> allowOther = const Value.absent(),
+                Value<String> answerOptionsJson = const Value.absent(),
+                Value<String?> answerText = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> answeredAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PlanQuestionsTableCompanion(
+                id: id,
+                conversationId: conversationId,
+                prompt: prompt,
+                kind: kind,
+                optionsJson: optionsJson,
+                allowOther: allowOther,
+                answerOptionsJson: answerOptionsJson,
+                answerText: answerText,
+                status: status,
+                createdAt: createdAt,
+                answeredAt: answeredAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String conversationId,
+                required String prompt,
+                Value<String> kind = const Value.absent(),
+                Value<String> optionsJson = const Value.absent(),
+                Value<bool> allowOther = const Value.absent(),
+                Value<String> answerOptionsJson = const Value.absent(),
+                Value<String?> answerText = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                required DateTime createdAt,
+                Value<DateTime?> answeredAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PlanQuestionsTableCompanion.insert(
+                id: id,
+                conversationId: conversationId,
+                prompt: prompt,
+                kind: kind,
+                optionsJson: optionsJson,
+                allowOther: allowOther,
+                answerOptionsJson: answerOptionsJson,
+                answerText: answerText,
+                status: status,
+                createdAt: createdAt,
+                answeredAt: answeredAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PlanQuestionsTableTable, PlanQuestionsTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NoklyrDatabase,
+                    $PlanQuestionsTableTable,
+                    PlanQuestionsTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PlanQuestionsTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NoklyrDatabase,
+      $PlanQuestionsTableTable,
+      PlanQuestionsTableData,
+      $$PlanQuestionsTableTableFilterComposer,
+      $$PlanQuestionsTableTableOrderingComposer,
+      $$PlanQuestionsTableTableAnnotationComposer,
+      $$PlanQuestionsTableTableCreateCompanionBuilder,
+      $$PlanQuestionsTableTableUpdateCompanionBuilder,
+      (
+        PlanQuestionsTableData,
+        BaseReferences<
+          _$NoklyrDatabase,
+          $PlanQuestionsTableTable,
+          PlanQuestionsTableData
+        >,
+      ),
+      PlanQuestionsTableData,
       PrefetchHooks Function()
     >;
 typedef $$S3ProfilesTableTableCreateCompanionBuilder =
@@ -21185,10 +23648,14 @@ class $NoklyrDatabaseManager {
   $NoklyrDatabaseManager(this._db);
   $$SshNodesTableTableTableManager get sshNodesTable =>
       $$SshNodesTableTableTableManager(_db, _db.sshNodesTable);
+  $$SshGroupsTableTableTableManager get sshGroupsTable =>
+      $$SshGroupsTableTableTableManager(_db, _db.sshGroupsTable);
   $$SshKeysTableTableTableManager get sshKeysTable =>
       $$SshKeysTableTableTableManager(_db, _db.sshKeysTable);
   $$SshSnippetsTableTableTableManager get sshSnippetsTable =>
       $$SshSnippetsTableTableTableManager(_db, _db.sshSnippetsTable);
+  $$PlanQuestionsTableTableTableManager get planQuestionsTable =>
+      $$PlanQuestionsTableTableTableManager(_db, _db.planQuestionsTable);
   $$S3ProfilesTableTableTableManager get s3ProfilesTable =>
       $$S3ProfilesTableTableTableManager(_db, _db.s3ProfilesTable);
   $$AgentEndpointsTableTableTableManager get agentEndpointsTable =>

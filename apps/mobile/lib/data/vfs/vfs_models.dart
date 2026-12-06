@@ -50,11 +50,15 @@ class VfsAccessLock {
   const VfsAccessLock.unrestricted()
       : readOnly = false,
         allowedWritePaths = const <String>{},
+        allowedWritePrefixes = const <String>{},
         allowDeleteAllowedPaths = false,
         allowReadOnlySandboxEval = true;
 
+  /// [allowedWritePrefixes] entries must end with `/` and match every path
+  /// below them (e.g. `/plans/` lets Plan Mode write any `/plans/<slug>.md`).
   factory VfsAccessLock.readOnlyExcept({
     required Iterable<String> allowedWritePaths,
+    Iterable<String> allowedWritePrefixes = const [],
     bool allowDeleteAllowedPaths = false,
     bool allowReadOnlySandboxEval = false,
   }) {
@@ -70,9 +74,33 @@ class VfsAccessLock {
       }
       normalized.add(parsed.normalized);
     }
+    final prefixes = <String>{};
+    for (final raw in allowedWritePrefixes) {
+      final trimmed = raw.trim();
+      if (!trimmed.endsWith('/')) {
+        throw VfsException(
+          VfsErrorCode.policyBlocked,
+          'Allowlisted write prefix must end with "/" (e.g. "/plans/").',
+          path: trimmed,
+        );
+      }
+      final parsed = VfsPath.parse(trimmed);
+      if (parsed.mountKind != VfsMountKind.workspace || parsed.isRoot) {
+        throw VfsException(
+          VfsErrorCode.policyBlocked,
+          'Allowlisted write prefix must be a local workspace path.',
+          path: parsed.normalized,
+        );
+      }
+      final normalizedPrefix = parsed.normalized.endsWith('/')
+          ? parsed.normalized
+          : '${parsed.normalized}/';
+      prefixes.add(normalizedPrefix);
+    }
     return VfsAccessLock._(
       readOnly: true,
       allowedWritePaths: Set<String>.unmodifiable(normalized),
+      allowedWritePrefixes: Set<String>.unmodifiable(prefixes),
       allowDeleteAllowedPaths: allowDeleteAllowedPaths,
       allowReadOnlySandboxEval: allowReadOnlySandboxEval,
     );
@@ -81,19 +109,28 @@ class VfsAccessLock {
   const VfsAccessLock._({
     required this.readOnly,
     required this.allowedWritePaths,
+    required this.allowedWritePrefixes,
     required this.allowDeleteAllowedPaths,
     required this.allowReadOnlySandboxEval,
   });
 
   final bool readOnly;
   final Set<String> allowedWritePaths;
+  final Set<String> allowedWritePrefixes;
   final bool allowDeleteAllowedPaths;
   final bool allowReadOnlySandboxEval;
 
   bool isWriteAllowed(VfsPath path) {
     if (!readOnly) return true;
     if (path.mountKind != VfsMountKind.workspace || path.isRoot) return false;
-    return allowedWritePaths.contains(path.normalized);
+    final normalized = path.normalized;
+    if (allowedWritePaths.contains(normalized)) return true;
+    for (final prefix in allowedWritePrefixes) {
+      if (normalized.startsWith(prefix) && normalized.length > prefix.length) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool isDeleteAllowed(VfsPath path) {

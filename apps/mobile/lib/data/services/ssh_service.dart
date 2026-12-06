@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:noklyr/data/services/ssh_key_generator.dart';
+import 'package:noklyr/data/services/ssh_proxy_socket.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -49,6 +50,90 @@ class HostKeyMismatchException implements Exception {
   String toString() =>
       'HOST KEY MISMATCH for $host! Expected $expectedFingerprint, got $actualFingerprint';
 }
+
+/// Un saut de la chaîne de bastions multi-sauts.
+///
+/// `SshService.connect(jumpChain: [...])` ouvre le socket direct/proxy vers le
+/// premier saut, puis chaque saut suivant via `forwardLocal` sur le précédent.
+/// Le nœud cible est raccordé au dernier saut.
+class SshJumpHop {
+  const SshJumpHop({
+    required this.node,
+    this.key,
+    this.trustFingerprint,
+  });
+
+  final SshNode node;
+  final SshKeyRecord? key;
+
+  /// Empreinte approuvée (TOFU) ou à approuver pour ce saut.
+  final String? trustFingerprint;
+}
+
+/// Génère le préambule shell (variables d'environnement + commande de
+/// démarrage) à injecter **juste après** l'ouverture du shell distant.
+///
+/// Contrat : le préambule renvoyé se termine par un saut de ligne (ou est vide)
+/// et ne contient que des `export` sûr-quotés suivis de la commande de
+/// démarrage. L'appelant l'écrit tel quel dans le PTY (`shell.write`).
+class SshShellPrelude {
+  const SshShellPrelude._();
+
+  static final RegExp _envName = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+
+  /// Construit `export K='V'; …; <startCommand>` ou `''` si rien à injecter.
+  static String build(SshNode node) {
+    final parts = <String>[];
+    node.env.forEach((key, value) {
+      if (!_envName.hasMatch(key)) return;
+      parts.add("export $key=${quote(value)}");
+    });
+    final start = node.startCommand?.trim();
+    if (start != null && start.isNotEmpty) parts.add(start);
+    if (parts.isEmpty) return '';
+    return '${parts.join('; ')}\n';
+  }
+
+  /// Quoting POSIX (`'` → `'\''`) : sûr pour valeurs multi-lignes ou `$`.
+  static String quote(String value) => "'${value.replaceAll("'", "'\\''")}'";
+}
+
+/// Préambule shell d'un nœud (voir [SshShellPrelude.build]).
+String buildShellPrelude(SshNode node) => SshShellPrelude.build(node);
+
+/// Adapte un [Socket] `dart:io` (dont [openSshSocket]) en [SSHSocket].
+class _SocketSshAdapter implements SSHSocket {
+  _SocketSshAdapter(this._socket);
+
+  final Socket _socket;
+
+  @override
+  Stream<Uint8List> get stream => _socket;
+
+  @override
+  StreamSink<List<int>> get sink => _socket;
+
+  @override
+  Future<void> get done => _socket.done;
+
+  @override
+  Future<void> close() => _socket.close();
+
+  @override
+  void destroy() => _socket.destroy();
+
+  @override
+  Future<void> flush() => _socket.flush();
+}
+
+/// Résultat d'une connexion SSH établie.
+typedef SshConnection = ({
+  SSHClient client,
+  String fingerprint,
+  SSHClient? jumpClient,
+  String? jumpFingerprint,
+  List<SSHClient> jumpClients,
+});
 
 /// Stage identifiers returned by [SshService.testConnection].
 enum SshDiagStage {
@@ -164,6 +249,7 @@ class SshTerminalSession {
     required this.terminal,
     required this._onClosed,
     this.jumpClient,
+    this.jumpChainClients = const [],
   }) {
     _stdoutSub = shell.stdout
         .cast<List<int>>()
@@ -194,6 +280,11 @@ class SshTerminalSession {
   final SshNode node;
   final SSHClient client;
   final SSHClient? jumpClient;
+
+  /// Tous les clients de la chaîne de bastions (multi-sauts), fermés avec la
+  /// session. Vide en connexion directe.
+  final List<SSHClient> jumpChainClients;
+
   final SSHSession shell;
   final Terminal terminal;
   final VoidCallback _onClosed;
@@ -219,6 +310,10 @@ class SshTerminalSession {
     await _stderrSub.cancel();
     shell.close();
     client.close();
+    for (final hop in jumpChainClients) {
+      if (identical(hop, jumpClient)) continue;
+      hop.close();
+    }
     jumpClient?.close();
   }
 }
@@ -227,18 +322,48 @@ typedef VoidCallback = void Function();
 
 /// Builds the `dartssh2` identity list for [node] from the Vault key [key].
 ///
-/// Returns `null` for password auth or when no key is bound, so the caller
-/// falls back to [SshClient.onPasswordRequest]. For key auth the stored
-/// passphrase is forwarded to [SSHKeyPair.fromPem] (positional `password`),
-/// which is what decrypts an encrypted OpenSSH private key. Unencrypted keys
-/// have a `null` passphrase and parse exactly as before.
+/// Returns `null` for password / keyboard-interactive auth or when no key is
+/// bound, so the caller falls back to [SSHClient.onPasswordRequest] or
+/// [SSHClient.onUserInfoRequest]. For key auth the stored passphrase is
+/// forwarded to [SSHKeyPair.fromPem] (positional `password`), which is what
+/// decrypts an encrypted OpenSSH private key. Unencrypted keys have a `null`
+/// passphrase and parse exactly as before.
 ///
 /// Throws whatever `dartssh2` throws when the key is encrypted and the
 /// passphrase is missing or wrong — that is the desired loud failure.
 List<SSHKeyPair>? resolveIdentities(SshNode node, SshKeyRecord? key) {
-  if (node.authKind == SshAuthKind.password || key == null) return null;
+  if (!node.authKind.usesKey || key == null) return null;
   return SSHKeyPair.fromPem(key.privateKeyPem, key.passphrase);
 }
+
+/// Détecte un prompt de type code à usage unique (2FA / OTP).
+final RegExp _otpPromptPattern = RegExp(
+  r'(code|otp|one[- ]?time|verification|verify|token|2fa|mfa|passcode|'
+  r'authenticator|duo|radius|challenge)',
+  caseSensitive: false,
+);
+
+/// Répond aux prompts `keyboard-interactive` (2FA / OTP / RADIUS).
+///
+/// Un prompt **sans écho** qui ressemble à un code reçoit `extraPassword` en
+/// priorité (le code à usage unique), puis `password` ; un prompt **avec écho**
+/// (nom d'utilisateur, question libre) reçoit `password`. Fonction pure pour
+/// être testable sans serveur SSH.
+List<String> answerKeyboardInteractive(
+  SshNode node,
+  List<SSHUserInfoPrompt> prompts,
+) {
+  final primary = node.password ?? '';
+  final secondary = node.extraPassword ?? '';
+  return [
+    for (final prompt in prompts)
+      if (!prompt.echo && _otpPromptPattern.hasMatch(prompt.promptText))
+        (secondary.isNotEmpty ? secondary : primary)
+      else
+        (primary.isNotEmpty ? primary : secondary),
+  ];
+}
+
 
 /// Stateless SSH transport service powered by `dartssh2`, supporting direct
 /// overlay VPN links, native Bastion jump hosts (`forwardLocal`), and outbound
@@ -306,16 +431,17 @@ class SshService {
   }
 
   /// Connects an [SSHClient] enforcing TOFU host-key verification across
-  /// Direct / Overlay VPN, Bastion Jump Host, or Reverse Tunnel modes.
-  /// Set [trustFingerprint] (or [jumpTrustFingerprint]) to accept a newly seen
-  /// or reset fingerprint.
-  Future<
-      ({
-        SSHClient client,
-        String fingerprint,
-        SSHClient? jumpClient,
-        String? jumpFingerprint,
-      })> connect(
+  /// Direct / Overlay VPN, Bastion Jump Host, multi-hop [jumpChain], outbound
+  /// proxy and Reverse Tunnel modes.
+  ///
+  /// Set [trustFingerprint] (or [jumpTrustFingerprint], or each
+  /// [SshJumpHop.trustFingerprint]) to accept a newly seen or reset
+  /// fingerprint. [proxy] overrides `node.proxy` for the first socket.
+  ///
+  /// [agents] alimente l'agent forwarding (`SSHKeyPairAgent`) quand
+  /// `node.agentForwarding` est vrai : l'appelant y passe les clés
+  /// déverrouillées du Vault.
+  Future<SshConnection> connect(
     SshNode node, {
     SshKeyRecord? key,
     String? trustFingerprint,
@@ -323,7 +449,22 @@ class SshService {
     SshKeyRecord? jumpKey,
     String? jumpTrustFingerprint,
     Duration timeout = const Duration(seconds: 8),
+    List<SshJumpHop>? jumpChain,
+    SshProxyConfig? proxy,
+    List<SSHKeyPair> agents = const [],
   }) async {
+    if (jumpChain != null && jumpChain.isNotEmpty) {
+      return _connectViaChain(
+        node: node,
+        hops: jumpChain,
+        key: key,
+        trustFingerprint: trustFingerprint,
+        proxy: proxy,
+        timeout: timeout,
+        agents: agents,
+      );
+    }
+
     if (node.accessMode == SshAccessMode.bastion) {
       if (jumpNode == null) {
         throw StateError(
@@ -339,7 +480,9 @@ class SshService {
         jumpNode: jumpNode,
         jumpKey: jumpKey,
         jumpTrustFingerprint: jumpTrustFingerprint,
+        proxy: proxy,
         timeout: timeout,
+        agents: agents,
       );
     }
 
@@ -353,38 +496,113 @@ class SshService {
         jumpNode: jumpNode,
         jumpKey: jumpKey,
         jumpTrustFingerprint: jumpTrustFingerprint,
+        proxy: proxy,
         timeout: timeout,
+        agents: agents,
       );
     }
 
-    final targetHost = node.host;
-    final targetPort = node.accessMode == SshAccessMode.reverseTunnel
-        ? (node.tunnelRemotePort ?? node.port)
-        : node.port;
+    final target = _dialTargetFor(node);
     final direct = await _connectSingleClient(
       node: node,
-      hostOverride: targetHost,
-      portOverride: targetPort,
+      hostOverride: target.host,
+      portOverride: target.port,
       key: key,
       trustFingerprint: trustFingerprint,
       timeout: timeout,
       isJumpHost: false,
+      proxy: proxy,
+      agents: agents,
     );
     return (
       client: direct.client,
       fingerprint: direct.fingerprint,
       jumpClient: null,
       jumpFingerprint: null,
+      jumpClients: const <SSHClient>[],
     );
   }
 
-  Future<
-      ({
-        SSHClient client,
-        String fingerprint,
-        SSHClient? jumpClient,
-        String? jumpFingerprint,
-      })> _connectViaJump({
+  /// Chaîne de bastions multi-sauts : socket (proxy/direct) vers le premier
+  /// saut, puis un `forwardLocal` par saut, puis le nœud cible.
+  Future<SshConnection> _connectViaChain({
+    required SshNode node,
+    required List<SshJumpHop> hops,
+    required SshKeyRecord? key,
+    required String? trustFingerprint,
+    required SshProxyConfig? proxy,
+    required Duration timeout,
+    required List<SSHKeyPair> agents,
+  }) async {
+    if (hops.isEmpty) {
+      throw StateError('Chaîne de bastions vide pour « ${node.label} ».');
+    }
+    final clients = <SSHClient>[];
+    final fingerprints = <String>[];
+    try {
+      final first = hops.first;
+      final socket = await openSshSocket(
+        host: first.node.host,
+        port: first.node.port,
+        proxy: first.node.proxy ?? proxy,
+        timeout: _connectTimeout(first.node, timeout),
+      );
+      final firstConn = await _connectWithSocket(
+        socket: _SocketSshAdapter(socket),
+        node: first.node,
+        key: first.key,
+        trustFingerprint: first.trustFingerprint,
+        isJumpHost: true,
+        agents: agents,
+      );
+      clients.add(firstConn.client);
+      fingerprints.add(firstConn.fingerprint);
+
+      for (final hop in hops.skip(1)) {
+        final channel = await clients.last
+            .forwardLocal(hop.node.host, hop.node.port)
+            .timeout(_connectTimeout(hop.node, timeout));
+        final conn = await _connectWithSocket(
+          socket: channel,
+          node: hop.node,
+          key: hop.key,
+          trustFingerprint: hop.trustFingerprint,
+          isJumpHost: true,
+          agents: agents,
+        );
+        clients.add(conn.client);
+        fingerprints.add(conn.fingerprint);
+      }
+
+      final target = _dialTargetFor(node);
+      final targetChannel = await clients.last
+          .forwardLocal(target.host, target.port)
+          .timeout(_connectTimeout(node, timeout));
+      final targetConn = await _connectWithSocket(
+        socket: targetChannel,
+        node: node,
+        key: key,
+        trustFingerprint: trustFingerprint,
+        isJumpHost: false,
+        agents: agents,
+      );
+
+      return (
+        client: targetConn.client,
+        fingerprint: targetConn.fingerprint,
+        jumpClient: clients.first,
+        jumpFingerprint: fingerprints.first,
+        jumpClients: List<SSHClient>.unmodifiable(clients),
+      );
+    } catch (_) {
+      for (final client in clients) {
+        client.close();
+      }
+      rethrow;
+    }
+  }
+
+  Future<SshConnection> _connectViaJump({
     required SshNode node,
     required String forwardHost,
     required int forwardPort,
@@ -394,6 +612,8 @@ class SshService {
     required SshKeyRecord? jumpKey,
     required String? jumpTrustFingerprint,
     required Duration timeout,
+    SshProxyConfig? proxy,
+    List<SSHKeyPair> agents = const [],
   }) async {
     final jumpConn = await _connectSingleClient(
       node: jumpNode,
@@ -401,6 +621,8 @@ class SshService {
       trustFingerprint: jumpTrustFingerprint,
       timeout: timeout,
       isJumpHost: true,
+      proxy: proxy,
+      agents: agents,
     );
     try {
       final forwardSocket = await jumpConn.client
@@ -412,18 +634,36 @@ class SshService {
         key: key,
         trustFingerprint: trustFingerprint,
         isJumpHost: false,
+        agents: agents,
       );
       return (
         client: targetConn.client,
         fingerprint: targetConn.fingerprint,
         jumpClient: jumpConn.client,
         jumpFingerprint: jumpConn.fingerprint,
+        jumpClients: List<SSHClient>.unmodifiable([jumpConn.client]),
       );
     } catch (_) {
       jumpConn.client.close();
       rethrow;
     }
   }
+
+  /// Adresse réellement dialée pour [node] (tunnel sortant = loopback).
+  ({String host, int port}) _dialTargetFor(SshNode node) => (
+    host: node.accessMode == SshAccessMode.reverseTunnel
+        ? '127.0.0.1'
+        : node.host,
+    port: node.accessMode == SshAccessMode.reverseTunnel
+        ? (node.tunnelRemotePort ?? node.port)
+        : node.port,
+  );
+
+  /// Timeout de connexion d'un nœud (`connectTimeoutSeconds`, 0 = hérité).
+  Duration _connectTimeout(SshNode node, Duration fallback) =>
+      node.connectTimeoutSeconds > 0
+      ? Duration(seconds: node.connectTimeoutSeconds)
+      : fallback;
 
   Future<({SSHClient client, String fingerprint})> _connectSingleClient({
     required SshNode node,
@@ -433,19 +673,23 @@ class SshService {
     String? trustFingerprint,
     required Duration timeout,
     required bool isJumpHost,
+    SshProxyConfig? proxy,
+    List<SSHKeyPair> agents = const [],
   }) async {
-    final socket = await SSHSocket.connect(
-      hostOverride ?? node.host,
-      portOverride ?? node.port,
-      timeout: timeout,
+    final socket = await openSshSocket(
+      host: hostOverride ?? node.host,
+      port: portOverride ?? node.port,
+      proxy: node.proxy ?? proxy,
+      timeout: _connectTimeout(node, timeout),
     );
     return _connectWithSocket(
-      socket: socket,
+      socket: _SocketSshAdapter(socket),
       node: node,
       hostLabelOverride: hostOverride,
       key: key,
       trustFingerprint: trustFingerprint,
       isJumpHost: isJumpHost,
+      agents: agents,
     );
   }
 
@@ -456,19 +700,32 @@ class SshService {
     SshKeyRecord? key,
     String? trustFingerprint,
     required bool isJumpHost,
+    List<SSHKeyPair> agents = const [],
   }) async {
     String? verifiedFingerprint;
     Object? tofuError;
 
     List<SSHKeyPair>? identities = resolveIdentities(node, key);
+    final connectTimeout = _connectTimeout(node, const Duration(seconds: 15));
 
     final hostLabel = hostLabelOverride ?? node.host;
     final client = SSHClient(
       socket,
       username: node.username,
       identities: identities,
+      keepAliveInterval: node.keepAliveSeconds > 0
+          ? Duration(seconds: node.keepAliveSeconds)
+          : null,
+      handshakeTimeout: connectTimeout,
+      authTimeout: connectTimeout,
       onPasswordRequest:
           node.authKind == SshAuthKind.password ? () => node.password ?? '' : null,
+      onUserInfoRequest: node.authKind == SshAuthKind.keyboardInteractive
+          ? (request) => answerKeyboardInteractive(node, request.prompts)
+          : null,
+      agentHandler: node.agentForwarding && agents.isNotEmpty
+          ? SSHKeyPairAgent(agents)
+          : null,
       onVerifyHostKey: (type, fingerprintBytes) {
         final digest = sha256.convert(fingerprintBytes);
         final fp = 'SHA256:${base64Encode(digest.bytes).replaceAll('=', '')}';
@@ -948,6 +1205,9 @@ class SshService {
     SshNode? jumpNode,
     SshKeyRecord? jumpKey,
     String? jumpTrustFingerprint,
+    List<SshJumpHop>? jumpChain,
+    SshProxyConfig? proxy,
+    List<SSHKeyPair> agents = const [],
     required VoidCallback onClosed,
   }) async {
     final conn = await connect(
@@ -957,26 +1217,39 @@ class SshService {
       jumpNode: jumpNode,
       jumpKey: jumpKey,
       jumpTrustFingerprint: jumpTrustFingerprint,
+      jumpChain: jumpChain,
+      proxy: proxy,
+      agents: agents,
     );
 
     final terminal = Terminal(maxLines: 5000);
-    final viaLabel = jumpNode != null ? ' via ${jumpNode.label}' : '';
+    final viaLabel = jumpChain != null && jumpChain.isNotEmpty
+        ? ' via ${jumpChain.map((h) => h.node.label).join(' → ')}'
+        : (jumpNode != null ? ' via ${jumpNode.label}' : '');
     terminal.write(
       'Connected to ${node.endpointDisplay}$viaLabel (${node.authKind.label} · TOFU verified)\r\n',
     );
 
     final shell = await conn.client.shell(
-      pty: const SSHPtyConfig(
-        type: 'xterm-256color',
+      pty: SSHPtyConfig(
+        type: node.termType.isEmpty ? 'xterm-256color' : node.termType,
         width: 80,
         height: 24,
       ),
     );
 
+    // Variables d'environnement + commande de démarrage du nœud : injectées
+    // avant que l'utilisateur ne prenne la main (contrat `buildShellPrelude`).
+    final prelude = buildShellPrelude(node);
+    if (prelude.isNotEmpty) {
+      shell.write(Uint8List.fromList(utf8.encode('$prelude\r')));
+    }
+
     final session = SshTerminalSession(
       node: node,
       client: conn.client,
       jumpClient: conn.jumpClient,
+      jumpChainClients: conn.jumpClients,
       shell: shell,
       terminal: terminal,
       onClosed: onClosed,

@@ -487,6 +487,43 @@ appelé directement par le téléphone. S'il répond 401/403, l'app lance la
 appairage LAN + QR) expose fichiers et exécution via `companion_service`.
 ''',
     ),
+    AppDocSection(
+      id: 'planmode',
+      title: 'Mode Plan, questions ask_user et /plan',
+      keywords: [
+        'plan',
+        'mode plan',
+        'planmode',
+        'plan mode',
+        'ask_user',
+        'question',
+        'qcm',
+        'approuver',
+        'approve',
+        'lecture seule',
+        'read only',
+        '/plan',
+      ],
+      body: '''
+**Mode Plan** = quatrième mode d'appel d'outils (`ToolCallingMode.plan`), activé par le
+sélecteur de mode de l'assistant ou par la commande `/plan <objectif>`.
+
+Garanties :
+- Exploration en **lecture seule** : `fs_ls`, `fs_glob`, `fs_read`, `fs_grep` fonctionnent ;
+  `fs_write`/`fs_edit` ne sont acceptés QUE sous `/plans/` (`/plans/<slug>.md`), sinon
+  l'erreur typée `read_only` / `policy_blocked` est retournée. `sandbox_exec`, SSH, S3 et
+  Companion sont refusés dans ce mode.
+- Le plan est écrit en Markdown dans `/plans/<slug>.md` (visible dans Workspace → Plans),
+  avec objectif, contexte, étapes ordonnées, fichiers concernés, risques et critères de
+  vérification.
+- `ask_user({prompt, kind: "single_choice"|"multi_choice"|"text", options, allow_other})`
+  enregistre la question en base (`plan_questions_table`) : elle survit au redémarrage,
+  s'affiche dans la Timeline, et la réponse de l'utilisateur relance la conversation.
+- **Aucune exécution** avant le bouton **« Approuver & Exécuter »** : il relit le fichier de
+  plan approuvé et relance un tour en mode File, où les outils d'écriture redeviennent
+  disponibles.
+''',
+    ),
   ];
 
   /// One-line index shown when a search finds nothing, so the model can retry.
@@ -496,9 +533,12 @@ appairage LAN + QR) expose fichiers et exécution via `companion_service`.
   /// Compact capability map appended to every system prompt.
   static String get capabilitiesPrompt => '''
 ## Noklyr — ce que tu peux réellement faire
-Application mobile « local-first » à 5 onglets : **Cockpit** (projets, panneaux,
-Mini-outils), **Nodes** (serveurs SSH), **Storage** (buckets S3/R2), **Agent**
-(assistants LLM, conversations, Code Mode) et **Vault** (clés, secrets).
+Application mobile « local-first » à 4 onglets : **Agent** (assistants LLM,
+conversations, Timeline, Mode Plan — onglet d'accueil), **Workspace** (files VFS
+`/SOUL.md`, `/MEMORY.md`, `/skills`, `/plans`, `/projects`, mini-apps), **Infra**
+(`SSH` | `S3` | `Companion`) et **Réglages** (assistants, MCP/OAuth, clés/vault,
+automations, runtimes sandbox, thème). Le Cockpit et ses projets vivent dans
+l'onglet Workspace (« Cockpit & Mini-Tools »).
 
 Vocabulaire à ne jamais confondre :
 - **Artifacts globaux** = bibliothèque réutilisable partout dans l'app (`noklyr_artifacts`,
@@ -520,6 +560,13 @@ Vocabulaire à ne jamais confondre :
   si expirés ou refusés).
 - **Assistant** = endpoint LLM ; **Projet** = regroupement de panneaux (`Cockpit`).
 - **Code Mode** = tu écris un script qui appelle les outils, au lieu d'appels un par un.
+- **Mode Plan** = mode en LECTURE SEULE : tu explores (fs_*), tu écris le plan dans
+  `/plans/<slug>.md`, tu poses tes questions avec `ask_user` (QCM / choix multiples /
+  texte libre, sauvegardées en base). Rien ne s'exécute tant que l'utilisateur n'a pas
+  appuyé sur **« Approuver & Exécuter »**. La commande `/plan <objectif>` démarre un
+  plan ; une écriture hors `/plans/` est refusée (`read_only`).
+- **Mode File / Code / Classic / Plan** = les quatre architectures d'appel d'outils
+  d'un assistant, commutables dans la barre de composition.
 
 Règle : si l'utilisateur emploie un terme daté, ambigu, ou que tu ne connais pas
 (un nom de feature, une API interne), appelle **`search_docs`** avec ce terme AVANT de

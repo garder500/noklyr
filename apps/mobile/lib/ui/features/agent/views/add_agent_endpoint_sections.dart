@@ -84,6 +84,10 @@ Widget harnessToolsSection(
                       value: ToolCallingMode.classic,
                       label: Text('Classique'),
                     ),
+                    ButtonSegment(
+                      value: ToolCallingMode.plan,
+                      label: Text('Plan'),
+                    ),
                   ],
                   selected: {toolCallingMode},
                   onSelectionChanged: (set) => onToolCallingChanged(set.first),

@@ -28,7 +28,55 @@ class SshNodesTable extends Table {
       text().withDefault(const Constant('direct'))();
   TextColumn get jumpHostNodeId => text().nullable()();
   IntColumn get tunnelRemotePort => integer().nullable()();
+  TextColumn get groupId => text().nullable()();
+  TextColumn get jumpChainNodeIdsJson =>
+      text().withDefault(const Constant('[]'))();
+  TextColumn get proxyJson => text().withDefault(const Constant('{}'))();
+  TextColumn get forwardsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get envJson => text().withDefault(const Constant('{}'))();
+  TextColumn get startCommand => text().nullable()();
+  TextColumn get termType =>
+      text().withDefault(const Constant('xterm-256color'))();
+  IntColumn get keepAliveSeconds =>
+      integer().withDefault(const Constant(30))();
+  IntColumn get connectTimeoutSeconds =>
+      integer().withDefault(const Constant(15))();
+  BoolColumn get agentForwarding =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get extraPassword => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Folders grouping SSH nodes; children inherit [defaultsJson] settings.
+class SshGroupsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  TextColumn get parentId => text().nullable()();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
+  TextColumn get defaultsJson => text().withDefault(const Constant('{}'))();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Persisted Plan-Mode `ask_user` questions (QCM / multi-select / free text).
+class PlanQuestionsTable extends Table {
+  TextColumn get id => text()();
+  TextColumn get conversationId => text()();
+  TextColumn get prompt => text()();
+  TextColumn get kind => text().withDefault(const Constant('freeText'))();
+  TextColumn get optionsJson => text().withDefault(const Constant('[]'))();
+  BoolColumn get allowOther => boolean().withDefault(const Constant(true))();
+  TextColumn get answerOptionsJson =>
+      text().withDefault(const Constant('[]'))();
+  TextColumn get answerText => text().nullable()();
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get answeredAt => dateTime().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -433,8 +481,10 @@ class ArtifactsTable extends Table {
 @DriftDatabase(
   tables: [
     SshNodesTable,
+    SshGroupsTable,
     SshKeysTable,
     SshSnippetsTable,
+    PlanQuestionsTable,
     S3ProfilesTable,
     AgentEndpointsTable,
     AgentConversationsTable,
@@ -484,7 +534,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -694,6 +744,27 @@ class NoklyrDatabase extends _$NoklyrDatabase {
           }
           if (from >= 24 && from < 26) {
             await m.addColumn(artifactsTable, artifactsTable.storagePath);
+          }
+          if (from < 27) {
+            await m.createTable(sshGroupsTable);
+            await m.createTable(planQuestionsTable);
+            await m.addColumn(sshNodesTable, sshNodesTable.groupId);
+            await m.addColumn(
+              sshNodesTable,
+              sshNodesTable.jumpChainNodeIdsJson,
+            );
+            await m.addColumn(sshNodesTable, sshNodesTable.proxyJson);
+            await m.addColumn(sshNodesTable, sshNodesTable.forwardsJson);
+            await m.addColumn(sshNodesTable, sshNodesTable.envJson);
+            await m.addColumn(sshNodesTable, sshNodesTable.startCommand);
+            await m.addColumn(sshNodesTable, sshNodesTable.termType);
+            await m.addColumn(sshNodesTable, sshNodesTable.keepAliveSeconds);
+            await m.addColumn(
+              sshNodesTable,
+              sshNodesTable.connectTimeoutSeconds,
+            );
+            await m.addColumn(sshNodesTable, sshNodesTable.agentForwarding);
+            await m.addColumn(sshNodesTable, sshNodesTable.extraPassword);
           }
         },
       );

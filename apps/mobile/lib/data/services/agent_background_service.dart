@@ -267,6 +267,9 @@ class AgentBackgroundService with WidgetsBindingObserver {
       case RunOutcome.awaitingApproval:
         title = 'Approbation requise · $cleanLabel';
         body = 'Un outil attend votre confirmation pour continuer.';
+      case RunOutcome.awaitingUserInput:
+        title = 'Question en attente · $cleanLabel';
+        body = 'L’agent attend votre réponse pour continuer le plan.';
       case RunOutcome.error:
       case RunOutcome.timeout:
       case RunOutcome.loopDetected:

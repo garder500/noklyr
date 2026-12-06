@@ -1,0 +1,283 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+
+/// Onboarding guidé du premier lancement : 3 pages, retour/suivant/terminer.
+///
+/// La persistance du marqueur est déléguée à l'appelant
+/// (`OnboardingService`), pour que la vue reste testable sans filesystem.
+class OnboardingView extends StatefulWidget {
+  const OnboardingView({super.key, required this.onFinish, this.onSkip});
+
+  /// Appelé sur « Terminer » (et sur « Passer » s'il est fourni).
+  final Future<void> Function() onFinish;
+
+  /// Appelé sur « Passer » ; par défaut, termine aussi l'onboarding.
+  final Future<void> Function()? onSkip;
+
+  @override
+  State<OnboardingView> createState() => _OnboardingViewState();
+}
+
+class OnboardingPage {
+  const OnboardingPage({
+    required this.icon,
+    required this.title,
+    required this.lead,
+    required this.bullets,
+  });
+
+  final IconData icon;
+  final String title;
+  final String lead;
+  final List<String> bullets;
+}
+
+const List<OnboardingPage> _pages = [
+  OnboardingPage(
+    icon: Icons.radar_outlined,
+    title: 'Noklyr, ton cockpit local-first',
+    lead:
+        'Tes assistants, tes fichiers et tes serveurs vivent sur cet appareil. '
+        'Rien ne transite par nos serveurs : tu choisis chaque destination.',
+    bullets: [
+      'Un coffre chiffré pour les clés et les conversations',
+      'Un workspace VFS pour les fichiers de travail',
+      'Un agent qui agit sur SSH, S3 et tes outils locaux',
+    ],
+  ),
+  OnboardingPage(
+    icon: Icons.smart_toy_outlined,
+    title: 'Connecte ton premier assistant',
+    lead:
+        'Ouvre l’onglet Réglages › Assistants pour ajouter un fournisseur '
+        '(OpenAI, DeepSeek, Ollama, gateway maison) et choisir l’assistant '
+        'par défaut.',
+    bullets: [
+      'Réglages › Assistants : créer ou modifier un assistant',
+      'Réglages › Serveurs MCP & OAuth : brancher des outils distants',
+      'L’onglet Agent reste l’accueil : dicte, partage ou écris',
+    ],
+  ),
+  OnboardingPage(
+    icon: Icons.workspaces_outline,
+    title: 'Workspace & Infra',
+    lead:
+        'Workspace rassemble tes fichiers VFS, ton SOUL, tes skills, tes plans '
+        'et le Cockpit. Infra regroupe les transports : SSH, S3 et Companion PC.',
+    bullets: [
+      'Workspace › Fichiers : parcourir et prévisualiser le VFS',
+      'Workspace › SOUL : identité globale et par projet',
+      'Infra : terminal SSH, stockage S3, projets du compagnon',
+    ],
+  ),
+];
+
+class _OnboardingViewState extends State<OnboardingView> {
+  final PageController _controller = PageController();
+  int _index = 0;
+  bool _busy = false;
+
+  bool get _isLast => _index == _pages.length - 1;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _complete() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.onFinish();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _skip() async {
+    if (_busy) return;
+    final skip = widget.onSkip;
+    if (skip == null) {
+      await _complete();
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await skip();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _next() {
+    if (_isLast) {
+      _complete();
+      return;
+    }
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _back() {
+    if (_index == 0) return;
+    _controller.previousPage(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                child: TextButton(
+                  onPressed: _busy ? null : _skip,
+                  child: const Text('Passer'),
+                ),
+              ),
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: _pages.length,
+                onPageChanged: (index) => setState(() => _index = index),
+                itemBuilder: (context, index) => _OnboardingPageView(
+                  page: _pages[index],
+                  step: index + 1,
+                  total: _pages.length,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < _pages.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Container(
+                        width: i == _index ? 18 : 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: i == _index ? cs.primary : cs.outline,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Row(
+                children: [
+                  if (_index > 0)
+                    OutlinedButton(
+                      onPressed: _busy ? null : _back,
+                      child: const Text('Retour'),
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  const Spacer(),
+                  FilledButton(
+                    onPressed: _busy ? null : _next,
+                    child: Text(_isLast ? 'Terminer' : 'Suivant'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OnboardingPageView extends StatelessWidget {
+  const _OnboardingPageView({
+    required this.page,
+    required this.step,
+    required this.total,
+  });
+
+  final OnboardingPage page;
+  final int step;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Étape $step / $total',
+            style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
+              color: cs.onSurfaceVariant,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: sem.accentMuted,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(page.icon, size: 26, color: sem.accent),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            page.title,
+            style: Theme.of(
+              context,
+            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            page.lead,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 20),
+          for (final bullet in page.bullets)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Icon(Icons.circle, size: 6, color: sem.accent),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      bullet,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

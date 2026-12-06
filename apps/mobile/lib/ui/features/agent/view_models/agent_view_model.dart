@@ -8,7 +8,9 @@ import 'package:noklyr/data/harness/file_driven_host.dart';
 import 'package:noklyr/data/harness/harness_engine.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/runtime_context_builder.dart';
+import 'package:noklyr/data/plan/plan_service.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/plan_question_repository.dart';
 import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
 import 'package:noklyr/data/sandbox/sandbox_service.dart';
 import 'package:noklyr/data/services/agent_background_service.dart';
@@ -17,10 +19,12 @@ import 'package:noklyr/data/services/agent_preferences.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/mcp_oauth_session.dart';
+import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/skills/skill_models.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
+import 'package:noklyr/data/vfs/vfs_models.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Title given to a thread before the model names it. French to match the app
@@ -50,9 +54,17 @@ class AgentViewModel extends ChangeNotifier {
     HarnessEngine? engine,
     AgentBackgroundService? backgroundService,
     AgentPreferences? preferences,
+    PlanQuestionRepository? planQuestions,
+    PlanService? planService,
+    NoklyrDatabase? database,
   }) : _mcpOAuth = oauthSession ?? McpOAuthSession(repository: _repository),
        _client = clientService ?? AgentClientService(),
        _preferences = preferences ?? AgentPreferences(),
+       _injectedPlanQuestions = planQuestions,
+       _planDatabase = database,
+       _planService =
+           planService ??
+           (vfs == null ? null : PlanService(workspace: vfs.workspace)),
        _backgroundService =
            backgroundService ??
            AgentBackgroundService(enablePlatformChannel: false) {
@@ -66,6 +78,27 @@ class AgentViewModel extends ChangeNotifier {
             vfs: vfs,
             inner: codeModeHost,
             sandboxService: sandboxService,
+            // The sink follows the thread that is active when the tool runs.
+            questionSink:
+                ({
+                  required String prompt,
+                  required PlanQuestionKind kind,
+                  required List<String> options,
+                  required bool allowOther,
+                }) async {
+                  final conversationId = _selectedConversationId;
+                  if (conversationId == null) {
+                    throw StateError('Aucune conversation active.');
+                  }
+                  final question = await _questions.createPending(
+                    conversationId: conversationId,
+                    prompt: prompt,
+                    kind: kind,
+                    options: options,
+                    allowOther: allowOther,
+                  );
+                  return question.id;
+                },
           )
         : codeModeHost;
     _engine =
@@ -110,6 +143,46 @@ class AgentViewModel extends ChangeNotifier {
   late final ExternalMcpClient _mcpClient;
   final AgentBackgroundService _backgroundService;
   final AgentPreferences _preferences;
+
+  /// Plan Mode collaborators. `planQuestions` / `database` are injectable so
+  /// tests and the shell can share the app database; without one the questions
+  /// live in an in-memory Drift database owned by this ViewModel.
+  final PlanQuestionRepository? _injectedPlanQuestions;
+  NoklyrDatabase? _planDatabase;
+  PlanQuestionRepository? _planQuestions;
+  final PlanService? _planService;
+
+  PlanQuestionRepository get _questions =>
+      _planQuestions ??=
+          _injectedPlanQuestions ??
+          PlanQuestionRepository(
+            database: _planDatabase ??= NoklyrDatabase.memory(),
+          );
+
+  /// Avoids opening a Drift database for assistants that never use Plan Mode.
+  bool get _planQuestionsEnabled =>
+      _injectedPlanQuestions != null ||
+      _planDatabase != null ||
+      selectedEndpoint?.toolCallingMode == ToolCallingMode.plan;
+
+  /// The only write the Plan Mode run may perform is `/plans/<slug>.md`.
+  static VfsAccessLock planAccessLock() => VfsAccessLock.readOnlyExcept(
+    allowedWritePaths: const [],
+    allowedWritePrefixes: const ['/plans/'],
+  );
+
+  /// Read-only lock for plan assistants, `null` (unrestricted) otherwise.
+  /// During an approved-plan run the lock is lifted so the agent can finally
+  /// write where the plan says.
+  VfsAccessLock? accessLockFor(AgentEndpoint ep) {
+    if (_executingApprovedPlan) return null;
+    return ep.toolCallingMode == ToolCallingMode.plan
+        ? planAccessLock()
+        : null;
+  }
+
+  /// True only while `approvePlan()` drives the run.
+  bool _executingApprovedPlan = false;
 
   List<AgentEndpoint> _endpoints = const [];
   String? _selectedEndpointId;
@@ -182,6 +255,24 @@ class AgentViewModel extends ChangeNotifier {
     _totalMessages = 0;
   }
 
+  /// Plan tracking is per thread: switching thread forgets the written plan and
+  /// the question that was on screen.
+  void _resetPlanTracking() {
+    _lastPlanPath = null;
+    _pendingPlanQuestion = null;
+  }
+
+  Future<void> _reloadPendingPlanQuestion() async {
+    final conversationId = _selectedConversationId;
+    if (conversationId == null || !_planQuestionsEnabled) {
+      _pendingPlanQuestion = null;
+      return;
+    }
+    _pendingPlanQuestion = await _questions.pendingForConversation(
+      conversationId,
+    );
+  }
+
   List<ExternalMcpServer> _mcpServers = const [];
   List<HarnessToolDefinition> _activeTools = const [];
 
@@ -192,6 +283,11 @@ class AgentViewModel extends ChangeNotifier {
   bool _isThinkingLive = false;
   DateTime? _runStartedAt;
   String? _error;
+
+  /// Path of the last plan file written during this thread (`/plans/<slug>.md`),
+  /// used by the "Approuver & Exécuter" bar.
+  String? _lastPlanPath;
+  PlanQuestion? _pendingPlanQuestion;
 
   /// Remote gateway (WS) turn subscription; harness runs go through _engine.
   StreamSubscription<AgentStreamEvent>? _activeSub;
@@ -209,6 +305,12 @@ class AgentViewModel extends ChangeNotifier {
   bool get isThinkingLive => _isThinkingLive;
   DateTime? get runStartedAt => _runStartedAt;
   String? get error => _error;
+
+  /// Question the Plan Mode agent is waiting for (most recent pending one).
+  PlanQuestion? get pendingPlanQuestion => _pendingPlanQuestion;
+
+  /// Written plan file awaiting approval, or `null` when there is none.
+  String? get lastPlanPath => _lastPlanPath;
 
   AgentEndpoint? get selectedEndpoint {
     if (_endpoints.isEmpty) return null;
@@ -282,7 +384,9 @@ class AgentViewModel extends ChangeNotifier {
     }
 
     _selectedConversationId = _conversations.first.id;
+    _resetPlanTracking();
     await _reloadMessages(_selectedConversationId!, reset: true);
+    await _reloadPendingPlanQuestion();
   }
 
   Future<void> selectEndpoint(String endpointId) async {
@@ -334,6 +438,105 @@ class AgentViewModel extends ChangeNotifier {
     await _repository.updateEndpoint(updated);
     _endpoints = await _repository.listEndpoints();
     notifyListeners();
+  }
+
+  /// Démarre (ou reprend) un tour en Mode Plan pour [goal] : force le mode Plan
+  /// sur l'assistant, amorce `/plans/<slug>.md` depuis le gabarit s'il manque,
+  /// puis demande à l'agent d'y écrire le plan. Rien n'est exécuté.
+  Future<void> startPlan(String goal) async {
+    final objective = goal.trim();
+    final planService = _planService;
+    if (selectedEndpoint == null || objective.isEmpty) return;
+    if (planService == null) {
+      _error = 'Mode Plan indisponible : aucun workspace local.';
+      notifyListeners();
+      return;
+    }
+    var ep = selectedEndpoint!;
+    if (ep.toolCallingMode != ToolCallingMode.plan) {
+      await _repository.updateEndpoint(
+        ep.copyWith(toolCallingMode: ToolCallingMode.plan),
+      );
+      _endpoints = await _repository.listEndpoints();
+      ep = selectedEndpoint ?? ep;
+      _activeTools = await _toolsRegistry.buildToolCatalog(ep);
+    }
+
+    final slug = PlanService.slugify(objective);
+    final path = '/plans/$slug.md';
+    try {
+      await planService.readPlan(slug);
+    } on VfsException catch (e) {
+      if (e.code != VfsErrorCode.notFound) {
+        _error = 'Lecture du plan impossible : ${e.message}';
+        notifyListeners();
+        return;
+      }
+      await planService.writePlan(
+        slug,
+        planService.buildPlanTemplate(goal: objective, now: DateTime.now()),
+      );
+    }
+
+    _lastPlanPath = path;
+    notifyListeners();
+    await sendPrompt(
+      'Mode Plan — objectif : $objective\n'
+      'Écris le plan complet dans `$path` (étapes ordonnées, fichiers concernés, '
+      'risques, critères de vérification). Explore d\'abord en lecture seule ; si une '
+      'décision te manque, pose UNE question avec `ask_user`. Ne modifie aucun autre '
+      'fichier et n\'exécute rien avant approbation.',
+    );
+  }
+
+  /// Enregistre la réponse de l'utilisateur à une question `ask_user` persistée,
+  /// puis relance la conversation avec cette réponse.
+  Future<void> answerPlanQuestion(
+    PlanQuestion question, {
+    List<String> options = const [],
+    String? text,
+  }) async {
+    final answer = (text ?? '').trim();
+    if (options.isEmpty && answer.isEmpty) return;
+    final answered = await _questions.answer(
+      question.id,
+      options: options,
+      text: answer.isEmpty ? null : answer,
+    );
+    _pendingPlanQuestion = null;
+    notifyListeners();
+    await sendPrompt(
+      'Réponse à ta question « ${question.prompt} » : ${answered.answerSummary}',
+    );
+  }
+
+  /// Exécute le dernier plan écrit : le verrou lecture seule est levé POUR CE
+  /// TOUR uniquement, et le mode persisté de l'assistant n'est pas modifié.
+  Future<void> approvePlan() async {
+    final path = _lastPlanPath;
+    final planService = _planService;
+    if (path == null || planService == null || _isStreaming) return;
+    final slug = path.split('/').last.replaceAll(RegExp(r'\.md$'), '');
+    final String content;
+    try {
+      content = await planService.readPlan(slug);
+    } on VfsException catch (e) {
+      _error = 'Plan introuvable : ${e.message}';
+      notifyListeners();
+      return;
+    }
+    _executingApprovedPlan = true;
+    try {
+      await sendPrompt(
+        'PLAN APPROUVÉ — exécute maintenant le plan `$path`, étape par étape, et '
+        'adapte-toi si le code ne correspond plus. Vérifie ton travail (tests/build) '
+        'avant de conclure.\n\n$content',
+      );
+    } finally {
+      _executingApprovedPlan = false;
+      _lastPlanPath = null;
+      notifyListeners();
+    }
   }
 
   Future<List<String>> fetchAvailableModels({
@@ -588,6 +791,7 @@ class AgentViewModel extends ChangeNotifier {
     _selectedConversationId = conv.id;
     _messages = const [];
     _resetVisibleWindow();
+    _resetPlanTracking();
     _error = null;
     notifyListeners();
   }
@@ -595,7 +799,9 @@ class AgentViewModel extends ChangeNotifier {
   Future<void> selectConversation(String conversationId) async {
     await stopStreaming();
     _selectedConversationId = conversationId;
+    _resetPlanTracking();
     await _reloadMessages(conversationId);
+    await _reloadPendingPlanQuestion();
     _error = null;
     notifyListeners();
   }
@@ -629,7 +835,9 @@ class AgentViewModel extends ChangeNotifier {
     }
     _selectedConversationId = conversation.id;
     _resetVisibleWindow();
+    _resetPlanTracking();
     await _reloadMessages(conversation.id);
+    await _reloadPendingPlanQuestion();
     _error = null;
     notifyListeners();
   }
@@ -1050,6 +1258,7 @@ class AgentViewModel extends ChangeNotifier {
           prompt: displayPrompt,
           attachments: attachments,
           turnSystemSuffix: turnSkillSuffix,
+          accessLock: accessLockFor(ep),
         ),
         conv.id,
       );
@@ -1127,8 +1336,16 @@ class AgentViewModel extends ChangeNotifier {
             if (isStreaming) {
               _backgroundService.updateStatus('Réflexion en cours…');
             }
-          case RunToolExecution():
-            break;
+          case RunToolExecution(:final metadata):
+            // Plan Mode: remember the plan file the agent just wrote so the
+            // "Approuver & Exécuter" bar can target it.
+            final path = metadata.path;
+            if (metadata.status == ToolExecutionStatus.ok &&
+                path != null &&
+                path.startsWith('/plans/') &&
+                path.endsWith('.md')) {
+              _lastPlanPath = path;
+            }
           case RunError(:final message):
             _error = message;
             finalOutcome = RunOutcome.error;
@@ -1139,6 +1356,10 @@ class AgentViewModel extends ChangeNotifier {
             _liveThinkingText = null;
             _isThinkingLive = false;
             _runStartedAt = null;
+            if (outcome == RunOutcome.awaitingUserInput) {
+              // The turn ended on an `ask_user`: surface the persisted question.
+              await _reloadPendingPlanQuestion();
+            }
             if (_selectedEndpointId != null) {
               _conversations = await _repository.listConversations(
                 _selectedEndpointId!,
@@ -1396,6 +1617,7 @@ class AgentViewModel extends ChangeNotifier {
           conversationId: conv.id,
           approvalMessageId: approvalMessage.id,
           approved: approved,
+          accessLock: accessLockFor(ep),
         ),
         conv.id,
       );
