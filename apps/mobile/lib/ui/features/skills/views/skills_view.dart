@@ -303,85 +303,88 @@ tags: [custom]
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : RefreshIndicator(
-              onRefresh: _reload,
-              child: ListView(
-                padding: const EdgeInsets.all(14),
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => _openEditor(),
-                        icon: const Icon(Icons.edit_note_rounded, size: 18),
-                        label: const Text('Créer'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _pickLocalFile,
-                        icon: const Icon(Icons.upload_file_rounded, size: 16),
-                        label: const Text('.md / .zip'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _openUrlImportDialog,
-                        icon: const Icon(Icons.link_rounded, size: 16),
-                        label: const Text('URL / GitHub'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: NoklyrStatusPill(
-                        label: _error!,
-                        tone: NoklyrTone.danger,
-                      ),
+      body: SafeArea(
+        top: false,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+            : RefreshIndicator(
+                onRefresh: _reload,
+                child: ListView(
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => _openEditor(),
+                          icon: const Icon(Icons.edit_note_rounded, size: 18),
+                          label: const Text('Créer'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _pickLocalFile,
+                          icon: const Icon(Icons.upload_file_rounded, size: 16),
+                          label: const Text('.md / .zip'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _openUrlImportDialog,
+                          icon: const Icon(Icons.link_rounded, size: 16),
+                          label: const Text('URL / GitHub'),
+                        ),
+                      ],
                     ),
-                  if (_status != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: NoklyrStatusPill(
-                        label: _status!,
-                        tone: NoklyrTone.success,
+                    const SizedBox(height: 10),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: NoklyrStatusPill(
+                          label: _error!,
+                          tone: NoklyrTone.danger,
+                        ),
                       ),
-                    ),
-                  Text(
-                    'SKILLS INSTALLÉS (${_skills.length})',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_skills.isEmpty)
-                    NoklyrSurfaceCard(
-                      padding: const EdgeInsets.all(14),
-                      child: const Text(
-                        'Aucun skill installé dans `/skills/`. Installez un starter ci-dessous ou importez un `SKILL.md` / `.zip`.',
+                    if (_status != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: NoklyrStatusPill(
+                          label: _status!,
+                          tone: NoklyrTone.success,
+                        ),
                       ),
-                    )
-                  else
-                    for (final doc in _skills) ...[
-                      _buildInstalledCard(context, doc),
-                      const SizedBox(height: 8),
-                    ],
-                  const SizedBox(height: 16),
-                  Text(
-                    'CATALOGUE STARTER',
-                    style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final tpl in SkillsService.starterCatalog) ...[
-                    _buildStarterCard(
-                      context,
-                      tpl,
-                      installed: installedSlugs.contains(tpl.slug),
+                    Text(
+                      'SKILLS INSTALLÉS (${_skills.length})',
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11),
                     ),
                     const SizedBox(height: 8),
+                    if (_skills.isEmpty)
+                      NoklyrSurfaceCard(
+                        padding: const EdgeInsets.all(14),
+                        child: const Text(
+                          'Aucun skill installé dans `/skills/`. Installez un starter ci-dessous ou importez un `SKILL.md` / `.zip`.',
+                        ),
+                      )
+                    else
+                      for (final doc in _skills) ...[
+                        _buildInstalledCard(context, doc),
+                        const SizedBox(height: 8),
+                      ],
+                    const SizedBox(height: 16),
+                    Text(
+                      'CATALOGUE STARTER',
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final tpl in SkillsService.starterCatalog) ...[
+                      _buildStarterCard(
+                        context,
+                        tpl,
+                        installed: installedSlugs.contains(tpl.slug),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
+      ),
     );
   }
 

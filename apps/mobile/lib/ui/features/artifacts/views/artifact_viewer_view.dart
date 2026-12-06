@@ -361,70 +361,73 @@ $cssVars
             ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: cs.surface,
-              border: Border(bottom: BorderSide(color: cs.outline)),
-            ),
-            child: Row(
-              children: [
-                NoklyrStatusPill(
-                  label: _artifact.scope.label.toUpperCase(),
-                  tone: _artifact.isGlobal
-                      ? NoklyrTone.success
-                      : NoklyrTone.neutral,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => _copy(
+      body: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                border: Border(bottom: BorderSide(color: cs.outline)),
+              ),
+              child: Row(
+                children: [
+                  NoklyrStatusPill(
+                    label: _artifact.scope.label.toUpperCase(),
+                    tone: _artifact.isGlobal
+                        ? NoklyrTone.success
+                        : NoklyrTone.neutral,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => _copy(
+                        _artifact.refUri,
+                        'Référence ${_artifact.refUri} copiée',
+                      ),
+                      child: Text(
+                        _artifact.refUri,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Copier la référence',
+                    icon: const Icon(Icons.link, size: 16),
+                    onPressed: () => _copy(
                       _artifact.refUri,
                       'Référence ${_artifact.refUri} copiée',
                     ),
-                    child: Text(
-                      _artifact.refUri,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
-                          .copyWith(color: cs.onSurfaceVariant),
-                    ),
                   ),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Copier la référence',
-                  icon: const Icon(Icons.link, size: 16),
-                  onPressed: () => _copy(
-                    _artifact.refUri,
-                    'Référence ${_artifact.refUri} copiée',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_artifact.description.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: cs.outline)),
-              ),
-              child: Text(
-                _artifact.description,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+                ],
               ),
             ),
-          Expanded(
-            child: showRich
-                ? _buildPreviewBody(context)
-                : _buildSourceView(context),
-          ),
-        ],
+            if (_artifact.description.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: cs.outline)),
+                ),
+                child: Text(
+                  _artifact.description,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            Expanded(
+              child: showRich
+                  ? _buildPreviewBody(context)
+                  : _buildSourceView(context),
+            ),
+          ],
+        ),
       ),
     );
   }

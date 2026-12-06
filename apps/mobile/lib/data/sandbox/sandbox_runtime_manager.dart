@@ -276,6 +276,11 @@ class SandboxRuntimeManager {
       );
 
       final request = http.Request('GET', uri);
+      // jsDelivr (et les autres CDN) renvoient `content-length` = taille
+      // COMPRESSÉE d'un corps `br`/`gzip` que dart:io décompresse : comparer les
+      // octets écrits à cet en-tête déclarait « téléchargement incomplet » sur
+      // un fichier parfaitement valide. On demande donc le corps tel quel.
+      request.headers['Accept-Encoding'] = 'identity';
       final streamed = await _http.send(request).timeout(requestTimeout);
       if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
         await streamed.stream.drain<void>().catchError((_) {});
@@ -303,7 +308,16 @@ class SandboxRuntimeManager {
         sinkClosed = true;
 
         final expectedLen = streamed.contentLength;
-        if (expectedLen != null && expectedLen > 0 && fileBytes != expectedLen) {
+        // Un corps encodé (br/gzip) porte une longueur COMPRESSÉE : la
+        // comparaison n'a de sens que sur un corps en clair.
+        final contentEncoding =
+            streamed.headers['content-encoding']?.toLowerCase();
+        final lengthIsComparable =
+            contentEncoding == null || contentEncoding == 'identity';
+        if (lengthIsComparable &&
+            expectedLen != null &&
+            expectedLen > 0 &&
+            fileBytes != expectedLen) {
           throw HttpException(
             'Téléchargement incomplet pour $fileName ($fileBytes / $expectedLen octets).',
             uri: uri,

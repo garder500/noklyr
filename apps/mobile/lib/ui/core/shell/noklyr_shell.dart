@@ -235,6 +235,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
       ),
     ];
 
+    // SafeArea-exempt: le shell superpose des pages qui protegent chacune leur propre body
     return Scaffold(
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: Container(

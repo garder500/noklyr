@@ -320,190 +320,193 @@ class _NodesViewState extends State<NodesView> {
               ),
             ],
           ),
-          body: _vm.isLoading
-              ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-              : _vm.allNodes.isEmpty && groups.isEmpty
-                  ? NoklyrEmptyState(
-                      icon: Icons.terminal_outlined,
-                      badge: 'SSH · v0.1',
-                      title: 'No SSH nodes yet',
-                      subtitle:
-                          'Connect VPS, Raspberry Pi, or private Tailscale/WireGuard hosts with Ed25519 keys, agentless metrics, snippets, and multi-session terminal.',
-                      actionLabel: '+ Add SSH Node',
-                      onAction: _openAddNode,
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _vm.pingAllNodes,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          // Search input
-                          TextField(
-                            onChanged: _vm.setSearchQuery,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                                .copyWith(color: cs.onSurface),
-                            decoration: InputDecoration(
-                              hintText: 'Rechercher un hôte, une IP, un utilisateur…',
-                              hintStyle:
-                                  NoklyrTheme.monoStyle(context, fontSize: 12),
-                              prefixIcon: const Icon(Icons.search, size: 18),
-                              isDense: true,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
+          body: SafeArea(
+            top: false,
+            child: _vm.isLoading
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                : _vm.allNodes.isEmpty && groups.isEmpty
+                    ? NoklyrEmptyState(
+                        icon: Icons.terminal_outlined,
+                        badge: 'SSH · v0.1',
+                        title: 'No SSH nodes yet',
+                        subtitle:
+                            'Connect VPS, Raspberry Pi, or private Tailscale/WireGuard hosts with Ed25519 keys, agentless metrics, snippets, and multi-session terminal.',
+                        actionLabel: '+ Add SSH Node',
+                        onAction: _openAddNode,
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _vm.pingAllNodes,
+                        child: ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            // Search input
+                            TextField(
+                              onChanged: _vm.setSearchQuery,
+                              style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                  .copyWith(color: cs.onSurface),
+                              decoration: InputDecoration(
+                                hintText: 'Rechercher un hôte, une IP, un utilisateur…',
+                                hintStyle:
+                                    NoklyrTheme.monoStyle(context, fontSize: 12),
+                                prefixIcon: const Icon(Icons.search, size: 18),
+                                isDense: true,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 10),
+                            const SizedBox(height: 10),
 
-                          // Horizontal tag pills
-                          SizedBox(
-                            height: 34,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: tags.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 6),
-                              itemBuilder: (context, index) {
-                                final tag = tags[index];
-                                final selected = tag == _vm.selectedTag;
-                                return ChoiceChip(
-                                  label: Text(
-                                    tag,
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(
-                                      color: selected
-                                          ? cs.onPrimary
-                                          : cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  selected: selected,
-                                  selectedColor: cs.primary,
-                                  onSelected: (_) => _vm.setSelectedTag(tag),
-                                );
-                              },
-                            ),
-                          ),
-
-                          // Pinned Active Sessions strip
-                          if (activeSessions.isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            Text(
-                              'ACTIVE SESSIONS (${activeSessions.length})',
-                              style:
-                                  NoklyrTheme.monoStyle(context, fontSize: 10),
-                            ),
-                            const SizedBox(height: 6),
+                            // Horizontal tag pills
                             SizedBox(
-                              height: 36,
+                              height: 34,
                               child: ListView.separated(
                                 scrollDirection: Axis.horizontal,
-                                itemCount: activeSessions.length,
+                                itemCount: tags.length,
                                 separatorBuilder: (_, _) =>
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 6),
                                 itemBuilder: (context, index) {
-                                  final session = activeSessions[index];
-                                  return InputChip(
-                                    avatar: Icon(
-                                      Icons.circle,
-                                      size: 8,
-                                      color: NoklyrTheme.semantic(context)
-                                          .success,
-                                    ),
+                                  final tag = tags[index];
+                                  final selected = tag == _vm.selectedTag;
+                                  return ChoiceChip(
                                     label: Text(
-                                      session.node.label,
+                                      tag,
                                       style: NoklyrTheme.monoStyle(
                                         context,
                                         fontSize: 11,
-                                      ).copyWith(color: cs.onSurface),
+                                      ).copyWith(
+                                        color: selected
+                                            ? cs.onPrimary
+                                            : cs.onSurfaceVariant,
+                                      ),
                                     ),
-                                    onPressed: () =>
-                                        _openTerminal(session.node),
-                                    onDeleted: () => widget.sessionManager
-                                        .closeSession(session.node.id),
+                                    selected: selected,
+                                    selectedColor: cs.primary,
+                                    onSelected: (_) => _vm.setSelectedTag(tag),
                                   );
                                 },
                               ),
                             ),
-                          ],
 
-                          const SizedBox(height: 14),
-
-                          // Group toolbar
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'GROUPES (${groups.length})',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
-                                  ),
+                            // Pinned Active Sessions strip
+                            if (activeSessions.isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              Text(
+                                'ACTIVE SESSIONS (${activeSessions.length})',
+                                style:
+                                    NoklyrTheme.monoStyle(context, fontSize: 10),
+                              ),
+                              const SizedBox(height: 6),
+                              SizedBox(
+                                height: 36,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: activeSessions.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 8),
+                                  itemBuilder: (context, index) {
+                                    final session = activeSessions[index];
+                                    return InputChip(
+                                      avatar: Icon(
+                                        Icons.circle,
+                                        size: 8,
+                                        color: NoklyrTheme.semantic(context)
+                                            .success,
+                                      ),
+                                      label: Text(
+                                        session.node.label,
+                                        style: NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                        ).copyWith(color: cs.onSurface),
+                                      ),
+                                      onPressed: () =>
+                                          _openTerminal(session.node),
+                                      onDeleted: () => widget.sessionManager
+                                          .closeSession(session.node.id),
+                                    );
+                                  },
                                 ),
-                              ),
-                              TextButton.icon(
-                                key: const Key('ssh-group-create'),
-                                onPressed: () => _createGroup(),
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                icon: const Icon(Icons.create_new_folder_outlined,
-                                    size: 16),
-                                label: const Text('Nouveau groupe'),
-                              ),
-                              IconButton(
-                                key: const Key('ssh-config-import'),
-                                onPressed: _importSshConfig,
-                                tooltip: 'Importer ~/.ssh/config',
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.file_download_outlined,
-                                    size: 18),
-                              ),
-                              IconButton(
-                                key: const Key('ssh-config-export'),
-                                onPressed: _exportSshConfig,
-                                tooltip: 'Exporter ~/.ssh/config',
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.file_upload_outlined,
-                                    size: 18),
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 6),
 
-                          if (visible.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 24),
-                              child: Center(
-                                child: Text(
-                                  'Aucun nœud ne correspond à ce filtre.',
-                                  style: NoklyrTheme.monoStyle(context),
+                            const SizedBox(height: 14),
+
+                            // Group toolbar
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'GROUPES (${groups.length})',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  key: const Key('ssh-group-create'),
+                                  onPressed: () => _createGroup(),
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  icon: const Icon(Icons.create_new_folder_outlined,
+                                      size: 16),
+                                  label: const Text('Nouveau groupe'),
+                                ),
+                                IconButton(
+                                  key: const Key('ssh-config-import'),
+                                  onPressed: _importSshConfig,
+                                  tooltip: 'Importer ~/.ssh/config',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.file_download_outlined,
+                                      size: 18),
+                                ),
+                                IconButton(
+                                  key: const Key('ssh-config-export'),
+                                  onPressed: _exportSshConfig,
+                                  tooltip: 'Exporter ~/.ssh/config',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.file_upload_outlined,
+                                      size: 18),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+
+                            if (visible.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 24),
+                                child: Center(
+                                  child: Text(
+                                    'Aucun nœud ne correspond à ce filtre.',
+                                    style: NoklyrTheme.monoStyle(context),
+                                  ),
                                 ),
                               ),
-                            ),
 
-                          // Sans groupe d'abord, puis les dossiers racine
-                          for (final node in visibleByGroup[null] ?? const []) ...[
-                            _buildNodeCard(node),
-                            const SizedBox(height: 10),
+                            // Sans groupe d'abord, puis les dossiers racine
+                            for (final node in visibleByGroup[null] ?? const []) ...[
+                              _buildNodeCard(node),
+                              const SizedBox(height: 10),
+                            ],
+                            if (groups.isNotEmpty &&
+                                (visibleByGroup[null] ?? const []).isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                            ],
+                            for (final group in _vm.childrenOf(null))
+                              if (_groupHasVisibleNodes(group, visible))
+                                _buildGroupBranch(group, 0, visibleByGroup),
                           ],
-                          if (groups.isNotEmpty &&
-                              (visibleByGroup[null] ?? const []).isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                          ],
-                          for (final group in _vm.childrenOf(null))
-                            if (_groupHasVisibleNodes(group, visible))
-                              _buildGroupBranch(group, 0, visibleByGroup),
-                        ],
+                        ),
                       ),
-                    ),
+          ),
         );
       },
     );

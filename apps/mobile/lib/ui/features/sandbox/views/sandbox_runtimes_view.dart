@@ -140,78 +140,81 @@ class _SandboxRuntimesViewState extends State<SandboxRuntimesView> {
           ),
         ],
       ),
-      body: status == null
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : ListView(
-              padding: const EdgeInsets.all(14),
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: NoklyrStatusPill(
-                      label: _error!,
-                      tone: NoklyrTone.danger,
-                    ),
-                  ),
-                if (_testOutput != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: NoklyrSurfaceCard(
-                      padding: const EdgeInsets.all(10),
-                      child: Text(
-                        _testOutput!,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
+      body: SafeArea(
+        top: false,
+        child: status == null
+            ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+            : ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: NoklyrStatusPill(
+                        label: _error!,
+                        tone: NoklyrTone.danger,
                       ),
                     ),
+                  if (_testOutput != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: NoklyrSurfaceCard(
+                        padding: const EdgeInsets.all(10),
+                        child: Text(
+                          _testOutput!,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                      ),
+                    ),
+                  _buildRuntimeCard(
+                    context,
+                    title: 'JavaScript (V8 / JavaScriptEngine)',
+                    subtitle: status.jsIsolateSupported
+                        ? 'Isolate natif Android disponible + WebView V8 workspace'
+                        : 'WebView V8 isolé avec accès workspace /fs',
+                    badgeLabel: 'Prêt',
+                    tone: NoklyrTone.success,
+                    actions: [
+                      if (widget.scriptRunner != null)
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _runSmokeTest(DynamicToolRuntime.js),
+                          child: const Text('Tester JS'),
+                        ),
+                    ],
                   ),
-                _buildRuntimeCard(
-                  context,
-                  title: 'JavaScript (V8 / JavaScriptEngine)',
-                  subtitle: status.jsIsolateSupported
-                      ? 'Isolate natif Android disponible + WebView V8 workspace'
-                      : 'WebView V8 isolé avec accès workspace /fs',
-                  badgeLabel: 'Prêt',
-                  tone: NoklyrTone.success,
-                  actions: [
-                    if (widget.scriptRunner != null)
-                      OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _runSmokeTest(DynamicToolRuntime.js),
-                        child: const Text('Tester JS'),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _buildRuntimeCard(
-                  context,
-                  title: 'WebView Headless QA',
-                  subtitle:
-                      'Origine locale https://noklyr.local/, scénarios async, console complète & captures PNG',
-                  badgeLabel: 'Prêt',
-                  tone: NoklyrTone.success,
-                ),
-                const SizedBox(height: 10),
-                _buildRuntimeCard(
-                  context,
-                  title: 'Shell Workspace (/bin/sh)',
-                  subtitle: 'Processus shell ancré dans le répertoire workspace local',
-                  badgeLabel: 'Prêt',
-                  tone: NoklyrTone.success,
-                  actions: [
-                    if (widget.scriptRunner != null)
-                      OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _runSmokeTest(DynamicToolRuntime.sh),
-                        child: const Text('Tester SH'),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _buildPyodideCard(context, status),
-              ],
-            ),
+                  const SizedBox(height: 10),
+                  _buildRuntimeCard(
+                    context,
+                    title: 'WebView Headless QA',
+                    subtitle:
+                        'Origine locale https://noklyr.local/, scénarios async, console complète & captures PNG',
+                    badgeLabel: 'Prêt',
+                    tone: NoklyrTone.success,
+                  ),
+                  const SizedBox(height: 10),
+                  _buildRuntimeCard(
+                    context,
+                    title: 'Shell Workspace (/bin/sh)',
+                    subtitle: 'Processus shell ancré dans le répertoire workspace local',
+                    badgeLabel: 'Prêt',
+                    tone: NoklyrTone.success,
+                    actions: [
+                      if (widget.scriptRunner != null)
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => _runSmokeTest(DynamicToolRuntime.sh),
+                          child: const Text('Tester SH'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _buildPyodideCard(context, status),
+                ],
+              ),
+      ),
     );
   }
 

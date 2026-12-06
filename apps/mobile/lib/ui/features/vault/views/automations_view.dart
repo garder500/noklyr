@@ -220,7 +220,7 @@ class AutomationsView extends StatelessWidget {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Notify only on failure'),
+                    title: const Text('Notifier seulement en cas d’échec'),
                     value: notifyCond == NotifyCondition.onFailure,
                     onChanged: (v) => setModalState(
                       () => notifyCond = v

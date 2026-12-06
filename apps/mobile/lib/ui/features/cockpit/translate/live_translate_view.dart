@@ -191,6 +191,7 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
     final cs = Theme.of(context).colorScheme;
     final script = ocrScriptsFor(widget.sourceLanguage).first;
 
+    // SafeArea-exempt: apercu camera plein ecran volontaire
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(

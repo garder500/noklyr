@@ -81,60 +81,63 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          _BreadcrumbBar(path: _path, onNavigate: _openDirectory),
-          Divider(height: 1, color: cs.outline),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _refresh,
-              child: FutureBuilder<List<VfsEntry>>(
-                future: _entries,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final error = snapshot.error;
-                  final entries = snapshot.data ?? const <VfsEntry>[];
-                  if (error != null) {
-                    return _RefreshableMessage(
-                      icon: Icons.folder_off_outlined,
-                      title: 'Dossier illisible',
-                      subtitle: _describeError(error),
-                    );
-                  }
-                  if (entries.isEmpty) {
-                    return const _RefreshableMessage(
-                      icon: Icons.folder_open_outlined,
-                      title: 'Dossier vide',
-                      subtitle:
-                          'Aucun fichier dans ce dossier. L’agent peut en '
-                          'écrire via le workspace.',
-                    );
-                  }
-                  return ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    itemCount: entries.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
-                    itemBuilder: (context, index) {
-                      final entry = entries[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: _EntryTile(
-                          entry: entry,
-                          onTap: entry.isDir
-                              ? () => _openDirectory(entry.path)
-                              : () => _previewFile(entry),
-                        ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            _BreadcrumbBar(path: _path, onNavigate: _openDirectory),
+            Divider(height: 1, color: cs.outline),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _refresh,
+                child: FutureBuilder<List<VfsEntry>>(
+                  future: _entries,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final error = snapshot.error;
+                    final entries = snapshot.data ?? const <VfsEntry>[];
+                    if (error != null) {
+                      return _RefreshableMessage(
+                        icon: Icons.folder_off_outlined,
+                        title: 'Dossier illisible',
+                        subtitle: _describeError(error),
                       );
-                    },
-                  );
-                },
+                    }
+                    if (entries.isEmpty) {
+                      return const _RefreshableMessage(
+                        icon: Icons.folder_open_outlined,
+                        title: 'Dossier vide',
+                        subtitle:
+                            'Aucun fichier dans ce dossier. L’agent peut en '
+                            'écrire via le workspace.',
+                      );
+                    }
+                    return ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemCount: entries.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: _EntryTile(
+                            entry: entry,
+                            onTap: entry.isDir
+                                ? () => _openDirectory(entry.path)
+                                : () => _previewFile(entry),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -332,98 +335,101 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: FutureBuilder<VfsReadResult>(
-        future: _read,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Aperçu indisponible',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _describeError(snapshot.error!),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: _retry,
-                      child: const Text('Réessayer'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-
-          final result = snapshot.data!;
-          if (result.isBinary) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'Fichier binaire : aucun aperçu texte disponible.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
-            );
-          }
-
-          final lines = result.content.split('\n');
-          final clipped = lines.length > workspacePreviewLineLimit;
-          final shown = clipped
-              ? lines.take(workspacePreviewLineLimit).join('\n')
-              : result.content;
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (clipped)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+      body: SafeArea(
+        top: false,
+        child: FutureBuilder<VfsReadResult>(
+          future: _read,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Aperçu indisponible',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _describeError(snapshot.error!),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: _retry,
+                        child: const Text('Réessayer'),
+                      ),
+                    ],
                   ),
-                  color: sem.warningBg,
+                ),
+              );
+            }
+
+            final result = snapshot.data!;
+            if (result.isBinary) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
                   child: Text(
-                    'Aperçu limité à $workspacePreviewLineLimit lignes '
-                    '(${lines.length} au total).',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: sem.warning,
-                      fontWeight: FontWeight.w600,
+                    'Fichier binaire : aucun aperçu texte disponible.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+              );
+            }
+
+            final lines = result.content.split('\n');
+            final clipped = lines.length > workspacePreviewLineLimit;
+            final shown = clipped
+                ? lines.take(workspacePreviewLineLimit).join('\n')
+                : result.content;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (clipped)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    color: sem.warningBg,
+                    child: Text(
+                      'Aperçu limité à $workspacePreviewLineLimit lignes '
+                      '(${lines.length} au total).',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: sem.warning,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Container(
+                    color: sem.codeBackground,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(14),
+                      child: SelectableText(
+                        shown,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 12),
+                      ),
                     ),
                   ),
                 ),
-              Expanded(
-                child: Container(
-                  color: sem.codeBackground,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(14),
-                    child: SelectableText(
-                      shown,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

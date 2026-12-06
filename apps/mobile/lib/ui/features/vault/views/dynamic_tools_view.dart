@@ -93,7 +93,7 @@ class _DynamicToolsViewState extends State<DynamicToolsView> {
                 ? const NoklyrEmptyState(
                     icon: Icons.code_outlined,
                     badge: 'JS · SH · SSH',
-                    title: 'No dynamic tools yet',
+                    title: 'Aucun outil dynamique pour l’instant',
                     subtitle:
                         'Ask your Agent to create a reusable script tool (via noklyr_create_tool) and it will appear here with its execution policy.',
                   )

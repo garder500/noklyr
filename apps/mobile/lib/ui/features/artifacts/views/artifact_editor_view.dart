@@ -154,145 +154,148 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
           ),
         ],
       ),
-      body: ListView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
-          if (_error != null) ...[
-            NoklyrErrorBanner(
-              message: _error!,
-              onDismiss: () => setState(() => _error = null),
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (!_scopeLocked) ...[
-            const NoklyrSectionHeader(title: 'Portée'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final s in _editableScopes)
-                  ChoiceChip(
-                    key: Key('artifact-editor-scope-${s.name}'),
-                    label: Text(
-                      s.label,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                          .copyWith(
-                        color: _scope == s ? cs.onPrimary : cs.onSurfaceVariant,
-                      ),
-                    ),
-                    selected: _scope == s,
-                    selectedColor: cs.primary,
-                    onSelected: (_) => setState(() => _scope = s),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              _scope == ArtifactScope.global
-                  ? 'Accessible partout (Mini-Jeux via @global/…, Cockpit et Agent).'
-                  : 'Stocké dans l’espace Agent manuel.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            if (_error != null) ...[
+              NoklyrErrorBanner(
+                message: _error!,
+                onDismiss: () => setState(() => _error = null),
               ),
-            ),
-            const SizedBox(height: 14),
-          ] else ...[
-            NoklyrSurfaceCard(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
+              const SizedBox(height: 12),
+            ],
+            if (!_scopeLocked) ...[
+              const NoklyrSectionHeader(title: 'Portée'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  NoklyrStatusPill(
-                    label: _scope.label.toUpperCase(),
-                    tone: _scope == ArtifactScope.global
-                        ? NoklyrTone.success
-                        : NoklyrTone.neutral,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      existing != null
-                          ? existing.name
-                          : '${_scope.label} · ${widget.initialScopeId}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
-          if (!_isEditing) ...[
-            TextField(
-              key: const Key('artifact-editor-name'),
-              controller: _nameCtrl,
-              autofocus: true,
-              textInputAction: TextInputAction.next,
-              onChanged: (_) => setState(() {}),
-              style: NoklyrTheme.monoStyle(context, fontSize: 12),
-              decoration: InputDecoration(
-                labelText: 'Nom / chemin',
-                hintText: 'ex: icons/shield.svg ou notes/brief.md',
-                suffixText: _detectedMime(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final ext in _extensions) ...[
-                    ActionChip(
+                  for (final s in _editableScopes)
+                    ChoiceChip(
+                      key: Key('artifact-editor-scope-${s.name}'),
                       label: Text(
-                        ext,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                        s.label,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                            .copyWith(
+                          color: _scope == s ? cs.onPrimary : cs.onSurfaceVariant,
+                        ),
                       ),
-                      onPressed: () => _applyExtension(ext),
+                      selected: _scope == s,
+                      selectedColor: cs.primary,
+                      onSelected: (_) => setState(() => _scope = s),
                     ),
-                    const SizedBox(width: 6),
-                  ],
                 ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _scope == ArtifactScope.global
+                    ? 'Accessible partout (Mini-Jeux via @global/…, Cockpit et Agent).'
+                    : 'Stocké dans l’espace Agent manuel.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+            ] else ...[
+              NoklyrSurfaceCard(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    NoklyrStatusPill(
+                      label: _scope.label.toUpperCase(),
+                      tone: _scope == ArtifactScope.global
+                          ? NoklyrTone.success
+                          : NoklyrTone.neutral,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        existing != null
+                            ? existing.name
+                            : '${_scope.label} · ${widget.initialScopeId}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (!_isEditing) ...[
+              TextField(
+                key: const Key('artifact-editor-name'),
+                controller: _nameCtrl,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => setState(() {}),
+                style: NoklyrTheme.monoStyle(context, fontSize: 12),
+                decoration: InputDecoration(
+                  labelText: 'Nom / chemin',
+                  hintText: 'ex: icons/shield.svg ou notes/brief.md',
+                  suffixText: _detectedMime(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final ext in _extensions) ...[
+                      ActionChip(
+                        label: Text(
+                          ext,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
+                        ),
+                        onPressed: () => _applyExtension(ext),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextField(
+              key: const Key('artifact-editor-title'),
+              controller: _titleCtrl,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Titre (optionnel)',
               ),
             ),
             const SizedBox(height: 12),
+            TextField(
+              key: const Key('artifact-editor-desc'),
+              controller: _descCtrl,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Description (optionnelle)',
+              ),
+            ),
+            const SizedBox(height: 14),
+            const NoklyrSectionHeader(title: 'Contenu'),
+            TextField(
+              key: const Key('artifact-editor-content'),
+              controller: _contentCtrl,
+              minLines: 10,
+              maxLines: null,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              style: NoklyrTheme.monoStyle(context, fontSize: 12).copyWith(
+                height: 1.45,
+              ),
+              decoration: const InputDecoration(
+                hintText: '<svg …> ou Markdown / JSON / HTML…',
+                alignLabelWithHint: true,
+              ),
+            ),
           ],
-          TextField(
-            key: const Key('artifact-editor-title'),
-            controller: _titleCtrl,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Titre (optionnel)',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('artifact-editor-desc'),
-            controller: _descCtrl,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Description (optionnelle)',
-            ),
-          ),
-          const SizedBox(height: 14),
-          const NoklyrSectionHeader(title: 'Contenu'),
-          TextField(
-            key: const Key('artifact-editor-content'),
-            controller: _contentCtrl,
-            minLines: 10,
-            maxLines: null,
-            keyboardType: TextInputType.multiline,
-            textInputAction: TextInputAction.newline,
-            style: NoklyrTheme.monoStyle(context, fontSize: 12).copyWith(
-              height: 1.45,
-            ),
-            decoration: const InputDecoration(
-              hintText: '<svg …> ou Markdown / JSON / HTML…',
-              alignLabelWithHint: true,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

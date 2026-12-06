@@ -91,119 +91,122 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: FutureBuilder<List<VfsEntry>>(
-          future: _plans,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final entries = snapshot.data ?? const <VfsEntry>[];
-            if (snapshot.hasError) {
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 60, 16, 16),
-                children: [
-                  Text(
-                    'Plans illisibles',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${snapshot.error}',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              );
-            }
-            if (entries.isEmpty) {
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 60, 16, 16),
-                children: [
-                  Icon(
-                    Icons.article_outlined,
-                    size: 28,
-                    color: NoklyrTheme.semantic(context).accent,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Aucun plan',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: FutureBuilder<List<VfsEntry>>(
+            future: _plans,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final entries = snapshot.data ?? const <VfsEntry>[];
+              if (snapshot.hasError) {
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 60, 16, 16),
+                  children: [
+                    Text(
+                      'Plans illisibles',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Les plans Markdown écrits dans /plans par l’agent '
-                    'apparaissent ici.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              );
-            }
-            return ListView.separated(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
-              itemCount: entries.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final entry = entries[index];
-                return NoklyrSurfaceCard(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                  onTap: () => _open(entry),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.article_outlined,
-                        size: 18,
-                        color: NoklyrTheme.semantic(context).accent,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              entry.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: NoklyrTheme.monoStyle(
-                                context,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              formatWorkspaceBytes(entry.sizeBytes),
-                              style: NoklyrTheme.monoStyle(
-                                context,
-                                fontSize: 10.5,
-                              ).copyWith(color: cs.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Copier le Markdown',
-                        onPressed: () => _copy(entry),
-                        icon: const Icon(Icons.copy_all_outlined, size: 18),
-                      ),
-                    ],
-                  ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${snapshot.error}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
                 );
-              },
-            );
-          },
+              }
+              if (entries.isEmpty) {
+                return ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 60, 16, 16),
+                  children: [
+                    Icon(
+                      Icons.article_outlined,
+                      size: 28,
+                      color: NoklyrTheme.semantic(context).accent,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Aucun plan',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Les plans Markdown écrits dans /plans par l’agent '
+                      'apparaissent ici.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                );
+              }
+              return ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+                itemCount: entries.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  final entry = entries[index];
+                  return NoklyrSurfaceCard(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                    onTap: () => _open(entry),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.article_outlined,
+                          size: 18,
+                          color: NoklyrTheme.semantic(context).accent,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                entry.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                formatWorkspaceBytes(entry.sizeBytes),
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 10.5,
+                                ).copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copier le Markdown',
+                          onPressed: () => _copy(entry),
+                          icon: const Icon(Icons.copy_all_outlined, size: 18),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );

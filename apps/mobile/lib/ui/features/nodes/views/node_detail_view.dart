@@ -366,7 +366,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         if (node == null) {
           return Scaffold(
             appBar: AppBar(title: const Text('Node')),
-            body: const Center(child: Text('Node not found')),
+            body: SafeArea(
+              top: false,
+              child: const Center(child: Text('Node not found')),
+            ),
           );
         }
 

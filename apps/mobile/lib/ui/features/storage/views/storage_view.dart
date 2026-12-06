@@ -395,253 +395,286 @@ class _StorageViewState extends State<StorageView> {
               ),
             ],
           ),
-          body: viewModel.isLoadingProfiles
-              ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-              : profile == null
-                  ? NoklyrEmptyState(
-                      icon: Icons.dns_outlined,
-                      badge: 'S3 SigV4 · Discovery',
-                      title: 'Aucun compte S3 configuré',
-                      subtitle:
-                          'Connectez un compte AWS S3, Cloudflare R2, MinIO, OVH ou Scaleway (bucket optionnel avec discovery automatique).',
-                      actionLabel: '+ Ajouter un compte S3',
-                      onAction: () => _openAddProfile(context),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: viewModel.refresh,
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        children: [
-                          // Account / Profile selector pills
-                          SizedBox(
-                            height: 36,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: viewModel.profiles.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 8),
-                              itemBuilder: (context, index) {
-                                final p = viewModel.profiles[index];
-                                final selected = p.id == profile.id;
-                                return ChoiceChip(
-                                  label: Text(
-                                    p.label,
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(
-                                      color: selected
-                                          ? cs.onPrimary
-                                          : cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  selected: selected,
-                                  selectedColor: cs.primary,
-                                  onSelected: (_) =>
-                                      viewModel.selectProfile(p.id),
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-
-                          if (browsingBuckets) ...[
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Buckets · ${profile.label}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 12,
-                                    ).copyWith(
-                                      color: cs.onSurface,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () => _createBucket(context),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  child: Text(
-                                    '+ Bucket',
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(color: cs.onSurface),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ] else ...[
-                            // Breadcrumb row
-                            Row(
-                              children: [
-                                if (viewModel.canNavigateUp)
-                                  IconButton(
-                                    tooltip: viewModel.currentPrefix.isEmpty
-                                        ? 'Retour aux buckets'
-                                        : 'Dossier parent',
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: viewModel.navigateUp,
-                                    icon: const Icon(
-                                      Icons.arrow_upward,
-                                      size: 18,
-                                    ),
-                                  ),
-                                Expanded(
-                                  child: Text(
-                                    '${viewModel.activeBucket ?? ''}/${viewModel.currentPrefix}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(color: cs.onSurface),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                OutlinedButton(
-                                  onPressed: () => _createFolder(context),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  child: Text(
-                                    '+ Dossier',
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(color: cs.onSurface),
-                                  ),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () => _createNewTextFile(context),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  child: Text(
-                                    '+ Fichier',
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(color: cs.onSurface),
-                                  ),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () => _uploadFile(context),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  child: Text(
-                                    'Upload',
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ).copyWith(color: cs.onSurface),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-
-                          // Filter input
-                          TextField(
-                            onChanged: viewModel.setSearchQuery,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                                .copyWith(color: cs.onSurface),
-                            decoration: InputDecoration(
-                              hintText: browsingBuckets
-                                  ? 'Filtrer les buckets...'
-                                  : 'Filtrer les objets...',
-                              hintStyle:
-                                  NoklyrTheme.monoStyle(context, fontSize: 12),
-                              prefixIcon: const Icon(Icons.search, size: 18),
-                              isDense: true,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-
-                          if (busy)
-                            const Padding(
-                              padding: EdgeInsets.all(24),
-                              child: Center(
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              ),
-                            )
-                          else if (viewModel.error != null)
-                            Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      viewModel.error!,
+          body: SafeArea(
+            top: false,
+            child: viewModel.isLoadingProfiles
+                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                : profile == null
+                    ? NoklyrEmptyState(
+                        icon: Icons.dns_outlined,
+                        badge: 'S3 SigV4 · Discovery',
+                        title: 'Aucun compte S3 configuré',
+                        subtitle:
+                            'Connectez un compte AWS S3, Cloudflare R2, MinIO, OVH ou Scaleway (bucket optionnel avec discovery automatique).',
+                        actionLabel: '+ Ajouter un compte S3',
+                        onAction: () => _openAddProfile(context),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: viewModel.refresh,
+                        child: ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            // Account / Profile selector pills
+                            SizedBox(
+                              height: 36,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: viewModel.profiles.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (context, index) {
+                                  final p = viewModel.profiles[index];
+                                  final selected = p.id == profile.id;
+                                  return ChoiceChip(
+                                    label: Text(
+                                      p.label,
                                       style: NoklyrTheme.monoStyle(
                                         context,
                                         fontSize: 11,
-                                      ).copyWith(color: cs.error),
+                                      ).copyWith(
+                                        color: selected
+                                            ? cs.onPrimary
+                                            : cs.onSurfaceVariant,
+                                      ),
                                     ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        OutlinedButton(
-                                          onPressed: viewModel.refresh,
-                                          child: const Text('Retry'),
-                                        ),
-                                        OutlinedButton(
-                                          onPressed: () => _openAddProfile(
-                                            context,
-                                            initialProfile: profile,
-                                          ),
-                                          child: const Text('Modifier'),
-                                        ),
-                                      ],
+                                    selected: selected,
+                                    selectedColor: cs.primary,
+                                    onSelected: (_) =>
+                                        viewModel.selectProfile(p.id),
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+
+                            if (browsingBuckets) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Buckets · ${profile.label}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 12,
+                                      ).copyWith(
+                                        color: cs.onSurface,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  ],
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () => _createBucket(context),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                    ),
+                                    child: Text(
+                                      '+ Bucket',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(color: cs.onSurface),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ] else ...[
+                              // Breadcrumb row
+                              Row(
+                                children: [
+                                  if (viewModel.canNavigateUp)
+                                    IconButton(
+                                      tooltip: viewModel.currentPrefix.isEmpty
+                                          ? 'Retour aux buckets'
+                                          : 'Dossier parent',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: viewModel.navigateUp,
+                                      icon: const Icon(
+                                        Icons.arrow_upward,
+                                        size: 18,
+                                      ),
+                                    ),
+                                  Expanded(
+                                    child: Text(
+                                      '${viewModel.activeBucket ?? ''}/${viewModel.currentPrefix}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(color: cs.onSurface),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  OutlinedButton(
+                                    onPressed: () => _createFolder(context),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                    ),
+                                    child: Text(
+                                      '+ Dossier',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(color: cs.onSurface),
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () => _createNewTextFile(context),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                    ),
+                                    child: Text(
+                                      '+ Fichier',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(color: cs.onSurface),
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: () => _uploadFile(context),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                    ),
+                                    child: Text(
+                                      'Upload',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(color: cs.onSurface),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+
+                            // Filter input
+                            TextField(
+                              onChanged: viewModel.setSearchQuery,
+                              style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                  .copyWith(color: cs.onSurface),
+                              decoration: InputDecoration(
+                                hintText: browsingBuckets
+                                    ? 'Filtrer les buckets...'
+                                    : 'Filtrer les objets...',
+                                hintStyle:
+                                    NoklyrTheme.monoStyle(context, fontSize: 12),
+                                prefixIcon: const Icon(Icons.search, size: 18),
+                                isDense: true,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
                               ),
-                            )
-                          else if (browsingBuckets) ...[
-                            if (buckets.isEmpty)
+                            ),
+                            const SizedBox(height: 12),
+
+                            if (busy)
+                              const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Center(
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            else if (viewModel.error != null)
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        viewModel.error!,
+                                        style: NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                        ).copyWith(color: cs.error),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          OutlinedButton(
+                                            onPressed: viewModel.refresh,
+                                            child: const Text('Retry'),
+                                          ),
+                                          OutlinedButton(
+                                            onPressed: () => _openAddProfile(
+                                              context,
+                                              initialProfile: profile,
+                                            ),
+                                            child: const Text('Modifier'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else if (browsingBuckets) ...[
+                              if (buckets.isEmpty)
+                                Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Center(
+                                      child: Text(
+                                        'Aucun bucket trouvé (tirez pour rafraîchir ou créez un bucket)',
+                                        textAlign: TextAlign.center,
+                                        style: NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Card(
+                                  child: Column(
+                                    children: [
+                                      for (var i = 0; i < buckets.length; i++) ...[
+                                        if (i > 0) const Divider(),
+                                        _BucketRow(
+                                          bucket: buckets[i],
+                                          onTap: () => viewModel
+                                              .openBucket(buckets[i].name),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                            ] else if (entries.isEmpty)
                               Card(
                                 child: Padding(
                                   padding: const EdgeInsets.all(20),
                                   child: Center(
                                     child: Text(
-                                      'Aucun bucket trouvé (tirez pour rafraîchir ou créez un bucket)',
+                                      'Empty prefix (pull to refresh or tap + Fichier / Upload)',
                                       textAlign: TextAlign.center,
                                       style: NoklyrTheme.monoStyle(
                                         context,
@@ -651,116 +684,86 @@ class _StorageViewState extends State<StorageView> {
                                   ),
                                 ),
                               )
-                            else
+                            else ...[
                               Card(
                                 child: Column(
                                   children: [
-                                    for (var i = 0; i < buckets.length; i++) ...[
+                                    for (var i = 0; i < entries.length; i++) ...[
                                       if (i > 0) const Divider(),
-                                      _BucketRow(
-                                        bucket: buckets[i],
-                                        onTap: () => viewModel
-                                            .openBucket(buckets[i].name),
+                                      _ObjectRow(
+                                        entry: entries[i],
+                                        onTap: () {
+                                          final e = entries[i];
+                                          if (e.isPrefix) {
+                                            viewModel.navigateToPrefix(e.key);
+                                          } else {
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    S3ObjectEditorView(
+                                                  entry: e,
+                                                  viewModel: viewModel,
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        onDownload: entries[i].isPrefix
+                                            ? null
+                                            : () => _downloadObject(
+                                                  context,
+                                                  entries[i],
+                                                ),
+                                        onCopyUrl: entries[i].isPrefix
+                                            ? null
+                                            : () async {
+                                                final uri = viewModel
+                                                    .generatePresignedUrl(
+                                                  entries[i].key,
+                                                );
+                                                await Clipboard.setData(
+                                                  ClipboardData(
+                                                    text: uri.toString(),
+                                                  ),
+                                                );
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        'Presigned URL (15m) copied',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                        onDelete: entries[i].isPrefix
+                                            ? null
+                                            : () => viewModel
+                                                .deleteObject(entries[i].key),
                                       ),
                                     ],
                                   ],
                                 ),
                               ),
-                          ] else if (entries.isEmpty)
-                            Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Center(
+                              if (viewModel.hasMoreObjects) ...[
+                                const SizedBox(height: 10),
+                                OutlinedButton(
+                                  onPressed: viewModel.isLoadingMore
+                                      ? null
+                                      : viewModel.loadMoreObjects,
                                   child: Text(
-                                    'Empty prefix (pull to refresh or tap + Fichier / Upload)',
-                                    textAlign: TextAlign.center,
-                                    style: NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 11,
-                                    ),
+                                    viewModel.isLoadingMore
+                                        ? 'Chargement...'
+                                        : 'Charger plus d\'objets…',
                                   ),
                                 ),
-                              ),
-                            )
-                          else ...[
-                            Card(
-                              child: Column(
-                                children: [
-                                  for (var i = 0; i < entries.length; i++) ...[
-                                    if (i > 0) const Divider(),
-                                    _ObjectRow(
-                                      entry: entries[i],
-                                      onTap: () {
-                                        final e = entries[i];
-                                        if (e.isPrefix) {
-                                          viewModel.navigateToPrefix(e.key);
-                                        } else {
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  S3ObjectEditorView(
-                                                entry: e,
-                                                viewModel: viewModel,
-                                              ),
-                                            ),
-                                          );
-                                        }
-                                      },
-                                      onDownload: entries[i].isPrefix
-                                          ? null
-                                          : () => _downloadObject(
-                                                context,
-                                                entries[i],
-                                              ),
-                                      onCopyUrl: entries[i].isPrefix
-                                          ? null
-                                          : () async {
-                                              final uri = viewModel
-                                                  .generatePresignedUrl(
-                                                entries[i].key,
-                                              );
-                                              await Clipboard.setData(
-                                                ClipboardData(
-                                                  text: uri.toString(),
-                                                ),
-                                              );
-                                              if (context.mounted) {
-                                                ScaffoldMessenger.of(context)
-                                                    .showSnackBar(
-                                                  const SnackBar(
-                                                    content: Text(
-                                                      'Presigned URL (15m) copied',
-                                                    ),
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                      onDelete: entries[i].isPrefix
-                                          ? null
-                                          : () => viewModel
-                                              .deleteObject(entries[i].key),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            if (viewModel.hasMoreObjects) ...[
-                              const SizedBox(height: 10),
-                              OutlinedButton(
-                                onPressed: viewModel.isLoadingMore
-                                    ? null
-                                    : viewModel.loadMoreObjects,
-                                child: Text(
-                                  viewModel.isLoadingMore
-                                      ? 'Chargement...'
-                                      : 'Charger plus d\'objets…',
-                                ),
-                              ),
+                              ],
                             ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
+          ),
         );
       },
     );

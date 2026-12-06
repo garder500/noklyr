@@ -212,7 +212,7 @@ class VaultView extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Pair noklyr-mcp Node'),
+        title: const Text('Appairer un nœud noklyr-mcp'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -226,7 +226,7 @@ class VaultView extends StatelessWidget {
               TextField(
                 controller: labelCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Node label (optional)',
+                  labelText: 'Libellé du nœud (optionnel)',
                   hintText: 'vps-prod-mcp',
                 ),
               ),
@@ -254,7 +254,7 @@ class VaultView extends StatelessWidget {
                     errorPrefix: 'Scan QR impossible',
                   ),
                   icon: const Icon(Icons.qr_code_scanner, size: 16),
-                  label: const Text('Scan QR (ML Kit)'),
+                  label: const Text('Scanner un QR (ML Kit)'),
                 ),
               ),
               const SizedBox(height: 10),
@@ -263,7 +263,7 @@ class VaultView extends StatelessWidget {
                 maxLines: 3,
                 style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
                 decoration: const InputDecoration(
-                  labelText: 'Pairing URI',
+                  labelText: 'URI d’appairage',
                   hintText: 'noklyr://pair?v=1&ep=...&pk=...&tok=...',
                   border: OutlineInputBorder(),
                 ),
@@ -274,7 +274,7 @@ class VaultView extends StatelessWidget {
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: const Text('Annuler'),
           ),
           FilledButton(
             onPressed: () async {
@@ -290,7 +290,7 @@ class VaultView extends StatelessWidget {
                 if (ctx.mounted) Navigator.of(ctx).pop();
               }
             },
-            child: const Text('Pair (X25519)'),
+            child: const Text('Appairer (X25519)'),
           ),
         ],
       ),
@@ -305,383 +305,386 @@ class VaultView extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Vault'),
       ),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([
-          themeController,
-          nodesViewModel,
-          storageViewModel,
-          vaultViewModel,
-          automationsViewModel,
-        ]),
-        builder: (context, _) {
-          final keys = nodesViewModel.keys;
-          final peers = vaultViewModel.peers;
-          final sharedSshCount =
-              nodesViewModel.allNodes.where((n) => n.shareWithMcp).length;
-          final sharedS3Count =
-              storageViewModel.profiles.where((p) => p.shareWithMcp).length;
+      body: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            themeController,
+            nodesViewModel,
+            storageViewModel,
+            vaultViewModel,
+            automationsViewModel,
+          ]),
+          builder: (context, _) {
+            final keys = nodesViewModel.keys;
+            final peers = vaultViewModel.peers;
+            final sharedSshCount =
+                nodesViewModel.allNodes.where((n) => n.shareWithMcp).length;
+            final sharedS3Count =
+                storageViewModel.profiles.where((p) => p.shareWithMcp).length;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.lock_outline,
-                            size: 20,
-                            color: colorScheme.onSurface,
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Local-First Vault',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w600),
-                          ),
-                          const Spacer(),
-                          Text(
-                            'SQLCipher + Keystore',
-                            style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'All profiles, SSH keys, S3 tokens, and chat logs remain encrypted on this device. Zero central cloud.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              height: 1.4,
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.lock_outline,
+                              size: 20,
+                              color: colorScheme.onSurface,
                             ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 14),
-              _PhoneHarnessCard(wakeWordService: wakeWordService),
-
-              if (soulService != null ||
-                  skillsService != null ||
-                  sandboxRuntimeManager != null) ...[
-                const SizedBox(height: 14),
-                NoklyrSurfaceCard(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.folder_special_outlined, size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Workspace IA (SOUL · Skills · Sandbox)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            const SizedBox(width: 10),
+                            Text(
+                              'Vault local-first',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w600),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Configurez le pré-prompt /SOUL.md, vos Skills Claude Code (/skills/) et les runtimes locaux (JS, WebView, Pyodide Python).',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (soulService != null)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => SoulEditorView(
-                                      soulService: soulService!,
-                                      skillsService: skillsService,
-                                      cockpitRepository:
-                                          cockpitRepository ??
-                                          soulService!.cockpitRepository,
-                                      agentViewModel: agentViewModel,
-                                    ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(Icons.psychology_outlined, size: 16),
-                              label: const Text('SOUL'),
-                            ),
-                          if (skillsService != null)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => SkillsView(
-                                      skillsService: skillsService!,
-                                    ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-                              label: const Text('Skills'),
-                            ),
-                          if (sandboxRuntimeManager != null)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => SandboxRuntimesView(
-                                      runtimeManager: sandboxRuntimeManager!,
-                                      scriptRunner: scriptRunnerService,
-                                    ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(Icons.terminal_rounded, size: 16),
-                              label: const Text('Sandbox'),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              if (vaultViewModel.statusMessage != null) ...[
-                const SizedBox(height: 10),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      vaultViewModel.statusMessage!,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                          .copyWith(color: NoklyrTheme.semantic(context).success),
-                    ),
-                  ),
-                ),
-              ],
-
-              if (vaultViewModel.error != null) ...[
-                const SizedBox(height: 10),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      vaultViewModel.error!,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                          .copyWith(color: colorScheme.error),
-                    ),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 16),
-              Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.key_outlined),
-                      title: const Text('SSH Keys'),
-                      subtitle: Text(
-                        '${keys.length} key(s) stored in encrypted vault',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                      ),
-                      trailing: OutlinedButton(
-                        onPressed: () => _showImportKeyDialog(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                        ),
-                        child: const Text('+ Import'),
-                      ),
-                    ),
-                    for (final key in keys) ...[
-                      const Divider(),
-                      ListTile(
-                        dense: true,
-                        title: Text(
-                          key.label,
-                          style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                              .copyWith(color: colorScheme.onSurface),
-                        ),
-                        subtitle: Text(
-                          key.algorithm,
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () => nodesViewModel.deleteKey(key.id),
-                        ),
-                      ),
-                    ],
-                    const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.qr_code_scanner_outlined),
-                      title: const Text('Paired MCP Nodes'),
-                      subtitle: Text(
-                        '${peers.length} paired · $sharedSshCount SSH, $sharedS3Count S3 opt-in',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                      ),
-                      trailing: OutlinedButton(
-                        onPressed: vaultViewModel.isBusy
-                            ? null
-                            : () => _showPairMcpDialog(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                        ),
-                        child: const Text('+ Pair'),
-                      ),
-                    ),
-                    for (final peer in peers) ...[
-                      const Divider(),
-                      ListTile(
-                        dense: true,
-                        title: Text(
-                          peer.label,
-                          style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                              .copyWith(color: colorScheme.onSurface),
-                        ),
-                        subtitle: Text(
-                          '${peer.endpoint}\n${peer.publicKeyFingerprint}',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FilledButton(
-                              onPressed: vaultViewModel.isBusy
-                                  ? null
-                                  : () => vaultViewModel.syncPeer(
-                                        peer: peer,
-                                        sshNodes: nodesViewModel.allNodes,
-                                        sshKeys: nodesViewModel.keys,
-                                        s3Profiles: storageViewModel.profiles,
-                                      ),
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                minimumSize: Size.zero,
-                              ),
-                              child: const Text('Sync'),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                              onPressed: () =>
-                                  vaultViewModel.deletePeer(peer.id),
+                            const Spacer(),
+                            Text(
+                              'SQLCipher + Keystore',
+                              style: NoklyrTheme.monoStyle(context, fontSize: 11),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                    const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.api_outlined),
-                      title: const Text('Business & Dev APIs'),
-                      subtitle: Text(
-                        'GitHub CI/code, Stripe, PayPal, Custom REST',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                      ),
-                      trailing: const Icon(Icons.chevron_right, size: 18),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ApiConnectorsView(
-                              repository: apiConnectorsRepository,
-                            ),
-                          ),
-                        );
-                      },
+                        const SizedBox(height: 8),
+                        Text(
+                          'All profiles, SSH keys, S3 tokens, and chat logs remain encrypted on this device. Zero central cloud.',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                height: 1.4,
+                              ),
+                        ),
+                      ],
                     ),
-                    if (dynamicToolsRepository != null &&
-                        scriptRunnerService != null) ...[
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+                _PhoneHarnessCard(wakeWordService: wakeWordService),
+
+                if (soulService != null ||
+                    skillsService != null ||
+                    sandboxRuntimeManager != null) ...[
+                  const SizedBox(height: 14),
+                  NoklyrSurfaceCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.folder_special_outlined, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Workspace IA (SOUL · Skills · Sandbox)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Configurez le pré-prompt /SOUL.md, vos Skills Claude Code (/skills/) et les runtimes locaux (JS, WebView, Pyodide Python).',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (soulService != null)
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SoulEditorView(
+                                        soulService: soulService!,
+                                        skillsService: skillsService,
+                                        cockpitRepository:
+                                            cockpitRepository ??
+                                            soulService!.cockpitRepository,
+                                        agentViewModel: agentViewModel,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.psychology_outlined, size: 16),
+                                label: const Text('SOUL'),
+                              ),
+                            if (skillsService != null)
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SkillsView(
+                                        skillsService: skillsService!,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
+                                label: const Text('Skills'),
+                              ),
+                            if (sandboxRuntimeManager != null)
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SandboxRuntimesView(
+                                        runtimeManager: sandboxRuntimeManager!,
+                                        scriptRunner: scriptRunnerService,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.terminal_rounded, size: 16),
+                                label: const Text('Sandbox'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                if (vaultViewModel.statusMessage != null) ...[
+                  const SizedBox(height: 10),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        vaultViewModel.statusMessage!,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                            .copyWith(color: NoklyrTheme.semantic(context).success),
+                      ),
+                    ),
+                  ),
+                ],
+
+                if (vaultViewModel.error != null) ...[
+                  const SizedBox(height: 10),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        vaultViewModel.error!,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                            .copyWith(color: colorScheme.error),
+                      ),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 16),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.key_outlined),
+                        title: const Text('Clés SSH'),
+                        subtitle: Text(
+                          '${keys.length} clé(s) dans le vault chiffré',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                        trailing: OutlinedButton(
+                          onPressed: () => _showImportKeyDialog(context),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                          ),
+                          child: const Text('+ Importer'),
+                        ),
+                      ),
+                      for (final key in keys) ...[
+                        const Divider(),
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            key.label,
+                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                .copyWith(color: colorScheme.onSurface),
+                          ),
+                          subtitle: Text(
+                            key.algorithm,
+                            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () => nodesViewModel.deleteKey(key.id),
+                          ),
+                        ),
+                      ],
                       const Divider(),
                       ListTile(
-                        leading: const Icon(Icons.code_outlined),
-                        title: const Text('Dynamic Script Tools'),
+                        leading: const Icon(Icons.qr_code_scanner_outlined),
+                        title: const Text('Nœuds MCP appairés'),
                         subtitle: Text(
-                          'AI-created reusable JS / SH / SSH tools',
+                          '${peers.length} appairé(s) · $sharedSshCount SSH, $sharedS3Count S3 partagés',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                        trailing: OutlinedButton(
+                          onPressed: vaultViewModel.isBusy
+                              ? null
+                              : () => _showPairMcpDialog(context),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                          ),
+                          child: const Text('+ Appairer'),
+                        ),
+                      ),
+                      for (final peer in peers) ...[
+                        const Divider(),
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            peer.label,
+                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                .copyWith(color: colorScheme.onSurface),
+                          ),
+                          subtitle: Text(
+                            '${peer.endpoint}\n${peer.publicKeyFingerprint}',
+                            style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FilledButton(
+                                onPressed: vaultViewModel.isBusy
+                                    ? null
+                                    : () => vaultViewModel.syncPeer(
+                                          peer: peer,
+                                          sshNodes: nodesViewModel.allNodes,
+                                          sshKeys: nodesViewModel.keys,
+                                          s3Profiles: storageViewModel.profiles,
+                                        ),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                ),
+                                child: const Text('Synchroniser'),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, size: 18),
+                                onPressed: () =>
+                                    vaultViewModel.deletePeer(peer.id),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const Divider(),
+                      ListTile(
+                        leading: const Icon(Icons.api_outlined),
+                        title: const Text('APIs business & dev'),
+                        subtitle: Text(
+                          'GitHub CI/code, Stripe, PayPal, REST sur mesure',
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         trailing: const Icon(Icons.chevron_right, size: 18),
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => DynamicToolsView(
-                                repository: dynamicToolsRepository!,
-                                scriptRunner: scriptRunnerService!,
+                              builder: (_) => ApiConnectorsView(
+                                repository: apiConnectorsRepository,
                               ),
                             ),
                           );
                         },
                       ),
-                    ],
-                    const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.notifications_active_outlined),
-                      title: const Text('Reminders & Background Loops'),
-                      subtitle: Text(
-                        '${automationsViewModel.tasks.where((t) => t.enabled).length} active · WorkManager + local push',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                      ),
-                      trailing: const Icon(Icons.chevron_right, size: 18),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => AutomationsView(
-                              viewModel: automationsViewModel,
-                              nodesViewModel: nodesViewModel,
-                            ),
+                      if (dynamicToolsRepository != null &&
+                          scriptRunnerService != null) ...[
+                        const Divider(),
+                        ListTile(
+                          leading: const Icon(Icons.code_outlined),
+                          title: const Text('Outils script dynamiques'),
+                          subtitle: Text(
+                            'Outils JS / SH / SSH réutilisables créés par l’IA',
+                            style: NoklyrTheme.monoStyle(context, fontSize: 11),
                           ),
-                        );
-                      },
-                    ),
-                    const Divider(),
-                    SwitchListTile(
-                      secondary: Icon(
-                        themeController.isDark
-                            ? Icons.dark_mode_outlined
-                            : Icons.light_mode_outlined,
+                          trailing: const Icon(Icons.chevron_right, size: 18),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => DynamicToolsView(
+                                  repository: dynamicToolsRepository!,
+                                  scriptRunner: scriptRunnerService!,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                      const Divider(),
+                      ListTile(
+                        leading: const Icon(Icons.notifications_active_outlined),
+                        title: const Text('Rappels & boucles de fond'),
+                        subtitle: Text(
+                          '${automationsViewModel.tasks.where((t) => t.enabled).length} active(s) · WorkManager + notification locale',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                        trailing: const Icon(Icons.chevron_right, size: 18),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AutomationsView(
+                                viewModel: automationsViewModel,
+                                nodesViewModel: nodesViewModel,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      title: const Text('Dark Mode'),
-                      subtitle: Text(
-                        themeController.isDark
-                            ? 'Dark Slate (#0A0B0E)'
-                            : 'Light Slate (#F7F8FA)',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                      const Divider(),
+                      SwitchListTile(
+                        secondary: Icon(
+                          themeController.isDark
+                              ? Icons.dark_mode_outlined
+                              : Icons.light_mode_outlined,
+                        ),
+                        title: const Text('Mode sombre'),
+                        subtitle: Text(
+                          themeController.isDark
+                              ? 'Ardoise sombre (#0A0B0E)'
+                              : 'Ardoise claire (#F7F8FA)',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                        ),
+                        value: themeController.isDark,
+                        onChanged: (_) => themeController.toggle(),
                       ),
-                      value: themeController.isDark,
-                      onChanged: (_) => themeController.toggle(),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                ],
               ),
-              ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -878,7 +881,7 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Phone Harness & Permissions',
+                  'Téléphone & permissions',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),

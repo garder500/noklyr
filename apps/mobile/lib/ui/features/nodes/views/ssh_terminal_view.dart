@@ -180,6 +180,7 @@ class _SshTerminalViewState extends State<SshTerminalView> {
           searchHitForeground: const Color(0xFF0B0D10),
         );
 
+        // SafeArea-exempt: terminal plein ecran volontaire (scrollback sous la barre de gestes)
         return Scaffold(
           appBar: AppBar(
             titleSpacing: 0,

@@ -61,84 +61,87 @@ class WorkspaceView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Workspace')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
-          const NoklyrSectionHeader(title: 'Espace de travail'),
-          _WorkspaceTile(
-            icon: Icons.folder_open_outlined,
-            title: 'Fichiers',
-            subtitle: mount == null
-                ? 'VFS indisponible dans ce contexte'
-                : 'Parcourir le workspace local (/plans, /skills, …)',
-            badge: mount == null ? 'Hors ligne' : null,
-            onTap: mount == null
-                ? null
-                : () => _push(context, WorkspaceFilesView(vfs: mount)),
-          ),
-          const SizedBox(height: 18),
-          const NoklyrSectionHeader(title: 'Identité & outils'),
-          _WorkspaceTile(
-            icon: Icons.psychology_outlined,
-            title: 'SOUL',
-            subtitle: 'Cascade /SOUL.md → projet, aperçu assemblé',
-            onTap: soulService == null
-                ? null
-                : () => _push(
-                    context,
-                    SoulEditorView(
-                      soulService: soulService!,
-                      skillsService: skillsService,
-                      cockpitRepository: cockpitRepository,
-                      agentViewModel: agentViewModel,
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          children: [
+            const NoklyrSectionHeader(title: 'Espace de travail'),
+            _WorkspaceTile(
+              icon: Icons.folder_open_outlined,
+              title: 'Fichiers',
+              subtitle: mount == null
+                  ? 'VFS indisponible dans ce contexte'
+                  : 'Parcourir le workspace local (/plans, /skills, …)',
+              badge: mount == null ? 'Hors ligne' : null,
+              onTap: mount == null
+                  ? null
+                  : () => _push(context, WorkspaceFilesView(vfs: mount)),
+            ),
+            const SizedBox(height: 18),
+            const NoklyrSectionHeader(title: 'Identité & outils'),
+            _WorkspaceTile(
+              icon: Icons.psychology_outlined,
+              title: 'SOUL',
+              subtitle: 'Cascade /SOUL.md → projet, aperçu assemblé',
+              onTap: soulService == null
+                  ? null
+                  : () => _push(
+                      context,
+                      SoulEditorView(
+                        soulService: soulService!,
+                        skillsService: skillsService,
+                        cockpitRepository: cockpitRepository,
+                        agentViewModel: agentViewModel,
+                      ),
                     ),
-                  ),
-          ),
-          const SizedBox(height: 8),
-          _WorkspaceTile(
-            icon: Icons.extension_outlined,
-            title: 'Skills',
-            subtitle: 'Compétences /skills/<slug>/SKILL.md',
-            onTap: skillsService == null
-                ? null
-                : () => _push(context, SkillsView(skillsService: skillsService!)),
-          ),
-          const SizedBox(height: 8),
-          _WorkspaceTile(
-            icon: Icons.article_outlined,
-            title: 'Plans',
-            subtitle: 'Plans Markdown écrits par l’agent dans /plans',
-            onTap: mount == null
-                ? null
-                : () => _push(context, WorkspacePlansView(vfs: mount)),
-          ),
-          const SizedBox(height: 8),
-          _WorkspaceTile(
-            icon: Icons.insights_outlined,
-            title: 'Cockpit & Mini-Tools',
-            subtitle: 'Projets, panneaux IA et outils on-device',
-            onTap: () => _push(
-              context,
-              CockpitView(
-                viewModel: cockpitViewModel,
-                nodesRepository: nodesRepository,
-                dynamicToolsRepository: dynamicToolsRepository,
-                miniGamesRepository: miniGamesRepository,
-                artifactsRepository: artifactsRepository,
-                agentViewModel: agentViewModel,
-                mlKitToolsService: mlKitToolsService,
+            ),
+            const SizedBox(height: 8),
+            _WorkspaceTile(
+              icon: Icons.extension_outlined,
+              title: 'Skills',
+              subtitle: 'Compétences /skills/<slug>/SKILL.md',
+              onTap: skillsService == null
+                  ? null
+                  : () => _push(context, SkillsView(skillsService: skillsService!)),
+            ),
+            const SizedBox(height: 8),
+            _WorkspaceTile(
+              icon: Icons.article_outlined,
+              title: 'Plans',
+              subtitle: 'Plans Markdown écrits par l’agent dans /plans',
+              onTap: mount == null
+                  ? null
+                  : () => _push(context, WorkspacePlansView(vfs: mount)),
+            ),
+            const SizedBox(height: 8),
+            _WorkspaceTile(
+              icon: Icons.insights_outlined,
+              title: 'Cockpit & Mini-Tools',
+              subtitle: 'Projets, panneaux IA et outils on-device',
+              onTap: () => _push(
+                context,
+                CockpitView(
+                  viewModel: cockpitViewModel,
+                  nodesRepository: nodesRepository,
+                  dynamicToolsRepository: dynamicToolsRepository,
+                  miniGamesRepository: miniGamesRepository,
+                  artifactsRepository: artifactsRepository,
+                  agentViewModel: agentViewModel,
+                  mlKitToolsService: mlKitToolsService,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Le workspace vit dans le stockage privé de l’app. '
-            'SSH, S3 et Companion sont dans l’onglet Infra.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ],
+            const SizedBox(height: 18),
+            Text(
+              'Le workspace vit dans le stockage privé de l’app. '
+              'SSH, S3 et Companion sont dans l’onglet Infra.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
       ),
     );
   }

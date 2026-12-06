@@ -1255,6 +1255,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
           unawaited(_setFullscreen(false));
         }
       },
+      // SafeArea-exempt: HUD de jeu superpose au canvas plein ecran
       child: Scaffold(
         appBar: _isFullscreen
             ? null

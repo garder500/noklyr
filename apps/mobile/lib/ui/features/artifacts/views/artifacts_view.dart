@@ -226,162 +226,165 @@ class _ArtifactsViewState extends State<ArtifactsView> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-            child: TextField(
-              controller: _searchCtrl,
-              onChanged: (_) => unawaited(_reload()),
-              style: NoklyrTheme.monoStyle(context, fontSize: 12),
-              decoration: InputDecoration(
-                hintText: 'Rechercher (nom, MIME, description)...',
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: _searchCtrl.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          unawaited(_reload());
-                        },
-                      ),
-              ),
-            ),
-          ),
-          if (widget.initialScopeId == null)
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                children: [
-                  _scopeChip(null, 'Tous'),
-                  const SizedBox(width: 6),
-                  for (final s in ArtifactScope.values) ...[
-                    _scopeChip(
-                      s,
-                      s == ArtifactScope.global
-                          ? 'Globaux'
-                          : (s == ArtifactScope.game
-                                ? 'Mini-Jeux'
-                                : (s == ArtifactScope.project
-                                      ? 'Projets'
-                                      : 'Agent')),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                ],
-              ),
-            ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-                : _items.isEmpty
-                ? NoklyrEmptyState(
-                    icon: Icons.layers_outlined,
-                    badge: 'ARTIFACT VAULT',
-                    title: 'Aucun artifact trouvé',
-                    subtitle:
-                        'Demandez à votre assistant Agent de générer SVG, HTML, '
-                        'Markdown ou données JSON avec noklyr_artifacts, ou importez un fichier.',
-                    actionLabel: '+ Créer',
-                    onAction: _openCreateDialog,
-                  )
-                : RefreshIndicator(
-                    onRefresh: _reload,
-                    child: ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-                      itemCount: _items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) {
-                        final a = _items[i];
-                        return NoklyrSurfaceCard(
-                          onTap: () async {
-                            await Navigator.of(context).push<bool>(
-                              MaterialPageRoute<bool>(
-                                builder: (_) => ArtifactViewerView(
-                                  artifact: a,
-                                  repository: widget.repository,
-                                ),
-                              ),
-                            );
-                            await _reload();
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (_) => unawaited(_reload()),
+                style: NoklyrTheme.monoStyle(context, fontSize: 12),
+                decoration: InputDecoration(
+                  hintText: 'Rechercher (nom, MIME, description)...',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  suffixIcon: _searchCtrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close, size: 16),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            unawaited(_reload());
                           },
-                          child: Row(
-                            children: [
-                              _buildLeading(a, cs),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            a.displayTitle,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w600,
+                        ),
+                ),
+              ),
+            ),
+            if (widget.initialScopeId == null)
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  children: [
+                    _scopeChip(null, 'Tous'),
+                    const SizedBox(width: 6),
+                    for (final s in ArtifactScope.values) ...[
+                      _scopeChip(
+                        s,
+                        s == ArtifactScope.global
+                            ? 'Globaux'
+                            : (s == ArtifactScope.game
+                                  ? 'Mini-Jeux'
+                                  : (s == ArtifactScope.project
+                                        ? 'Projets'
+                                        : 'Agent')),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+              ),
+            const SizedBox(height: 4),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                  : _items.isEmpty
+                  ? NoklyrEmptyState(
+                      icon: Icons.layers_outlined,
+                      badge: 'ARTIFACT VAULT',
+                      title: 'Aucun artifact trouvé',
+                      subtitle:
+                          'Demandez à votre assistant Agent de générer SVG, HTML, '
+                          'Markdown ou données JSON avec noklyr_artifacts, ou importez un fichier.',
+                      actionLabel: '+ Créer',
+                      onAction: _openCreateDialog,
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _reload,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+                        itemCount: _items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final a = _items[i];
+                          return NoklyrSurfaceCard(
+                            onTap: () async {
+                              await Navigator.of(context).push<bool>(
+                                MaterialPageRoute<bool>(
+                                  builder: (_) => ArtifactViewerView(
+                                    artifact: a,
+                                    repository: widget.repository,
+                                  ),
+                                ),
+                              );
+                              await _reload();
+                            },
+                            child: Row(
+                              children: [
+                                _buildLeading(a, cs),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              a.displayTitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        NoklyrStatusPill(
-                                          label: a.scope.label.toUpperCase(),
-                                          tone: a.isGlobal
-                                              ? NoklyrTone.success
-                                              : NoklyrTone.neutral,
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${a.name} · ${a.mimeType} · ${_formatBytes(a.sizeBytes)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: NoklyrTheme.monoStyle(
-                                        context,
-                                        fontSize: 10,
+                                          const SizedBox(width: 6),
+                                          NoklyrStatusPill(
+                                            label: a.scope.label.toUpperCase(),
+                                            tone: a.isGlobal
+                                                ? NoklyrTone.success
+                                                : NoklyrTone.neutral,
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${a.name} · ${a.mimeType} · ${_formatBytes(a.sizeBytes)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Copier la référence',
-                                icon: const Icon(Icons.link, size: 17),
-                                onPressed: () {
-                                  Clipboard.setData(
-                                    ClipboardData(text: a.refUri),
-                                  );
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Copié : ${a.refUri}'),
-                                      duration: const Duration(milliseconds: 1200),
-                                    ),
-                                  );
-                                },
-                              ),
-                              IconButton(
-                                tooltip: 'Supprimer',
-                                icon: const Icon(Icons.delete_outline, size: 17),
-                                onPressed: () async {
-                                  await widget.repository.deleteById(a.id);
-                                  await _reload();
-                                },
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                                IconButton(
+                                  tooltip: 'Copier la référence',
+                                  icon: const Icon(Icons.link, size: 17),
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: a.refUri),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Copié : ${a.refUri}'),
+                                        duration: const Duration(milliseconds: 1200),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: 'Supprimer',
+                                  icon: const Icon(Icons.delete_outline, size: 17),
+                                  onPressed: () async {
+                                    await widget.repository.deleteById(a.id);
+                                    await _reload();
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

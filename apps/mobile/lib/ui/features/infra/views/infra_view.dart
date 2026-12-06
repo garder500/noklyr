@@ -171,70 +171,73 @@ class _CompanionPanelState extends State<CompanionPanel> {
           ),
         ],
       ),
-      body: FutureBuilder<List<({String host, VfsEntry project})>>(
-        future: _projects,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final projects = snapshot.data ?? const [];
-          if (snapshot.hasError || projects.isEmpty) {
-            return _CompanionOffline(
-              detail: snapshot.hasError ? '${snapshot.error}' : null,
-              onRetry: _retry,
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-            itemCount: projects.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = projects[index];
-              return NoklyrSurfaceCard(
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.folder_shared_outlined,
-                      size: 18,
-                      color: NoklyrTheme.semantic(context).accent,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.project.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NoklyrTheme.monoStyle(
-                              context,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'via ${item.host}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const NoklyrStatusPill(
-                      label: 'Exposé',
-                      tone: NoklyrTone.success,
-                    ),
-                  ],
-                ),
+      body: SafeArea(
+        top: false,
+        child: FutureBuilder<List<({String host, VfsEntry project})>>(
+          future: _projects,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final projects = snapshot.data ?? const [];
+            if (snapshot.hasError || projects.isEmpty) {
+              return _CompanionOffline(
+                detail: snapshot.hasError ? '${snapshot.error}' : null,
+                onRetry: _retry,
               );
-            },
-          );
-        },
+            }
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+              itemCount: projects.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final item = projects[index];
+                return NoklyrSurfaceCard(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.folder_shared_outlined,
+                        size: 18,
+                        color: NoklyrTheme.semantic(context).accent,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.project.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'via ${item.host}',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const NoklyrStatusPill(
+                        label: 'Exposé',
+                        tone: NoklyrTone.success,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

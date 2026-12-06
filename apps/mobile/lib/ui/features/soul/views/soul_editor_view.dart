@@ -234,47 +234,50 @@ class _SoulEditorViewState extends State<SoulEditorView> {
             ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : ListView(
-              padding: const EdgeInsets.all(14),
-              children: [
-                SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('Global')),
-                    ButtonSegment(value: 1, label: Text('Projet')),
-                    ButtonSegment(value: 2, label: Text('Aperçu')),
-                  ],
-                  selected: {_tab},
-                  onSelectionChanged: (set) async {
-                    final next = set.first;
-                    if (next == 2) {
-                      final assembled = await _buildAssembled(_selectedProject);
-                      if (!mounted) return;
-                      setState(() {
-                        _tab = next;
-                        _assembled = assembled;
-                      });
-                    } else {
-                      setState(() => _tab = next);
-                    }
-                  },
-                ),
-                const SizedBox(height: 10),
-                if (_statusMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: NoklyrStatusPill(
-                      label: _statusMessage!,
-                      tone: NoklyrTone.success,
-                    ),
+      body: SafeArea(
+        top: false,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+            : ListView(
+                padding: const EdgeInsets.all(14),
+                children: [
+                  SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 0, label: Text('Global')),
+                      ButtonSegment(value: 1, label: Text('Projet')),
+                      ButtonSegment(value: 2, label: Text('Aperçu')),
+                    ],
+                    selected: {_tab},
+                    onSelectionChanged: (set) async {
+                      final next = set.first;
+                      if (next == 2) {
+                        final assembled = await _buildAssembled(_selectedProject);
+                        if (!mounted) return;
+                        setState(() {
+                          _tab = next;
+                          _assembled = assembled;
+                        });
+                      } else {
+                        setState(() => _tab = next);
+                      }
+                    },
                   ),
-                if (_tab == 0) _buildGlobalTab(context, cs),
-                if (_tab == 1) _buildProjectTab(context, cs),
-                if (_tab == 2) _buildPreviewTab(context, cs),
-              ],
-            ),
+                  const SizedBox(height: 10),
+                  if (_statusMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: NoklyrStatusPill(
+                        label: _statusMessage!,
+                        tone: NoklyrTone.success,
+                      ),
+                    ),
+                  if (_tab == 0) _buildGlobalTab(context, cs),
+                  if (_tab == 1) _buildProjectTab(context, cs),
+                  if (_tab == 2) _buildPreviewTab(context, cs),
+                ],
+              ),
+      ),
     );
   }
 

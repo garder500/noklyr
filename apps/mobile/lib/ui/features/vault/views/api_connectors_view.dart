@@ -125,7 +125,7 @@ class _ApiConnectorsViewState extends State<ApiConnectorsView> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Business & Dev APIs'),
+        title: const Text('APIs business & dev'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
