@@ -1,5 +1,35 @@
+import java.io.File
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
+
+val keystoreProperties = Properties().apply {
+    val propsFile = rootProject.file("key.properties")
+    if (propsFile.isFile) {
+        propsFile.inputStream().use(::load)
+    }
+}
+
+fun signingProp(propKey: String, envKey: String): String =
+    (keystoreProperties.getProperty(propKey) ?: System.getenv(envKey))
+        ?.trim()
+        .orEmpty()
+
+val releaseStorePath = signingProp("storeFile", "CM_KEYSTORE_PATH")
+val releaseStorePassword = signingProp("storePassword", "CM_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingProp("keyAlias", "CM_KEY_ALIAS")
+val releaseKeyPassword = signingProp("keyPassword", "CM_KEY_PASSWORD")
+val releaseStoreFile: File? = releaseStorePath
+    .takeIf { it.isNotEmpty() }
+    ?.let { path ->
+        val raw = File(path)
+        if (raw.isAbsolute) raw else rootProject.file(path)
+    }
+    ?.takeIf { it.isFile }
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
 
 plugins {
     id("com.android.application")
@@ -33,11 +63,26 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Utilise `key.properties` ou les variables Codemagic (`CM_KEYSTORE_*`),
+            // sinon repli automatique sur debug pour les tests locaux sans keystore.
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles("proguard-rules.pro")
         }
     }

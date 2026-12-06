@@ -23,6 +23,11 @@ server/target/
 !.env.example
 *.pem
 *.key
+*.jks
+*.keystore
+key.properties
+codemagic-play-publisher.json
+*-service-account*.json
 # Committed throwaway fixture: passphrase-protected ed25519 key used by
 # apps/mobile/test/ssh_passphrase_test.dart (passphrase is public: noklyr-test).
 !apps/mobile/test/fixtures/*.pem

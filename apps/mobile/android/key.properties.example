@@ -1,0 +1,6 @@
+# Copie ce fichier vers `key.properties` (ignoré par Git) pour signer un build `--release` en local.
+# Ne jamais commiter le vrai fichier `key.properties` ni aucun `.jks`/`.keystore`.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=noklyr
+storeFile=noklyr-upload.jks

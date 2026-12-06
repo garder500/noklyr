@@ -1,0 +1,83 @@
+workflows:
+  android-playstore-internal:
+    name: Noklyr Android (AAB + APK -> Play Store Internal)
+    instance_type: linux_x2
+    max_build_duration: 60
+    working_directory: apps/mobile
+    environment:
+      # Noklyr cible Dart ^3.14.0 (Flutter 3.50+)
+      flutter: stable
+      # Requis par AGP 9 + Android Lint (évite NoSuchMethodError Java 17)
+      java: 21
+      # Dans Codemagic : Team settings > Code signing identities > Android keystores
+      android_signing:
+        - noklyr_upload_keystore
+      # Dans Codemagic : Environment variables > groupe `google_play`
+      # contenant `GCLOUD_SERVICE_ACCOUNT_CREDENTIALS` (JSON du compte de service Play Console)
+      groups:
+        - google_play
+      vars:
+        PACKAGE_NAME: "com.noklyr.app"
+    cache:
+      cache_paths:
+        - $HOME/.pub-cache
+        - $HOME/.gradle/caches
+        - $CM_BUILD_DIR/apps/mobile/android/app/libs
+    scripts:
+      - name: Verify Android release signing configuration
+        script: |
+          if [ -z "${CM_KEYSTORE_PATH:-}" ] || [ ! -f "${CM_KEYSTORE_PATH:-}" ] || [ -z "${CM_KEY_ALIAS:-}" ] || [ -z "${CM_KEYSTORE_PASSWORD:-}" ] || [ -z "${CM_KEY_PASSWORD:-}" ]; then
+            echo "ERROR: Android release keystore missing. Upload 'noklyr_upload_keystore' in Codemagic Code signing identities." >&2
+            exit 1
+          fi
+      - name: Configure Android SDK and CI Gradle memory
+        script: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
+          # `linux_x2` dispose de 8 Go de RAM au total : on borne la heap Gradle
+          # (localement réglée à 8 Go) pour éviter tout OOM pendant R8 / CMake.
+          sed -i 's/-Xmx8G/-Xmx4G/; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1536m/' android/gradle.properties
+      - name: Fetch Flutter packages
+        script: |
+          flutter pub get
+      - name: Compute next Google Play build number
+        script: |
+          set -e
+          if [ -z "${GCLOUD_SERVICE_ACCOUNT_CREDENTIALS:-}" ]; then
+            echo "ERROR: GCLOUD_SERVICE_ACCOUNT_CREDENTIALS is missing in Codemagic group 'google_play'." >&2
+            exit 1
+          fi
+          RAW_BUILD_NUMBER=$(google-play get-latest-build-number \
+            --package-name "$PACKAGE_NAME" \
+            --credentials "$GCLOUD_SERVICE_ACCOUNT_CREDENTIALS")
+          LATEST_BUILD_NUMBER=$(printf '%s\n' "$RAW_BUILD_NUMBER" | tr -d '[:space:]')
+          if [ -z "$LATEST_BUILD_NUMBER" ]; then
+            LATEST_BUILD_NUMBER=0
+          elif ! printf '%s' "$LATEST_BUILD_NUMBER" | grep -qE '^[0-9]+$'; then
+            echo "ERROR: Unexpected Play Store build number output: '$RAW_BUILD_NUMBER'" >&2
+            exit 1
+          fi
+          CANDIDATE=$((LATEST_BUILD_NUMBER + 1))
+          MIN_PROJECT="${PROJECT_BUILD_NUMBER:-1}"
+          if [ "$CANDIDATE" -lt "$MIN_PROJECT" ]; then
+            UPDATED_BUILD_NUMBER="$MIN_PROJECT"
+          else
+            UPDATED_BUILD_NUMBER="$CANDIDATE"
+          fi
+          echo "Using build-number=$UPDATED_BUILD_NUMBER (Play Store latest=$LATEST_BUILD_NUMBER, PROJECT_BUILD_NUMBER=$MIN_PROJECT)"
+          echo "UPDATED_BUILD_NUMBER=$UPDATED_BUILD_NUMBER" >> "$CM_ENV"
+      - name: Build signed Release AAB
+        script: |
+          flutter build appbundle --release --build-number="$UPDATED_BUILD_NUMBER"
+      - name: Build signed Release APK
+        script: |
+          flutter build apk --release --build-number="$UPDATED_BUILD_NUMBER"
+    artifacts:
+      - apps/mobile/build/app/outputs/bundle/release/*.aab
+      - apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+      - apps/mobile/build/app/outputs/mapping/release/mapping.txt
+    publishing:
+      google_play:
+        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+        track: internal
+        # Passe à `false` une fois la première release publiée et l'app sortie du statut brouillon sur Play Console.
+        submit_as_draft: true
