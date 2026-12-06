@@ -1,0 +1,39 @@
+Noklyr
+Copyright (C) 2026 Jérémy Soler (garder500)
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version (SPDX-License-Identifier: AGPL-3.0-or-later). See the LICENSE
+file in the root of this repository for the full license text.
+
+--------------------------------------------------------------------------------
+Additional Permission under GNU AGPL version 3 section 7
+--------------------------------------------------------------------------------
+
+If you modify this Program, or any covered work, by linking or combining it with
+the Android SDK, AndroidX / Jetpack libraries, Google Play Services, Google ML
+Kit, Google MediaPipe / LiteRT-LM, or any non-free platform libraries required
+to build and run Noklyr on Android or iOS (or a modified version of those
+libraries), containing parts covered by the terms of their respective licenses,
+the licensors of this Program grant you additional permission to convey the
+resulting work and to distribute compiled builds through official application
+stores (including the Google Play Store) whose standard distribution terms
+apply.
+
+All obligations under the GNU Affero General Public License v3 (or later)
+continue to apply in full to Noklyr's own source code and any modifications to
+it — including Section 13 remote network interaction obligations for modified
+server components (such as `noklyr-relay`, `noklyr-mcp`, and
+`noklyr-companion`).
+
+--------------------------------------------------------------------------------
+Third-Party Components
+--------------------------------------------------------------------------------
+
+Noklyr bundles or depends on third-party open-source software under their
+respective licenses, including:
+- Flutter & Dart SDK (BSD-3-Clause)
+- sherpa-onnx (Apache-2.0)
+- Rust crates and Dart/Flutter packages declared in `server/*/Cargo.toml` and
+  `apps/mobile/pubspec.yaml`

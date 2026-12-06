@@ -69,3 +69,9 @@ cargo run -- serve --stdio
 - [Architecture](docs/architecture.md)
 - [Security & Sync Protocol](docs/security-sync-protocol.md)
 - [Roadmap](docs/roadmap.md)
+
+## License
+
+Noklyr is free and open-source software licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [`LICENSE`](LICENSE).
+
+An additional permission under GNU AGPLv3 Section 7 is granted in [`NOTICE`](NOTICE) to allow linking and distributing builds with Android / iOS platform SDKs, Google Play Services, Google ML Kit, and Google MediaPipe / LiteRT-LM via official app stores (such as Google Play Store).
