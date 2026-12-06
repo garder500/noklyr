@@ -28,6 +28,46 @@ class ThinkingTraceEntry {
   final String text;
 }
 
+/// One chronological step of an assistant turn: a thinking trace, an
+/// intermediate assistant note, a tool call, or a decided approval. Each step
+/// is rendered as its own independently collapsible card.
+sealed class TurnStep {
+  const TurnStep({required this.key});
+
+  /// Stable identity of the step within its turn (used for expansion state).
+  final String key;
+}
+
+class ThinkingTurnStep extends TurnStep {
+  const ThinkingTurnStep({
+    required super.key,
+    required this.stepId,
+    required this.text,
+    this.isLive = false,
+  });
+
+  final String stepId;
+  final String text;
+
+  /// True for the reasoning currently streaming (not yet persisted).
+  final bool isLive;
+}
+
+class NoteTurnStep extends TurnStep {
+  const NoteTurnStep({required super.key, required this.message});
+  final AgentMessage message;
+}
+
+class ToolTurnStep extends TurnStep {
+  const ToolTurnStep({required super.key, required this.message});
+  final AgentMessage message;
+}
+
+class ApprovalTurnStep extends TurnStep {
+  const ApprovalTurnStep({required super.key, required this.message});
+  final AgentMessage message;
+}
+
 /// All steps (thinking, intermediate assistant notes, tool calls, approvals,
 /// and the prominent final assistant response) grouped into one visual turn.
 class AssistantTurnTimelineItem extends ChatTimelineItem {
@@ -38,6 +78,7 @@ class AssistantTurnTimelineItem extends ChatTimelineItem {
     this.toolRows = const [],
     this.pendingApprovals = const [],
     this.decidedApprovals = const [],
+    this.steps = const [],
     this.finalAssistantMessage,
     this.isActive = false,
     this.liveThinkingText,
@@ -51,6 +92,11 @@ class AssistantTurnTimelineItem extends ChatTimelineItem {
   final List<AgentMessage> toolRows;
   final List<AgentMessage> pendingApprovals;
   final List<AgentMessage> decidedApprovals;
+
+  /// Chronological steps of the turn (thinking, notes, tool calls, decided
+  /// approvals). Empty for turns built by hand: [timelineSteps] then rebuilds
+  /// an order from the flat lists.
+  final List<TurnStep> steps;
   final AgentMessage? finalAssistantMessage;
   final bool isActive;
   final String? liveThinkingText;
@@ -64,6 +110,33 @@ class AssistantTurnTimelineItem extends ChatTimelineItem {
       intermediateMessages.isNotEmpty ||
       toolRows.isNotEmpty ||
       decidedApprovals.isNotEmpty;
+
+  /// Steps to render, in chronological order. Falls back to the flat lists
+  /// (thinking first, then notes, tools and decided approvals) when the item
+  /// was not produced by [TurnTimelineGrouper.group].
+  List<TurnStep> get timelineSteps {
+    if (steps.isNotEmpty) return steps;
+    final rebuilt = <TurnStep>[];
+    for (var i = 0; i < thinkingEntries.length; i++) {
+      rebuilt.add(
+        ThinkingTurnStep(
+          key: 'thinking:$i',
+          stepId: thinkingEntries[i].stepId,
+          text: thinkingEntries[i].text,
+        ),
+      );
+    }
+    for (final m in intermediateMessages) {
+      rebuilt.add(NoteTurnStep(key: 'note:${m.id}', message: m));
+    }
+    for (final m in toolRows) {
+      rebuilt.add(ToolTurnStep(key: 'tool:${m.id}', message: m));
+    }
+    for (final m in decidedApprovals) {
+      rebuilt.add(ApprovalTurnStep(key: 'approval:${m.id}', message: m));
+    }
+    return rebuilt;
+  }
 
   /// Count of logical tool actions executed (counting Code Mode sub-calls if >0,
   /// else raw tool rows).
@@ -176,6 +249,7 @@ class TurnTimelineGrouper {
     final decidedApprovals = <AgentMessage>[];
     final thinkingEntries = <ThinkingTraceEntry>[];
     final seenThinking = <String>{};
+    final steps = <TurnStep>[];
 
     void recordThinking(AgentMessage m) {
       final text = extractReasoningText(m.reasoningJson);
@@ -184,6 +258,13 @@ class TurnTimelineGrouper {
       if (seenThinking.add(key)) {
         thinkingEntries.add(
           ThinkingTraceEntry(stepId: m.stepId ?? m.id, text: text.trim()),
+        );
+        steps.add(
+          ThinkingTurnStep(
+            key: 'thinking:${thinkingEntries.length - 1}',
+            stepId: m.stepId ?? m.id,
+            text: text.trim(),
+          ),
         );
       }
     }
@@ -197,14 +278,18 @@ class TurnTimelineGrouper {
           if (identical(m, finalAssistant)) break;
           if (m.content.trim().isNotEmpty) {
             intermediateMessages.add(m);
+            steps.add(NoteTurnStep(key: 'note:${m.id}', message: m));
           }
         case AgentMessageRole.tool:
           toolRows.add(m);
+          steps.add(ToolTurnStep(key: 'tool:${m.id}', message: m));
         case AgentMessageRole.approval:
           if (m.approvalStatus == ApprovalStatus.pending) {
+            // Pending approvals stay their own prominent interactive card.
             pendingApprovals.add(m);
           } else {
             decidedApprovals.add(m);
+            steps.add(ApprovalTurnStep(key: 'approval:${m.id}', message: m));
           }
         case AgentMessageRole.user:
         case AgentMessageRole.compaction:
@@ -248,6 +333,7 @@ class TurnTimelineGrouper {
       toolRows: toolRows,
       pendingApprovals: pendingApprovals,
       decidedApprovals: decidedApprovals,
+      steps: steps,
       finalAssistantMessage: finalAssistant,
       isActive: isActive,
       liveThinkingText: effectiveLiveThinking,

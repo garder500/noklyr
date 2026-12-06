@@ -376,6 +376,10 @@ class LocalToolsRegistry {
         'noklyr_delete_snippet' => _execDeleteSnippet(args),
         'noklyr_save_key' => _execSaveKey(args),
         'noklyr_delete_key' => _execDeleteKey(args),
+        'noklyr_list_ssh_groups' => _execListSshGroups(),
+        'noklyr_create_ssh_group' => _execCreateSshGroup(args),
+        'noklyr_update_ssh_group' => _execUpdateSshGroup(args),
+        'noklyr_delete_ssh_group' => _execDeleteSshGroup(args),
         'noklyr_create_assistant' => _execCreateAssistant(args),
         'noklyr_update_assistant' => _execUpdateAssistant(args),
         'noklyr_delete_assistant' => _execDeleteAssistant(args),
@@ -1348,6 +1352,245 @@ class LocalToolsRegistry {
             .where((e) => e.isNotEmpty)
             .toList();
 
+  // ---------------------------------------------------------------------------
+  // Lot 4.1 SSH parity helpers (proxy, forwards, env, groups, jump chain)
+  // ---------------------------------------------------------------------------
+
+  /// Integer argument with an explicit range; throws a [FormatException] whose
+  /// message is surfaced verbatim as `Error: …` (never a silent success).
+  int _intArg(
+    Object? raw,
+    String field, {
+    required int fallback,
+    int min = 0,
+    int? max,
+  }) {
+    if (raw == null || raw.toString().trim().isEmpty) return fallback;
+    final value = raw is int ? raw : int.tryParse(raw.toString().trim());
+    if (value == null) {
+      throw FormatException('$field must be an integer (got "$raw").');
+    }
+    if (value < min || (max != null && value > max)) {
+      throw FormatException(
+        max == null
+            ? '$field must be ≥ $min (got $value).'
+            : '$field must be between $min and $max (got $value).',
+      );
+    }
+    return value;
+  }
+
+  /// Optional TCP port: null when absent, 1..65535 when present.
+  int? _portArg(Object? raw, String field) =>
+      (raw == null || raw.toString().trim().isEmpty)
+      ? null
+      : _intArg(raw, field, fallback: 1, min: 1, max: 65535);
+
+  bool _boolArg(Object? raw, String field, {required bool fallback}) {
+    if (raw == null) return fallback;
+    if (raw is bool) return raw;
+    final text = raw.toString().trim().toLowerCase();
+    if (text == 'true' || text == '1' || text == 'yes') return true;
+    if (text == 'false' || text == '0' || text == 'no') return false;
+    throw FormatException('$field must be a boolean (got "$raw").');
+  }
+
+  /// Proxy object → [SshProxyConfig]; `kind: none` yields null (no proxy).
+  SshProxyConfig? _parseProxyArg(Object? raw) {
+    if (raw == null) return null;
+    if (raw is! Map) {
+      throw const FormatException(
+        '"proxy" must be an object {kind, host, port, username, password}.',
+      );
+    }
+    final kindRaw = (raw['kind'] ?? 'none').toString().trim().toLowerCase();
+    final kind = switch (kindRaw) {
+      'none' || '' => SshProxyKind.none,
+      'http' || 'https' => SshProxyKind.http,
+      'socks5' || 'socks' || 'socks_5' => SshProxyKind.socks5,
+      _ => throw FormatException(
+        'unknown proxy kind "$kindRaw" (expected none, http or socks5).',
+      ),
+    };
+    if (kind == SshProxyKind.none) return null;
+    final host = (raw['host'] ?? '').toString().trim();
+    if (host.isEmpty) {
+      throw FormatException(
+        'proxy kind ${kind.name} requires a non-empty "host".',
+      );
+    }
+    final username = (raw['username'] ?? '').toString().trim();
+    return SshProxyConfig(
+      kind: kind,
+      host: host,
+      port: _portArg(raw['port'], 'proxy.port'),
+      username: username.isEmpty ? null : username,
+      password: raw['password']?.toString(),
+    );
+  }
+
+  /// Forwards list → [SshPortForward]s. `dynamic` ignores any target.
+  List<SshPortForward> _parseForwardsArg(Object? raw) {
+    if (raw == null) return const [];
+    if (raw is! List) {
+      throw const FormatException('"forwards" must be a list of objects.');
+    }
+    final out = <SshPortForward>[];
+    for (var i = 0; i < raw.length; i++) {
+      final item = raw[i];
+      if (item is! Map) {
+        throw FormatException('forwards[$i] must be an object.');
+      }
+      final typeRaw = (item['type'] ?? 'local').toString().trim().toLowerCase();
+      final type = switch (typeRaw) {
+        'local' || 'l' => SshForwardType.local,
+        'remote' || 'r' => SshForwardType.remote,
+        'dynamic' || 'd' || 'socks' || 'socks5' => SshForwardType.dynamic,
+        _ => throw FormatException(
+          'forwards[$i].type must be local, remote or dynamic '
+          '(got "$typeRaw").',
+        ),
+      };
+      final bindHost = (item['bind_host'] ?? '127.0.0.1').toString().trim();
+      if (bindHost.isEmpty) {
+        throw FormatException('forwards[$i].bind_host must not be empty.');
+      }
+      final bindPort = _portArg(item['bind_port'], 'forwards[$i].bind_port');
+      if (bindPort == null) {
+        throw FormatException('forwards[$i].bind_port is required (1..65535).');
+      }
+      final enabled = _boolArg(
+        item['enabled'],
+        'forwards[$i].enabled',
+        fallback: true,
+      );
+      if (type == SshForwardType.dynamic) {
+        out.add(
+          SshPortForward(
+            type: type,
+            bindHost: bindHost,
+            bindPort: bindPort,
+            enabled: enabled,
+          ),
+        );
+        continue;
+      }
+      final targetHost = (item['target_host'] ?? 'localhost').toString().trim();
+      if (targetHost.isEmpty) {
+        throw FormatException(
+          'forwards[$i].target_host must not be empty for ${type.name} '
+          'forwards.',
+        );
+      }
+      final targetPort = _portArg(
+        item['target_port'],
+        'forwards[$i].target_port',
+      );
+      out.add(
+        SshPortForward(
+          type: type,
+          bindHost: bindHost,
+          bindPort: bindPort,
+          targetHost: targetHost,
+          targetPort: targetPort ?? bindPort,
+          enabled: enabled,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Map<String, String> _parseEnvArg(Object? raw) {
+    if (raw == null) return const {};
+    if (raw is! Map) {
+      throw const FormatException(
+        '"env" must be an object of key → string value.',
+      );
+    }
+    final out = <String, String>{};
+    raw.forEach((key, value) {
+      final name = key.toString().trim();
+      if (name.isEmpty) {
+        throw const FormatException('"env" keys must not be empty.');
+      }
+      if (value == null) {
+        throw FormatException('env["$name"] must be a string.');
+      }
+      out[name] = value.toString();
+    });
+    return out;
+  }
+
+  List<String> _parseRefListArg(Object? raw, String field) {
+    if (raw == null) return const [];
+    if (raw is! List) {
+      throw FormatException('"$field" must be a list of node ids or labels.');
+    }
+    return raw
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  /// Parse + validate every Lot 4.1 field of an add/update node call.
+  _SshNodeExtras _parseNodeExtras(Map<String, dynamic> args) {
+    final rawAuth = (_argString(args, 'auth_kind') ?? _argString(args, 'auth'))
+        ?.toLowerCase()
+        .replaceAll('-', '_');
+    String? auth;
+    if (rawAuth != null && rawAuth.isNotEmpty) {
+      auth = switch (rawAuth) {
+        'key' || 'ssh_key' || 'publickey' => 'key',
+        'password' || 'pass' => 'password',
+        'keyboard_interactive' || 'keyboardinteractive' => 'keyboard_interactive',
+        'ed25519' || 'ed25519key' || 'ed25519_key' => 'ed25519_key',
+        'rsa' || 'rsakey' || 'rsa_key' => 'rsa_key',
+        _ => throw FormatException(
+          'unknown auth kind "$rawAuth" (expected key, password, '
+          'keyboard_interactive, ed25519 or rsa).',
+        ),
+      };
+    }
+    final termType = _argString(args, 'term_type');
+    return _SshNodeExtras(
+      auth: auth,
+      groupRef: _argString(args, 'group'),
+      proxy: _parseProxyArg(args['proxy']),
+      forwards: _parseForwardsArg(args['forwards']),
+      env: _parseEnvArg(args['env']),
+      jumpChainRefs: _parseRefListArg(args['jump_chain'], 'jump_chain'),
+      startCommand: args.containsKey('start_command')
+          ? _argString(args, 'start_command')
+          : null,
+      hasStartCommand: args.containsKey('start_command'),
+      termType: (termType == null || termType.isEmpty) ? null : termType,
+      keepAliveSeconds: args.containsKey('keep_alive_seconds')
+          ? _intArg(
+              args['keep_alive_seconds'],
+              'keep_alive_seconds',
+              fallback: 30,
+              min: 0,
+            )
+          : null,
+      connectTimeoutSeconds: args.containsKey('connect_timeout_seconds')
+          ? _intArg(
+              args['connect_timeout_seconds'],
+              'connect_timeout_seconds',
+              fallback: 15,
+              min: 1,
+              max: 3600,
+            )
+          : null,
+      agentForwarding: args.containsKey('agent_forwarding')
+          ? _boolArg(args['agent_forwarding'], 'agent_forwarding', fallback: false)
+          : null,
+      extraPassword: args.containsKey('extra_password')
+          ? _argString(args, 'extra_password')
+          : null,
+      hasExtraPassword: args.containsKey('extra_password'),
+    );
+  }
+
   /// Resolve an SSH key by id, exact label, or unique partial label. An empty
   /// reference keeps the historic behaviour (first key in the vault).
   Future<SshKeyRecord?> _resolveKeyRef(String? ref) async {
@@ -1384,6 +1627,23 @@ class LocalToolsRegistry {
     return partial.length == 1 ? partial.first.id : null;
   }
 
+  /// Resolve an SSH group/folder by id, exact name or unique partial name.
+  Future<SshGroup?> _resolveGroupRef(String? ref) async {
+    final needle = (ref ?? '').trim();
+    if (needle.isEmpty) return null;
+    final groups = await nodesRepository.listGroups();
+    for (final g in groups) {
+      if (g.id == needle) return g;
+    }
+    final lower = needle.toLowerCase();
+    final exact = groups.where((g) => g.name.toLowerCase() == lower).toList();
+    if (exact.length == 1) return exact.first;
+    final partial = groups
+        .where((g) => g.name.toLowerCase().contains(lower))
+        .toList();
+    return partial.length == 1 ? partial.first : null;
+  }
+
   SshAccessMode _parseAccessMode(String? raw) =>
       switch ((raw ?? '').trim().toLowerCase()) {
         'bastion' || 'jump' || 'jump_host' => SshAccessMode.bastion,
@@ -1413,7 +1673,8 @@ class LocalToolsRegistry {
   }
 
   /// Create an SSH node with the same reach as the manual form: key selection,
-  /// password, jump host, access mode, tunnel port and MCP sharing.
+  /// password, jump host/chain, access mode, tunnel port, group, proxy,
+  /// forwards, env, terminal settings and MCP sharing.
   Future<String> _execAddNode(Map<String, dynamic> args) async {
     String label = _argString(args, 'label') ?? '';
     String host = _argString(args, 'host') ?? '';
@@ -1435,8 +1696,15 @@ class LocalToolsRegistry {
     if (username.isEmpty) username = 'root';
     if (label.isEmpty) label = host;
 
+    final _SshNodeExtras extras;
+    try {
+      extras = _parseNodeExtras(args);
+    } on FormatException catch (e) {
+      return 'Error: ${e.message} Nothing was created.';
+    }
+
     final tags = _parseTags(args['tags']);
-    final authRaw = _argString(args, 'auth')?.toLowerCase();
+    final authRaw = extras.auth;
     final passwordArg = _argString(args, 'password') ?? '';
     final keyRef = _argString(args, 'key');
     final key = await _resolveKeyRef(keyRef);
@@ -1452,6 +1720,22 @@ class LocalToolsRegistry {
       }
       authKind = SshAuthKind.password;
       password = passwordArg;
+    } else if (authRaw == 'keyboard_interactive') {
+      authKind = SshAuthKind.keyboardInteractive;
+      sshKeyId = null;
+      password = passwordArg.isEmpty ? null : passwordArg;
+    } else if (authRaw == 'ed25519_key' || authRaw == 'rsa_key') {
+      if (key == null) {
+        return keyRef == null || keyRef.isEmpty
+            ? 'Error: no SSH key in the vault. Import one with '
+                  'noklyr_save_key, or pass "auth":"password" + "password". '
+                  'Nothing was created.'
+            : 'Error: unknown SSH key "$keyRef". Nothing was created.';
+      }
+      authKind = authRaw == 'rsa_key'
+          ? SshAuthKind.rsaKey
+          : SshAuthKind.ed25519Key;
+      sshKeyId = key.id;
     } else {
       if (key == null) {
         return keyRef == null || keyRef.isEmpty
@@ -1462,6 +1746,30 @@ class LocalToolsRegistry {
       }
       authKind = _authKindForKey(key);
       sshKeyId = key.id;
+    }
+
+    // Group/folder (id, exact name or unique partial name).
+    String? groupId;
+    final groupRef = extras.groupRef;
+    if (groupRef != null && groupRef.isNotEmpty) {
+      final group = await _resolveGroupRef(groupRef);
+      if (group == null) {
+        return 'Error: unknown SSH group "$groupRef". Nothing was created.';
+      }
+      groupId = group.id;
+    }
+
+    // Ordered multi-hop bastion chain.
+    final jumpChain = <String>[];
+    for (final ref in extras.jumpChainRefs) {
+      final hopId = await _resolveNodeRef(ref);
+      if (hopId == null) {
+        return 'Error: unknown jump chain node "$ref". Nothing was created.';
+      }
+      if (jumpChain.contains(hopId)) {
+        return 'Error: jump_chain lists "$ref" twice. Nothing was created.';
+      }
+      jumpChain.add(hopId);
     }
 
     final accessMode = _parseAccessMode(_argString(args, 'access_mode'));
@@ -1489,6 +1797,9 @@ class LocalToolsRegistry {
     );
     final execPolicy = _parseToolPolicy(_argString(args, 'mcp_exec_policy'));
 
+    final startCommand = extras.startCommand;
+    final extraPassword = extras.extraPassword;
+
     var created = await nodesRepository.createNode(
       label: label,
       host: host,
@@ -1501,6 +1812,21 @@ class LocalToolsRegistry {
       accessMode: accessMode,
       jumpHostNodeId: jumpHostNodeId,
       tunnelRemotePort: tunnelRemotePort,
+      groupId: groupId,
+      jumpChainNodeIds: jumpChain,
+      proxy: extras.proxy,
+      forwards: extras.forwards,
+      env: extras.env,
+      startCommand: (startCommand == null || startCommand.isEmpty)
+          ? null
+          : startCommand,
+      termType: extras.termType ?? 'xterm-256color',
+      keepAliveSeconds: extras.keepAliveSeconds ?? 30,
+      connectTimeoutSeconds: extras.connectTimeoutSeconds ?? 15,
+      agentForwarding: extras.agentForwarding ?? false,
+      extraPassword: (extraPassword == null || extraPassword.isEmpty)
+          ? null
+          : extraPassword,
     );
 
     if (shareRaw != null || readonlyPolicy != null || execPolicy != null) {
@@ -1525,6 +1851,24 @@ class LocalToolsRegistry {
       'tunnel_remote_port': created.tunnelRemotePort,
       'tags': created.tags,
       'share_with_mcp': created.shareWithMcp,
+      'group_id': created.groupId,
+      'jump_chain': created.jumpChainNodeIds,
+      'proxy': created.hasProxy
+          ? {
+              'kind': created.proxy!.kind.name,
+              'host': created.proxy!.host,
+              'port': created.proxy!.port,
+              'username': created.proxy!.username,
+            }
+          : null,
+      'forwards': created.forwards.map((f) => f.toJson()).toList(),
+      'env': created.env,
+      'start_command': created.startCommand,
+      'term_type': created.termType,
+      'keep_alive_seconds': created.keepAliveSeconds,
+      'connect_timeout_seconds': created.connectTimeoutSeconds,
+      'agent_forwarding': created.agentForwarding,
+      'has_extra_password': (created.extraPassword ?? '').isNotEmpty,
     });
   }
 
@@ -1553,11 +1897,18 @@ class LocalToolsRegistry {
         ? _parseTags(args['tags'])
         : existing.tags;
 
+    final _SshNodeExtras extras;
+    try {
+      extras = _parseNodeExtras(args);
+    } on FormatException catch (e) {
+      return 'Error: ${e.message} Nothing changed.';
+    }
+
     var authKind = existing.authKind;
     String? sshKeyId = existing.sshKeyId;
     String? password = existing.password;
 
-    final authRaw = _argString(args, 'auth')?.toLowerCase();
+    final authRaw = extras.auth;
     final passwordArg = _argString(args, 'password');
     final keyRef = _argString(args, 'key');
 
@@ -1570,6 +1921,30 @@ class LocalToolsRegistry {
       authKind = SshAuthKind.password;
       sshKeyId = null;
       password = next;
+    } else if (authRaw == 'keyboard_interactive') {
+      authKind = SshAuthKind.keyboardInteractive;
+      sshKeyId = null;
+      password = (passwordArg ?? '').isNotEmpty ? passwordArg : null;
+    } else if (authRaw == 'ed25519_key' || authRaw == 'rsa_key') {
+      final key = await _resolveKeyRef(keyRef);
+      if (key == null) {
+        return keyRef == null || keyRef.isEmpty
+            ? 'Error: no SSH key in the vault. Nothing changed.'
+            : 'Error: unknown SSH key "$keyRef". Nothing changed.';
+      }
+      authKind = authRaw == 'rsa_key'
+          ? SshAuthKind.rsaKey
+          : SshAuthKind.ed25519Key;
+      sshKeyId = key.id;
+      password = null;
+    } else if (authRaw == 'key' && (keyRef == null || keyRef.isEmpty)) {
+      final key = await _resolveKeyRef(null);
+      if (key == null) {
+        return 'Error: no SSH key in the vault. Nothing changed.';
+      }
+      authKind = _authKindForKey(key);
+      sshKeyId = key.id;
+      password = null;
     } else if (keyRef != null && keyRef.isNotEmpty) {
       final key = await _resolveKeyRef(keyRef);
       if (key == null) {
@@ -1582,6 +1957,38 @@ class LocalToolsRegistry {
       authKind = SshAuthKind.password;
       sshKeyId = null;
       password = passwordArg;
+    }
+
+    // Group/folder; an explicitly empty "group" detaches the node.
+    String? groupId = existing.groupId;
+    if (args.containsKey('group')) {
+      final groupRef = extras.groupRef;
+      if (groupRef == null || groupRef.isEmpty) {
+        groupId = null;
+      } else {
+        final group = await _resolveGroupRef(groupRef);
+        if (group == null) {
+          return 'Error: unknown SSH group "$groupRef". Nothing changed.';
+        }
+        groupId = group.id;
+      }
+    }
+
+    // Ordered multi-hop bastion chain; an empty list clears it.
+    var jumpChain = existing.jumpChainNodeIds;
+    if (args.containsKey('jump_chain')) {
+      final resolved = <String>[];
+      for (final ref in extras.jumpChainRefs) {
+        final hopId = await _resolveNodeRef(ref);
+        if (hopId == null) {
+          return 'Error: unknown jump chain node "$ref". Nothing changed.';
+        }
+        if (resolved.contains(hopId)) {
+          return 'Error: jump_chain lists "$ref" twice. Nothing changed.';
+        }
+        resolved.add(hopId);
+      }
+      jumpChain = resolved;
     }
 
     final accessMode = args.containsKey('access_mode')
@@ -1614,6 +2021,9 @@ class LocalToolsRegistry {
     );
     final execPolicy = _parseToolPolicy(_argString(args, 'mcp_exec_policy'));
 
+    final rawStart = extras.startCommand;
+    final rawExtraPassword = extras.extraPassword;
+
     final updated = SshNode(
       id: existing.id,
       label: (label == null || label.isEmpty) ? existing.label : label,
@@ -1635,6 +2045,28 @@ class LocalToolsRegistry {
       accessMode: accessMode,
       jumpHostNodeId: jumpHostNodeId,
       tunnelRemotePort: tunnelRemotePort,
+      groupId: groupId,
+      jumpChainNodeIds: jumpChain,
+      proxy: args.containsKey('proxy') ? extras.proxy : existing.proxy,
+      forwards: args.containsKey('forwards')
+          ? extras.forwards
+          : existing.forwards,
+      env: args.containsKey('env')
+          ? {...existing.env, ...extras.env}
+          : existing.env,
+      startCommand: extras.hasStartCommand
+          ? ((rawStart == null || rawStart.isEmpty) ? null : rawStart)
+          : existing.startCommand,
+      termType: extras.termType ?? existing.termType,
+      keepAliveSeconds: extras.keepAliveSeconds ?? existing.keepAliveSeconds,
+      connectTimeoutSeconds:
+          extras.connectTimeoutSeconds ?? existing.connectTimeoutSeconds,
+      agentForwarding: extras.agentForwarding ?? existing.agentForwarding,
+      extraPassword: extras.hasExtraPassword
+          ? ((rawExtraPassword == null || rawExtraPassword.isEmpty)
+                ? null
+                : rawExtraPassword)
+          : existing.extraPassword,
       createdAt: existing.createdAt,
     );
     await nodesRepository.updateNode(updated);
@@ -1650,6 +2082,24 @@ class LocalToolsRegistry {
       'tunnel_remote_port': updated.tunnelRemotePort,
       'tags': updated.tags,
       'share_with_mcp': updated.shareWithMcp,
+      'group_id': updated.groupId,
+      'jump_chain': updated.jumpChainNodeIds,
+      'proxy': updated.hasProxy
+          ? {
+              'kind': updated.proxy!.kind.name,
+              'host': updated.proxy!.host,
+              'port': updated.proxy!.port,
+              'username': updated.proxy!.username,
+            }
+          : null,
+      'forwards': updated.forwards.map((f) => f.toJson()).toList(),
+      'env': updated.env,
+      'start_command': updated.startCommand,
+      'term_type': updated.termType,
+      'keep_alive_seconds': updated.keepAliveSeconds,
+      'connect_timeout_seconds': updated.connectTimeoutSeconds,
+      'agent_forwarding': updated.agentForwarding,
+      'has_extra_password': (updated.extraPassword ?? '').isNotEmpty,
     });
   }
 
@@ -1709,6 +2159,267 @@ class LocalToolsRegistry {
     }
     await nodesRepository.deleteKey(key.id);
     return jsonEncode({'deleted': key.id, 'label': key.label});
+  }
+
+  // ---------------------------------------------------------------------------
+  // SSH groups/folders (delegates to NodesRepository; no duplicated logic)
+  // ---------------------------------------------------------------------------
+
+  String? _mapString(Map<dynamic, dynamic> raw, String key) {
+    final value = raw[key];
+    if (value == null) return null;
+    final text = value.toString().trim();
+    return text.isEmpty ? null : text;
+  }
+
+  /// Parse the `defaults` object of a group tool call (same keys as
+  /// [SshGroupDefaults.toJson]). Node/key references are resolved eagerly.
+  Future<SshGroupDefaults> _parseGroupDefaultsArg(Object? raw) async {
+    if (raw == null) return SshGroupDefaults.empty;
+    if (raw is! Map) {
+      throw const FormatException('"defaults" must be an object.');
+    }
+
+    final rawAuth = _mapString(raw, 'auth_kind') ??
+        _mapString(raw, 'authKind') ??
+        _mapString(raw, 'auth');
+    SshAuthKind? authKind;
+    if (rawAuth != null) {
+      authKind = switch (rawAuth.toLowerCase().replaceAll('-', '_')) {
+        'ed25519' || 'ed25519key' || 'ed25519_key' || 'key' =>
+          SshAuthKind.ed25519Key,
+        'rsa' || 'rsakey' || 'rsa_key' => SshAuthKind.rsaKey,
+        'password' => SshAuthKind.password,
+        'keyboard_interactive' || 'keyboardinteractive' =>
+          SshAuthKind.keyboardInteractive,
+        _ => throw FormatException(
+          'unknown defaults.auth_kind "$rawAuth" (expected key, password, '
+          'keyboard_interactive, ed25519 or rsa).',
+        ),
+      };
+    }
+
+    String? sshKeyId;
+    final keyRef = _mapString(raw, 'ssh_key_id');
+    if (keyRef != null) {
+      final key = await _resolveKeyRef(keyRef);
+      if (key == null) {
+        throw FormatException('unknown defaults.ssh_key_id "$keyRef".');
+      }
+      sshKeyId = key.id;
+    }
+
+    final jumpChain = <String>[];
+    for (final ref in _parseRefListArg(
+      raw['jump_chain_node_ids'] ?? raw['jump_chain'],
+      'defaults.jump_chain_node_ids',
+    )) {
+      final id = await _resolveNodeRef(ref);
+      if (id == null) {
+        throw FormatException('unknown defaults jump chain node "$ref".');
+      }
+      if (!jumpChain.contains(id)) jumpChain.add(id);
+    }
+
+    final port = raw['port'] == null
+        ? null
+        : _intArg(raw['port'], 'defaults.port', fallback: 22, min: 1, max: 65535);
+
+    return SshGroupDefaults(
+      username: _mapString(raw, 'username'),
+      authKind: authKind,
+      sshKeyId: sshKeyId,
+      port: port,
+      termType: _mapString(raw, 'term_type'),
+      keepAliveSeconds: raw['keep_alive_seconds'] == null
+          ? null
+          : _intArg(
+              raw['keep_alive_seconds'],
+              'defaults.keep_alive_seconds',
+              fallback: 30,
+              min: 0,
+            ),
+      connectTimeoutSeconds: raw['connect_timeout_seconds'] == null
+          ? null
+          : _intArg(
+              raw['connect_timeout_seconds'],
+              'defaults.connect_timeout_seconds',
+              fallback: 15,
+              min: 1,
+              max: 3600,
+            ),
+      env: _parseEnvArg(raw['env']),
+      startCommand: _mapString(raw, 'start_command'),
+      jumpChainNodeIds: jumpChain,
+      proxy: _parseProxyArg(raw['proxy']),
+      forwards: _parseForwardsArg(raw['forwards']),
+    );
+  }
+
+  Future<String> _execListSshGroups() async {
+    final groups = await nodesRepository.listGroups();
+    final nodes = await nodesRepository.listNodes();
+    final counts = <String, int>{};
+    for (final node in nodes) {
+      final groupId = node.groupId;
+      if (groupId != null && groupId.isNotEmpty) {
+        counts[groupId] = (counts[groupId] ?? 0) + 1;
+      }
+    }
+    return jsonEncode(
+      groups
+          .map(
+            (g) => {
+              'id': g.id,
+              'name': g.name,
+              'parent': g.parentId,
+              'defaults': g.defaults.toJson(),
+              'node_count': counts[g.id] ?? 0,
+            },
+          )
+          .toList(),
+    );
+  }
+
+  Future<String> _execCreateSshGroup(Map<String, dynamic> args) async {
+    final name = _argString(args, 'name') ?? '';
+    if (name.isEmpty) {
+      return 'Error: name is required. Nothing was created.';
+    }
+    final parentRef = _argString(args, 'parent');
+    String? parentId;
+    if (parentRef != null && parentRef.isNotEmpty) {
+      final parent = await _resolveGroupRef(parentRef);
+      if (parent == null) {
+        return 'Error: unknown parent group "$parentRef". Nothing was created.';
+      }
+      parentId = parent.id;
+    }
+
+    final SshGroupDefaults defaults;
+    try {
+      defaults = await _parseGroupDefaultsArg(args['defaults']);
+    } on FormatException catch (e) {
+      return 'Error: ${e.message} Nothing was created.';
+    }
+
+    try {
+      final group = await nodesRepository.createGroup(
+        name: name,
+        parentId: parentId,
+        defaults: defaults,
+      );
+      return jsonEncode({
+        'id': group.id,
+        'name': group.name,
+        'parent': group.parentId,
+        'defaults': group.defaults.toJson(),
+        'node_count': 0,
+      });
+    } on StateError catch (e) {
+      return 'Error: ${e.message} Nothing was created.';
+    }
+  }
+
+  Future<String> _execUpdateSshGroup(Map<String, dynamic> args) async {
+    final ref =
+        _argString(args, 'id_or_name') ??
+        _argString(args, 'group') ??
+        _argString(args, 'name') ??
+        '';
+    final existing = await _resolveGroupRef(ref);
+    if (existing == null) {
+      return 'Error: unknown SSH group "$ref". Nothing changed.';
+    }
+
+    var next = existing;
+    if (args.containsKey('name')) {
+      final name = _argString(args, 'name') ?? '';
+      if (name.isEmpty) {
+        return 'Error: name must not be empty. Nothing changed.';
+      }
+      next = next.copyWith(name: name);
+    }
+
+    if (args.containsKey('parent')) {
+      final parentRef = _argString(args, 'parent');
+      if (parentRef == null || parentRef.isEmpty) {
+        next = next.copyWith(clearParent: true);
+      } else {
+        final parent = await _resolveGroupRef(parentRef);
+        if (parent == null) {
+          return 'Error: unknown parent group "$parentRef". Nothing changed.';
+        }
+        if (parent.id == existing.id) {
+          return 'Error: a group cannot be its own parent. Nothing changed.';
+        }
+        next = next.copyWith(parentId: parent.id);
+      }
+    }
+
+    if (args.containsKey('sort_order')) {
+      next = next.copyWith(
+        sortOrder: _intArg(
+          args['sort_order'],
+          'sort_order',
+          fallback: existing.sortOrder,
+          min: 0,
+        ),
+      );
+    }
+
+    if (args.containsKey('defaults')) {
+      try {
+        final parsed = await _parseGroupDefaultsArg(args['defaults']);
+        next = next.copyWith(defaults: next.defaults.merge(parsed));
+      } on FormatException catch (e) {
+        return 'Error: ${e.message} Nothing changed.';
+      }
+    }
+
+    try {
+      await nodesRepository.updateGroup(next);
+    } on StateError catch (e) {
+      return 'Error: ${e.message} Nothing changed.';
+    }
+
+    final nodes = await nodesRepository.listNodes();
+    final nodeCount = nodes.where((n) => n.groupId == next.id).length;
+    return jsonEncode({
+      'id': next.id,
+      'name': next.name,
+      'parent': next.parentId,
+      'defaults': next.defaults.toJson(),
+      'node_count': nodeCount,
+    });
+  }
+
+  Future<String> _execDeleteSshGroup(Map<String, dynamic> args) async {
+    final ref =
+        _argString(args, 'id_or_name') ??
+        _argString(args, 'group') ??
+        _argString(args, 'name') ??
+        '';
+    final group = await _resolveGroupRef(ref);
+    if (group == null) {
+      return 'Error: unknown SSH group "$ref". Nothing deleted.';
+    }
+    final bool moveNodes;
+    try {
+      moveNodes = _boolArg(
+        args['move_nodes_to_parent'],
+        'move_nodes_to_parent',
+        fallback: true,
+      );
+    } on FormatException catch (e) {
+      return 'Error: ${e.message} Nothing deleted.';
+    }
+    await nodesRepository.deleteGroup(group.id, moveNodesToParent: moveNodes);
+    return jsonEncode({
+      'deleted': group.id,
+      'name': group.name,
+      'moved_to': moveNodes ? group.parentId : null,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -2215,6 +2926,75 @@ class LocalToolsRegistry {
           'snippet_name': {'type': 'string', 'description': 'Snippet name'},
         },
         'required': ['node', 'snippet_name'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_list_ssh_groups',
+      description:
+          'List SSH groups/folders with their inherited defaults and direct '
+          'node count.',
+      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_create_ssh_group',
+      description:
+          'Create an SSH group/folder. Its defaults are inherited by the nodes '
+          'it contains (nearest-wins through parent groups).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'name': {'type': 'string'},
+          'parent': {
+            'type': 'string',
+            'description': 'Parent group name or id (optional).',
+          },
+          'defaults': {
+            'type': 'object',
+            'description':
+                'Inherited defaults: username, auth_kind, ssh_key_id, port, '
+                'term_type, keep_alive_seconds, connect_timeout_seconds, env, '
+                'start_command, jump_chain_node_ids, proxy, forwards.',
+          },
+        },
+        'required': ['name'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_update_ssh_group',
+      description:
+          'Edit an SSH group/folder: name, parent (empty detaches), sort_order '
+          'or defaults (merged over the existing ones).',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_name': {'type': 'string'},
+          'name': {'type': 'string'},
+          'parent': {
+            'type': 'string',
+            'description': 'New parent group name or id; empty string detaches.',
+          },
+          'sort_order': {'type': 'integer'},
+          'defaults': {'type': 'object'},
+        },
+        'required': ['id_or_name'],
+      },
+      source: HarnessToolSource.localSsh,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_delete_ssh_group',
+      description:
+          'Delete an SSH group/folder. Nodes and subgroups are moved to its '
+          'parent unless move_nodes_to_parent is false.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'id_or_name': {'type': 'string'},
+          'move_nodes_to_parent': {'type': 'boolean'},
+        },
+        'required': ['id_or_name'],
       },
       source: HarnessToolSource.localSsh,
     ),
@@ -2768,6 +3548,92 @@ class LocalToolsRegistry {
             'enum': ['auto', 'confirm', 'deny'],
           },
           'tags': {'type': 'string', 'description': 'Comma-separated tags'},
+          'group': {
+            'type': 'string',
+            'description':
+                'SSH group/folder name or id (see noklyr_list_ssh_groups).',
+          },
+          'proxy': {
+            'type': 'object',
+            'description':
+                'Outbound proxy used before the SSH handshake. '
+                'kind=http/socks5 requires "host"; dynamic forwards ignore '
+                'their target.',
+            'properties': {
+              'kind': {
+                'type': 'string',
+                'enum': ['none', 'http', 'socks5'],
+              },
+              'host': {'type': 'string'},
+              'port': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+              'username': {'type': 'string'},
+              'password': {'type': 'string'},
+            },
+            'required': ['kind'],
+          },
+          'forwards': {
+            'type': 'array',
+            'description':
+                'Persisted port-forwarding rules opened on connect '
+                '(-L local, -R remote, -D dynamic).',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'type': {
+                  'type': 'string',
+                  'enum': ['local', 'remote', 'dynamic'],
+                },
+                'bind_host': {'type': 'string'},
+                'bind_port': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+                'target_host': {'type': 'string'},
+                'target_port': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+                'enabled': {'type': 'boolean'},
+              },
+              'required': ['type', 'bind_port'],
+            },
+          },
+          'env': {
+            'type': 'object',
+            'description': 'Extra environment variables exported remotely.',
+            'additionalProperties': {'type': 'string'},
+          },
+          'jump_chain': {
+            'type': 'array',
+            'description':
+                'Ordered multi-hop bastion chain (node ids or labels).',
+            'items': {'type': 'string'},
+          },
+          'start_command': {
+            'type': 'string',
+            'description': 'Command run right after the connection opens.',
+          },
+          'term_type': {
+            'type': 'string',
+            'description': 'TERM requested for the pty (default xterm-256color).',
+          },
+          'keep_alive_seconds': {'type': 'integer', 'minimum': 0},
+          'connect_timeout_seconds': {'type': 'integer', 'minimum': 1},
+          'agent_forwarding': {
+            'type': 'boolean',
+            'description': 'Request auth-agent-req@openssh.com forwarding.',
+          },
+          'extra_password': {
+            'type': 'string',
+            'description': 'Second secret for keyboard-interactive (OTP/2FA).',
+          },
+          'auth_kind': {
+            'type': 'string',
+            'description':
+                'Explicit credential kind. Extends "auth" with '
+                'keyboard_interactive (password-less 2FA/OTP).',
+            'enum': [
+              'key',
+              'password',
+              'keyboard_interactive',
+              'ed25519',
+              'rsa',
+            ],
+          },
         },
       },
       source: HarnessToolSource.localSsh,
@@ -2831,6 +3697,80 @@ class LocalToolsRegistry {
           'mcp_exec_policy': {
             'type': 'string',
             'enum': ['auto', 'confirm', 'deny'],
+          },
+          'group': {
+            'type': 'string',
+            'description':
+                'SSH group/folder name or id; empty string detaches the node.',
+          },
+          'proxy': {
+            'type': 'object',
+            'description':
+                'Replaces the outbound proxy. kind=none removes it.',
+            'properties': {
+              'kind': {
+                'type': 'string',
+                'enum': ['none', 'http', 'socks5'],
+              },
+              'host': {'type': 'string'},
+              'port': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+              'username': {'type': 'string'},
+              'password': {'type': 'string'},
+            },
+            'required': ['kind'],
+          },
+          'forwards': {
+            'type': 'array',
+            'description': 'Replaces the persisted -L/-R/-D rules.',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'type': {
+                  'type': 'string',
+                  'enum': ['local', 'remote', 'dynamic'],
+                },
+                'bind_host': {'type': 'string'},
+                'bind_port': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+                'target_host': {'type': 'string'},
+                'target_port': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+                'enabled': {'type': 'boolean'},
+              },
+              'required': ['type', 'bind_port'],
+            },
+          },
+          'env': {
+            'type': 'object',
+            'description': 'Environment variables merged over the existing ones.',
+            'additionalProperties': {'type': 'string'},
+          },
+          'jump_chain': {
+            'type': 'array',
+            'description':
+                'Ordered multi-hop bastion chain (node ids or labels). '
+                'An empty list clears it.',
+            'items': {'type': 'string'},
+          },
+          'start_command': {
+            'type': 'string',
+            'description': 'Empty string clears the start command.',
+          },
+          'term_type': {'type': 'string'},
+          'keep_alive_seconds': {'type': 'integer', 'minimum': 0},
+          'connect_timeout_seconds': {'type': 'integer', 'minimum': 1},
+          'agent_forwarding': {'type': 'boolean'},
+          'extra_password': {
+            'type': 'string',
+            'description': 'Empty string clears it.',
+          },
+          'auth_kind': {
+            'type': 'string',
+            'enum': [
+              'key',
+              'password',
+              'keyboard_interactive',
+              'ed25519',
+              'rsa',
+            ],
           },
         },
         'required': ['node'],
@@ -5505,3 +6445,43 @@ class LocalToolsRegistry {
     ),
   ];
 }
+
+/// Validated Lot 4.1 SSH fields extracted from a `noklyr_add_node` /
+/// `noklyr_update_node` call. Raw references (group/jump chain) stay strings
+/// here; the executors resolve them asynchronously.
+class _SshNodeExtras {
+  const _SshNodeExtras({
+    this.auth,
+    this.groupRef,
+    this.proxy,
+    this.forwards = const [],
+    this.env = const {},
+    this.jumpChainRefs = const [],
+    this.startCommand,
+    this.hasStartCommand = false,
+    this.termType,
+    this.keepAliveSeconds,
+    this.connectTimeoutSeconds,
+    this.agentForwarding,
+    this.extraPassword,
+    this.hasExtraPassword = false,
+  });
+
+  /// Normalised auth keyword: key, password, keyboard_interactive,
+  /// ed25519_key or rsa_key (null = historic default resolution).
+  final String? auth;
+  final String? groupRef;
+  final SshProxyConfig? proxy;
+  final List<SshPortForward> forwards;
+  final Map<String, String> env;
+  final List<String> jumpChainRefs;
+  final String? startCommand;
+  final bool hasStartCommand;
+  final String? termType;
+  final int? keepAliveSeconds;
+  final int? connectTimeoutSeconds;
+  final bool? agentForwarding;
+  final String? extraPassword;
+  final bool hasExtraPassword;
+}
+

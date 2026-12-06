@@ -1463,6 +1463,8 @@ class _AgentViewState extends State<AgentView> {
                                             ),
                                             turn: item,
                                             assistantName: endpoint.label,
+                                            toolExecution:
+                                                widget.viewModel.toolExecution,
                                             footerMeta:
                                                 (index ==
                                                         lastTurnWithOutputIdx &&

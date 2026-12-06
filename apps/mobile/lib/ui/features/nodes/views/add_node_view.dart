@@ -11,6 +11,10 @@ import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/tofu_dialog.dart';
+import 'package:noklyr/ui/features/nodes/widgets/ssh_advanced_settings.dart';
+
+/// Choix d'authentification proposé par la vue (3ᵉ option Termius).
+enum _AuthChoice { key, password, keyboardInteractive }
 
 /// Guided SSH Node creator & editor with minimal essential fields, inline
 /// Ed25519 key generation/PEM import, step-by-step connection diagnostics with
@@ -47,7 +51,7 @@ class _AddNodeViewState extends State<AddNodeView> {
   final _tunnelPortCtrl = TextEditingController(text: '2222');
   final _tagsCtrl = TextEditingController();
 
-  bool _usePrivateKey = true;
+  _AuthChoice _authChoice = _AuthChoice.key;
   String? _selectedKeyId;
   bool _obscurePassword = true;
   bool _showPastePem = false;
@@ -61,11 +65,17 @@ class _AddNodeViewState extends State<AddNodeView> {
   bool _showAdvancedNetwork = false;
   int _tunnelCmdTab = 0;
 
+  /// Dernier état valide émis par le panneau « Avancé » (proxy, chaîne,
+  /// redirections, env, démarrage, TERM, 2FA).
+  SshNode? _advancedNode;
+
   bool _testing = false;
   SshConnectionDiagnosticResult? _diagResult;
   String? _trustedTargetFp;
   String? _trustedJumpFp;
   bool _saving = false;
+
+  bool get _usePrivateKey => _authChoice == _AuthChoice.key;
 
   bool get _isEdit => widget.initialNode != null;
 
@@ -79,7 +89,11 @@ class _AddNodeViewState extends State<AddNodeView> {
       _hostCtrl.text = initial.host;
       _portCtrl.text = initial.port.toString();
       _userCtrl.text = initial.username;
-      _usePrivateKey = initial.authKind != SshAuthKind.password;
+      _authChoice = switch (initial.authKind) {
+        SshAuthKind.password => _AuthChoice.password,
+        SshAuthKind.keyboardInteractive => _AuthChoice.keyboardInteractive,
+        _ => _AuthChoice.key,
+      };
       _selectedKeyId = initial.sshKeyId ?? (keys.isNotEmpty ? keys.first.id : null);
       _passwordCtrl.text = initial.password ?? '';
       _accessMode = initial.accessMode;
@@ -88,9 +102,18 @@ class _AddNodeViewState extends State<AddNodeView> {
       _tagsCtrl.text = initial.tags.join(', ');
       _trustedTargetFp = initial.hostKeyFingerprint;
       _showAdvancedNetwork = initial.accessMode != SshAccessMode.direct;
+      _advancedNode = initial;
     } else if (keys.isNotEmpty) {
       _selectedKeyId = keys.first.id;
     }
+    _advancedNode ??= SshNode(
+      id: 'draft',
+      label: '',
+      host: '',
+      username: '',
+      authKind: SshAuthKind.ed25519Key,
+      createdAt: DateTime.now(),
+    );
   }
 
   @override
@@ -120,7 +143,10 @@ class _AddNodeViewState extends State<AddNodeView> {
   }
 
   SshAuthKind _resolvedAuthKind(List<SshKeyRecord> keys) {
-    if (!_usePrivateKey) return SshAuthKind.password;
+    if (_authChoice == _AuthChoice.password) return SshAuthKind.password;
+    if (_authChoice == _AuthChoice.keyboardInteractive) {
+      return SshAuthKind.keyboardInteractive;
+    }
     final key = keys.where((k) => k.id == _selectedKeyId).firstOrNull;
     if (key != null && key.algorithm.toLowerCase().contains('ed25519')) {
       return SshAuthKind.ed25519Key;
@@ -140,26 +166,35 @@ class _AddNodeViewState extends State<AddNodeView> {
         .where((t) => t.isNotEmpty)
         .toList();
     final authKind = _resolvedAuthKind(keys);
+    final base = _advancedNode ??
+        existing ??
+        SshNode(
+          id: 'draft',
+          label: '',
+          host: '',
+          username: '',
+          authKind: authKind,
+          createdAt: DateTime.now(),
+        );
 
-    return SshNode(
-      id: existing?.id ?? 'draft',
+    return base.copyWith(
       label: _deriveLabel(),
       host: _hostCtrl.text.trim(),
       port: port,
       username: _userCtrl.text.trim(),
       authKind: authKind,
       sshKeyId: _usePrivateKey ? _selectedKeyId : null,
+      clearSshKey: !_usePrivateKey,
       password: _usePrivateKey ? null : _passwordCtrl.text,
       tags: tags,
       hostKeyFingerprint: _trustedTargetFp ?? existing?.hostKeyFingerprint,
-      shareWithMcp: existing?.shareWithMcp ?? false,
-      mcpReadonlyPolicy: existing?.mcpReadonlyPolicy ?? ToolPolicy.auto,
-      mcpExecPolicy: existing?.mcpExecPolicy ?? ToolPolicy.confirm,
       accessMode: _accessMode,
       jumpHostNodeId:
           _accessMode == SshAccessMode.direct ? null : _jumpHostNodeId,
+      clearJumpHost: _accessMode == SshAccessMode.direct,
       tunnelRemotePort: tunnelPort,
-      createdAt: existing?.createdAt ?? DateTime.now(),
+      clearTunnelRemotePort: _accessMode != SshAccessMode.reverseTunnel,
+      clearGroup: false,
     );
   }
 
@@ -877,6 +912,17 @@ class _AddNodeViewState extends State<AddNodeView> {
           accessMode: draft.accessMode,
           jumpHostNodeId: draft.jumpHostNodeId,
           tunnelRemotePort: draft.tunnelRemotePort,
+          groupId: draft.groupId,
+          jumpChainNodeIds: draft.jumpChainNodeIds,
+          proxy: draft.proxy,
+          forwards: draft.forwards,
+          env: draft.env,
+          startCommand: draft.startCommand,
+          termType: draft.termType,
+          keepAliveSeconds: draft.keepAliveSeconds,
+          connectTimeoutSeconds: draft.connectTimeoutSeconds,
+          agentForwarding: draft.agentForwarding,
+          extraPassword: draft.extraPassword,
         );
         final finalNode = _trustedTargetFp != null &&
                 _trustedTargetFp!.isNotEmpty
@@ -1114,6 +1160,14 @@ class _AddNodeViewState extends State<AddNodeView> {
                   ],
                   const SizedBox(height: 12),
                   _buildAdvancedNetworkCard(context, otherNodes),
+                  const SizedBox(height: 12),
+                  SshAdvancedSettings(
+                    node: _advancedNode!.copyWith(
+                      authKind: _resolvedAuthKind(keys),
+                    ),
+                    otherNodes: otherNodes,
+                    onChanged: (draft) => _advancedNode = draft,
+                  ),
                 ],
                 ),
               ),
@@ -1141,28 +1195,58 @@ class _AddNodeViewState extends State<AddNodeView> {
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
-            child: SegmentedButton<bool>(
+            child: SegmentedButton<_AuthChoice>(
+              showSelectedIcon: false,
+              expandedInsets: EdgeInsets.zero,
               segments: const [
-                ButtonSegment<bool>(
-                  value: true,
+                ButtonSegment<_AuthChoice>(
+                  value: _AuthChoice.key,
                   icon: Icon(Icons.vpn_key_outlined, size: 16),
-                  label: Text('Clé privée'),
+                  label: Text(
+                    'Clé privée',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                ButtonSegment<bool>(
-                  value: false,
+                ButtonSegment<_AuthChoice>(
+                  value: _AuthChoice.password,
                   icon: Icon(Icons.password, size: 16),
-                  label: Text('Mot de passe'),
+                  label: Text(
+                    'Mot de passe',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                ButtonSegment<_AuthChoice>(
+                  value: _AuthChoice.keyboardInteractive,
+                  icon: Icon(Icons.keyboard_outlined, size: 16),
+                  label: Text(
+                    'Keyboard-Interactive',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
-              selected: {_usePrivateKey},
+              selected: {_authChoice},
               onSelectionChanged: (sel) {
                 setState(() {
-                  _usePrivateKey = sel.first;
+                  _authChoice = sel.first;
                   _keyActionError = null;
                 });
               },
             ),
           ),
+          if (_authChoice == _AuthChoice.keyboardInteractive) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Keyboard-Interactive : mot de passe puis code à usage unique '
+              '(OTP, RADIUS, Duo). Le 2ᵉ secret se règle dans Avancé.',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
           const SizedBox(height: 12),
           if (_usePrivateKey) ...[
             if (keys.isNotEmpty)
@@ -1339,7 +1423,9 @@ class _AddNodeViewState extends State<AddNodeView> {
               controller: _passwordCtrl,
               obscureText: _obscurePassword,
               decoration: InputDecoration(
-                labelText: 'Mot de passe SSH',
+                labelText: _authChoice == _AuthChoice.keyboardInteractive
+                    ? 'Mot de passe SSH (1ᵉʳ secret)'
+                    : 'Mot de passe SSH',
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword

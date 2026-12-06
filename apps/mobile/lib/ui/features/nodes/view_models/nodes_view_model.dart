@@ -16,6 +16,7 @@ class NodesViewModel extends ChangeNotifier {
 
   List<SshNode> _nodes = const [];
   List<SshKeyRecord> _keys = const [];
+  List<SshGroup> _groups = const [];
   final Map<String, int?> _latenciesMs = {};
 
   bool _isLoading = false;
@@ -25,6 +26,7 @@ class NodesViewModel extends ChangeNotifier {
 
   List<SshNode> get allNodes => _nodes;
   List<SshKeyRecord> get keys => _keys;
+  List<SshGroup> get groups => _groups;
   bool get isLoading => _isLoading;
   bool get isPinging => _isPinging;
   String get searchQuery => _searchQuery;
@@ -60,6 +62,7 @@ class NodesViewModel extends ChangeNotifier {
       await _repository.ensureDefaultGlobalSnippets();
       _nodes = await _repository.listNodes();
       _keys = await _repository.listKeys();
+      _groups = await _repository.listGroups();
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -69,7 +72,92 @@ class NodesViewModel extends ChangeNotifier {
   Future<void> reload() async {
     _nodes = await _repository.listNodes();
     _keys = await _repository.listKeys();
+    _groups = await _repository.listGroups();
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Groupes SSH (dossiers Termius) — CRUD & affectation
+  // ---------------------------------------------------------------------------
+
+  /// Nœuds indexés par groupe (`null` = sans groupe). Chaque liste est triée
+  /// par libellé pour un rendu stable de l'arbre.
+  Map<String?, List<SshNode>> get nodesByGroup {
+    final map = <String?, List<SshNode>>{};
+    for (final node in _nodes) {
+      map.putIfAbsent(node.groupId, () => <SshNode>[]).add(node);
+    }
+    for (final list in map.values) {
+      list.sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    }
+    return map;
+  }
+
+  List<SshNode> nodesInGroup(String? groupId, {bool directOnly = true}) {
+    if (directOnly) return nodesByGroup[groupId] ?? const [];
+    return _nodes.where((n) {
+      var cursor = n.groupId;
+      final visited = <String>{};
+      while (cursor != null && visited.add(cursor)) {
+        if (cursor == groupId) return true;
+        cursor = groupById(cursor)?.parentId;
+      }
+      return false;
+    }).toList();
+  }
+
+  SshGroup? groupById(String id) =>
+      _groups.where((g) => g.id == id).firstOrNull;
+
+  String? groupNameFor(String? groupId) =>
+      groupId == null ? null : groupById(groupId)?.name;
+
+  List<SshGroup> childrenOf(String? parentId) => _groups
+      .where((g) => g.parentId == parentId)
+      .toList()
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  /// Nombre de nœuds contenus dans [groupId] et ses sous-groupes.
+  int nodeCountFor(String groupId) =>
+      nodesInGroup(groupId, directOnly: false).length;
+
+  Future<SshGroup> createGroup(String name, {String? parentId}) async {
+    final created = await _repository.createGroup(
+      name: name,
+      parentId: parentId,
+    );
+    await reload();
+    return created;
+  }
+
+  Future<void> renameGroup(String id, String name) async {
+    final group = groupById(id);
+    if (group == null) throw StateError('Groupe SSH introuvable : $id.');
+    await _repository.updateGroup(group.copyWith(name: name.trim()));
+    await reload();
+  }
+
+  /// Met à jour un groupe complet (nom, parent, défauts hérités).
+  Future<void> updateGroup(SshGroup group) async {
+    await _repository.updateGroup(group);
+    await reload();
+  }
+
+  /// Supprime un groupe ; ses nœuds remontent au parent (ou à la racine).
+  Future<void> deleteGroup(String id, {bool moveNodesToParent = true}) async {
+    await _repository.deleteGroup(id, moveNodesToParent: moveNodesToParent);
+    await reload();
+  }
+
+  /// Affecte [nodeId] au groupe [groupId] (`null` = « Aucun »).
+  Future<void> assignNodeToGroup(String nodeId, String? groupId) async {
+    final node = _nodes.where((n) => n.id == nodeId).firstOrNull;
+    if (node == null) throw StateError('Nœud SSH introuvable : $nodeId.');
+    await _repository.updateNode(node.copyWith(
+      groupId: groupId,
+      clearGroup: groupId == null,
+    ));
+    await reload();
   }
 
   void setSearchQuery(String query) {
@@ -167,6 +255,17 @@ class NodesViewModel extends ChangeNotifier {
     SshAccessMode accessMode = SshAccessMode.direct,
     String? jumpHostNodeId,
     int? tunnelRemotePort,
+    String? groupId,
+    List<String> jumpChainNodeIds = const [],
+    SshProxyConfig? proxy,
+    List<SshPortForward> forwards = const [],
+    Map<String, String> env = const {},
+    String? startCommand,
+    String termType = 'xterm-256color',
+    int keepAliveSeconds = 30,
+    int connectTimeoutSeconds = 15,
+    bool agentForwarding = false,
+    String? extraPassword,
   }) async {
     final created = await _repository.createNode(
       label: label,
@@ -180,6 +279,17 @@ class NodesViewModel extends ChangeNotifier {
       accessMode: accessMode,
       jumpHostNodeId: jumpHostNodeId,
       tunnelRemotePort: tunnelRemotePort,
+      groupId: groupId,
+      jumpChainNodeIds: jumpChainNodeIds,
+      proxy: proxy,
+      forwards: forwards,
+      env: env,
+      startCommand: startCommand,
+      termType: termType,
+      keepAliveSeconds: keepAliveSeconds,
+      connectTimeoutSeconds: connectTimeoutSeconds,
+      agentForwarding: agentForwarding,
+      extraPassword: extraPassword,
     );
     await reload();
     return created;

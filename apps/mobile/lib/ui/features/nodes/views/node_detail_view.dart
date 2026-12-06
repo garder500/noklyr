@@ -57,6 +57,12 @@ class _NodeDetailViewState extends State<NodeDetailView> {
   SnippetExecutionResult? _lastResult;
   String? _snippetError;
 
+  /// Configuration héritée du groupe (proxy, chaîne, TERM…) affichée en
+  /// lecture seule, avec la mention « hérité de [groupe] ».
+  SshNode? _effectiveNode;
+  SshGroup? _inheritedGroup;
+  String? _inheritanceGroupId;
+
   SshNode? get _node {
     for (final n in widget.nodesViewModel.allNodes) {
       if (n.id == widget.nodeId) return n;
@@ -101,6 +107,57 @@ class _NodeDetailViewState extends State<NodeDetailView> {
     if (mounted && _livePolling) {
       setState(() => _livePolling = false);
     }
+  }
+
+  /// Résout la configuration effective (défauts du groupe, « plus proche
+  /// gagne ») une seule fois par groupe. Un cycle ne casse pas la fiche : on
+  /// retombe sur les valeurs brutes du nœud.
+  void _scheduleInheritance(SshNode node) {
+    if (_inheritanceGroupId == node.groupId) return;
+    _inheritanceGroupId = node.groupId;
+    if (node.groupId == null) {
+      _effectiveNode = node;
+      _inheritedGroup = null;
+      return;
+    }
+    () async {
+      try {
+        final effective = await widget.repository.resolveEffectiveNode(node);
+        final group = await widget.repository.getGroup(node.groupId!);
+        if (!mounted) return;
+        setState(() {
+          _effectiveNode = effective;
+          _inheritedGroup = group;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _effectiveNode = node;
+          _inheritedGroup = null;
+        });
+      }
+    }();
+  }
+
+  SshNode _effective(SshNode node) => _effectiveNode ?? node;
+
+  String _chainLabel(SshNode node) {
+    final chain = _effective(node).jumpChain;
+    if (chain.isEmpty) return 'Aucune (connexion directe)';
+    final byId = {for (final n in widget.nodesViewModel.allNodes) n.id: n};
+    return [
+      for (var i = 0; i < chain.length; i++)
+        '${i + 1}. ${byId[chain[i]]?.label ?? chain[i]}',
+    ].join('  →  ');
+  }
+
+  String _proxyLabel(SshNode node) {
+    final proxy = _effective(node).proxy;
+    if (proxy == null || !proxy.isConfigured) return 'Aucun';
+    final auth = proxy.username == null || proxy.username!.isEmpty
+        ? ''
+        : ' · ${proxy.username}';
+    return '${proxy.kind.label} ${proxy.host}:${proxy.effectivePort}$auth';
   }
 
   Future<void> _loadSnippets() async {
@@ -312,6 +369,8 @@ class _NodeDetailViewState extends State<NodeDetailView> {
             body: const Center(child: Text('Node not found')),
           );
         }
+
+        _scheduleInheritance(node);
 
         final latency = widget.nodesViewModel.latencyFor(node.id);
 
@@ -771,11 +830,232 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                   ),
                 ),
               ),
+
+              const SizedBox(height: 20),
+
+              // Configuration (proxy, chaîne, redirections, TERM, keepalive)
+              // avec la mention explicite de l'héritage de groupe.
+              Text(
+                'CONFIGURATION',
+                style: NoklyrTheme.monoStyle(context, fontSize: 10),
+              ),
+              const SizedBox(height: 8),
+              _buildConfigurationCard(context, node),
             ],
             ),
           ),
         );
       },
+    );
+  }
+  Widget _buildConfigurationCard(BuildContext context, SshNode node) {
+    final cs = Theme.of(context).colorScheme;
+    final effective = _effective(node);
+    final groupName = _inheritedGroup?.name;
+
+    bool inherited(bool condition) => groupName != null && condition;
+
+    final proxy = effective.proxy;
+    final forwards = effective.forwards;
+    final env = effective.env;
+    final start = effective.startCommand;
+    final extra = node.extraPassword ?? effective.extraPassword;
+
+    final rows = <Widget>[
+      _ConfigRow(
+        label: 'Proxy',
+        value: _proxyLabel(node),
+        inheritedFrom: inherited(
+          !(node.proxy?.isConfigured ?? false) &&
+              (proxy?.isConfigured ?? false),
+        )
+            ? groupName
+            : null,
+      ),
+      _ConfigRow(
+        label: 'Chaîne de bastions',
+        value: _chainLabel(node),
+        inheritedFrom:
+            inherited(node.jumpChain.isEmpty && effective.jumpChain.isNotEmpty)
+            ? groupName
+            : null,
+      ),
+      _ConfigRow(
+        label: 'Redirections',
+        value: forwards.isEmpty
+            ? 'Aucune'
+            : forwards.map((f) => f.spec).join('\n'),
+        mono: true,
+        inheritedFrom:
+            inherited(node.forwards.isEmpty && effective.forwards.isNotEmpty)
+            ? groupName
+            : null,
+      ),
+      _ConfigRow(
+        label: 'TERM',
+        value: effective.termType,
+        inheritedFrom: inherited(node.termType != effective.termType)
+            ? groupName
+            : null,
+      ),
+      _ConfigRow(
+        label: 'Keepalive',
+        value: effective.keepAliveSeconds <= 0
+            ? 'désactivé'
+            : '${effective.keepAliveSeconds} s',
+        inheritedFrom:
+            inherited(node.keepAliveSeconds != effective.keepAliveSeconds)
+            ? groupName
+            : null,
+      ),
+      _ConfigRow(
+        label: 'Timeout connexion',
+        value: effective.connectTimeoutSeconds <= 0
+            ? 'illimité'
+            : '${effective.connectTimeoutSeconds} s',
+        inheritedFrom: inherited(
+          node.connectTimeoutSeconds != effective.connectTimeoutSeconds,
+        )
+            ? groupName
+            : null,
+      ),
+      if ((start ?? '').trim().isNotEmpty)
+        _ConfigRow(
+          label: 'Démarrage',
+          value: start!.trim(),
+          mono: true,
+          inheritedFrom: inherited((node.startCommand ?? '').trim().isEmpty)
+              ? groupName
+              : null,
+        ),
+      if (env.isNotEmpty)
+        _ConfigRow(
+          label: 'Env',
+          value: env.entries.map((e) => '${e.key}=${e.value}').join('  '),
+          mono: true,
+          inheritedFrom: inherited(node.env.isEmpty) ? groupName : null,
+        ),
+      _ConfigRow(
+        label: 'Agent forwarding',
+        value: effective.agentForwarding ? 'activé' : 'désactivé',
+      ),
+      if (effective.authKind == SshAuthKind.keyboardInteractive)
+        _ConfigRow(
+          label: '2ᵉ secret (2FA)',
+          value: (extra ?? '').isEmpty ? 'non défini' : 'défini',
+        ),
+    ];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (groupName != null) ...[
+              Row(
+                children: [
+                  Icon(
+                    Icons.account_tree_outlined,
+                    size: 14,
+                    color: NoklyrTheme.semantic(context).accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Hérité de « $groupName »',
+                      key: const Key('ssh-config-inherited'),
+                      style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
+                          .copyWith(
+                        color: NoklyrTheme.semantic(context).accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) Divider(height: 14, color: cs.outline),
+              rows[i],
+            ],
+            if (groupName == null && node.groupId == null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Configuration propre au nœud (aucun groupe).',
+                style: NoklyrTheme.monoStyle(context, fontSize: 9.5),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfigRow extends StatelessWidget {
+  const _ConfigRow({
+    required this.label,
+    required this.value,
+    this.mono = false,
+    this.inheritedFrom,
+  });
+
+  final String label;
+  final String value;
+  final bool mono;
+  final String? inheritedFrom;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (inheritedFrom != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: sem.accent.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    'hérité de $inheritedFrom',
+                    style: NoklyrTheme.monoStyle(context, fontSize: 8.5)
+                        .copyWith(color: sem.accent),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: mono
+                ? NoklyrTheme.monoStyle(context, fontSize: 11)
+                    .copyWith(color: cs.onSurface)
+                : Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.onSurface),
+          ),
+        ],
+      ),
     );
   }
 }

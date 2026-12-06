@@ -260,6 +260,7 @@ class AgentViewModel extends ChangeNotifier {
   void _resetPlanTracking() {
     _lastPlanPath = null;
     _pendingPlanQuestion = null;
+    _toolExecutions.clear();
   }
 
   Future<void> _reloadPendingPlanQuestion() async {
@@ -289,6 +290,11 @@ class AgentViewModel extends ChangeNotifier {
   String? _lastPlanPath;
   PlanQuestion? _pendingPlanQuestion;
 
+  /// Latest `RunToolExecution` metadata per tool call, for the chronological
+  /// timeline cards. In-memory only: after a restart the cards fall back to
+  /// what the persisted [AgentMessage] rows carry.
+  final Map<String, ToolExecutionMetadata> _toolExecutions = {};
+
   /// Remote gateway (WS) turn subscription; harness runs go through _engine.
   StreamSubscription<AgentStreamEvent>? _activeSub;
 
@@ -311,6 +317,10 @@ class AgentViewModel extends ChangeNotifier {
 
   /// Written plan file awaiting approval, or `null` when there is none.
   String? get lastPlanPath => _lastPlanPath;
+
+  /// Structured execution metadata of a tool call, or `null` when unknown.
+  ToolExecutionMetadata? toolExecution(String? toolCallId) =>
+      toolCallId == null ? null : _toolExecutions[toolCallId];
 
   AgentEndpoint? get selectedEndpoint {
     if (_endpoints.isEmpty) return null;
@@ -1337,6 +1347,7 @@ class AgentViewModel extends ChangeNotifier {
               _backgroundService.updateStatus('Réflexion en cours…');
             }
           case RunToolExecution(:final metadata):
+            _toolExecutions[metadata.toolCallId] = metadata;
             // Plan Mode: remember the plan file the agent just wrote so the
             // "Approuver & Exécuter" bar can target it.
             final path = metadata.path;

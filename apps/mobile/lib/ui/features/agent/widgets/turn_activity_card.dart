@@ -1,16 +1,19 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:noklyr/data/harness/code_mode/code_mode_catalog.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
+import 'package:noklyr/ui/features/agent/widgets/timeline_step_card.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_timeline_grouper.dart';
 
-/// Renders one complete assistant turn:
-/// 1. Live activity & streaming `thinking` while working, auto-condensed into a
-///    compact collapsible summary bar once completed.
-/// 2. Pending interactive tool approval cards (always visible when awaiting user).
-/// 3. The prominent final assistant answer (`EditorialAssistantTurn`).
+/// Renders one complete assistant turn as a chronological list of step cards:
+/// 1. A turn header (summary + "Tout déplier" / "Tout replier" toolbar) that
+///    also expands/collapses every step when tapped.
+/// 2. One independently collapsible card per step: thinking trace, assistant
+///    note, tool call (diff / screenshot / raw output / typed error) and
+///    decided approval.
+/// 3. Pending approvals stay prominent and interactive.
+/// 4. The final assistant answer (`EditorialAssistantTurn`) remains primary.
 class TurnActivityView extends StatefulWidget {
   const TurnActivityView({
     super.key,
@@ -19,6 +22,7 @@ class TurnActivityView extends StatefulWidget {
     this.footerMeta,
     required this.onApprovalDecision,
     this.onAcceptHostKey,
+    this.toolExecution,
   });
 
   final AssistantTurnTimelineItem turn;
@@ -27,47 +31,42 @@ class TurnActivityView extends StatefulWidget {
   final void Function(AgentMessage approval, bool approved) onApprovalDecision;
   final void Function(String node, String fingerprint)? onAcceptHostKey;
 
+  /// Structured `RunToolExecution` metadata per tool call (empty after a
+  /// restart: the cards then fall back to what the message itself carries).
+  final ToolExecutionResolver? toolExecution;
+
   @override
   State<TurnActivityView> createState() => _TurnActivityViewState();
 }
 
 class _TurnActivityViewState extends State<TurnActivityView> {
-  bool _expanded = false;
-  bool _expandLiveThinking = false;
-  final _thinkingScrollCtrl = ScrollController();
+  /// Keys of the steps the user explicitly unfolded.
+  final Set<String> _expandedKeys = <String>{};
 
-  @override
-  void dispose() {
-    _thinkingScrollCtrl.dispose();
-    super.dispose();
+  /// Steps of the turn, including the reasoning still streaming (which is not
+  /// persisted yet and therefore never comes from the grouper).
+  List<TurnStep> get _steps {
+    final base = widget.turn.timelineSteps;
+    final live = widget.turn.liveThinkingText?.trim();
+    if (live == null || live.isEmpty) return base;
+    final alreadyTracked = base.any(
+      (s) => s is ThinkingTurnStep && s.text == live,
+    );
+    if (alreadyTracked) return base;
+    return [
+      ...base,
+      ThinkingTurnStep(
+        key: 'thinking:live',
+        stepId: 'live',
+        text: live,
+        isLive: true,
+      ),
+    ];
   }
 
-  @override
-  void didUpdateWidget(covariant TurnActivityView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.turn.liveThinkingText != oldWidget.turn.liveThinkingText &&
-        _thinkingScrollCtrl.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_thinkingScrollCtrl.hasClients) {
-          _thinkingScrollCtrl.jumpTo(
-            _thinkingScrollCtrl.position.maxScrollExtent,
-          );
-        }
-      });
-    }
-  }
+  String _formatDuration(int? ms) => formatStepDuration(ms);
 
-  String _formatDuration(int? ms) {
-    if (ms == null || ms <= 0) return '';
-    if (ms < 1000) return '${ms}ms';
-    if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)}s';
-    final min = ms ~/ 60000;
-    final sec = ((ms % 60000) / 1000).round();
-    return '${min}m${sec}s';
-  }
-
-  String _summaryLabel() {
-    final t = widget.turn;
+  String _summaryLabel(AssistantTurnTimelineItem t) {
     final hasThinking =
         t.thinkingEntries.isNotEmpty ||
         (t.liveThinkingText?.trim().isNotEmpty ?? false);
@@ -86,13 +85,9 @@ class _TurnActivityViewState extends State<TurnActivityView> {
     }
 
     if (hasThinking) parts.add('Réflexion');
-    if (toolCount > 0) {
-      parts.add('Outils exécutés ($toolCount)');
-    }
+    if (toolCount > 0) parts.add('Outils exécutés ($toolCount)');
     if (parts.isEmpty && t.intermediateMessages.isNotEmpty) {
-      parts.add(
-        'Étapes intermédiaires (${t.intermediateMessages.length})',
-      );
+      parts.add('Étapes intermédiaires (${t.intermediateMessages.length})');
     }
     if (parts.isEmpty && t.decidedApprovals.isNotEmpty) {
       parts.add('Approbations (${t.decidedApprovals.length})');
@@ -103,18 +98,22 @@ class _TurnActivityViewState extends State<TurnActivityView> {
     return parts.join(' · ');
   }
 
-  Widget _buildToolWidget(AgentMessage msg) {
-    if (msg.toolName == CodeModeCatalog.executeToolName) {
-      return CodeExecutionCard(key: ValueKey(msg.id), message: msg);
-    }
-    if (msg.toolName == CodeModeCatalog.searchToolName) {
-      return SearchToolsPill(key: ValueKey(msg.id), message: msg);
-    }
-    return CollapsibleToolInspector(
-      key: ValueKey(msg.id),
-      message: msg,
-      onAcceptHostKey: widget.onAcceptHostKey,
-    );
+  void _toggleStep(TurnStep step) {
+    setState(() {
+      if (!_expandedKeys.remove(step.key)) _expandedKeys.add(step.key);
+    });
+  }
+
+  void _expandAll(List<TurnStep> steps) {
+    setState(() {
+      _expandedKeys
+        ..clear()
+        ..addAll(steps.map((s) => s.key));
+    });
+  }
+
+  void _collapseAll() {
+    setState(_expandedKeys.clear);
   }
 
   @override
@@ -122,14 +121,9 @@ class _TurnActivityViewState extends State<TurnActivityView> {
     final cs = Theme.of(context).colorScheme;
     final sem = NoklyrTheme.semantic(context);
     final turn = widget.turn;
-    final hasLiveThinking =
-        turn.isActive &&
-        turn.liveThinkingText != null &&
-        turn.liveThinkingText!.trim().isNotEmpty;
-    final runningTools = [
-      for (final r in turn.toolRows)
-        if (r.toolOutput == null) r,
-    ];
+    final steps = _steps;
+    final allExpanded =
+        steps.isNotEmpty && steps.every((s) => _expandedKeys.contains(s.key));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,271 +135,115 @@ class _TurnActivityViewState extends State<TurnActivityView> {
             borderColor: turn.isActive
                 ? sem.accent.withValues(alpha: 0.4)
                 : cs.outline,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(() => _expanded = !_expanded),
-                  child: Row(
-                    children: [
-                      if (turn.isActive) ...[
-                        SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.8,
-                            color: sem.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ] else ...[
-                        Icon(
-                          turn.toolActionCount > 0
-                              ? Icons.build_circle_outlined
-                              : Icons.psychology_outlined,
-                          size: 14,
-                          color: sem.accent,
-                        ),
-                        const SizedBox(width: 7),
-                      ],
-                      Expanded(
-                        child: Text(
-                          _summaryLabel(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                              .copyWith(
-                                color: turn.isActive
-                                    ? cs.onSurface
-                                    : cs.onSurfaceVariant,
-                                fontWeight: turn.isActive
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                        ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () =>
+                  allExpanded ? _collapseAll() : _expandAll(steps),
+              child: Row(
+                children: [
+                  if (turn.isActive) ...[
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: sem.accent,
                       ),
-                      const SizedBox(width: 6),
-                      if (!turn.isActive && !_expanded)
-                        Text(
-                          'voir les détails',
+                    ),
+                    const SizedBox(width: 8),
+                  ] else ...[
+                    Icon(
+                      turn.toolActionCount > 0
+                          ? Icons.build_circle_outlined
+                          : Icons.psychology_outlined,
+                      size: 14,
+                      color: sem.accent,
+                    ),
+                    const SizedBox(width: 7),
+                  ],
+                  Expanded(
+                    child: Text(
+                      _summaryLabel(turn),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                          .copyWith(
+                            color: turn.isActive
+                                ? cs.onSurface
+                                : cs.onSurfaceVariant,
+                            fontWeight: turn.isActive
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                    ),
+                  ),
+                  if (steps.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => allExpanded
+                          ? _collapseAll()
+                          : _expandAll(steps),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          allExpanded ? 'Tout replier' : 'Tout déplier',
                           style: NoklyrTheme.monoStyle(
                             context,
                             fontSize: 10,
                           ).copyWith(color: sem.accent),
                         ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        _expanded
-                            ? Icons.keyboard_arrow_up
-                            : Icons.keyboard_arrow_down,
-                        size: 16,
-                        color: cs.onSurfaceVariant,
                       ),
-                    ],
-                  ),
-                ),
-
-                // Live streaming thinking preview while the model works.
-                if (hasLiveThinking && !_expanded) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    constraints: BoxConstraints(
-                      maxHeight: _expandLiveThinking ? 260 : 96,
                     ),
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: sem.codeBackground,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: sem.borderSubtle),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              'THINKING',
-                              style: NoklyrTheme.monoStyle(
-                                context,
-                                fontSize: 9.5,
-                              ).copyWith(
-                                color: sem.accent,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.7,
-                              ),
-                            ),
-                            const Spacer(),
-                            InkWell(
-                              onTap: () => setState(
-                                () => _expandLiveThinking = !_expandLiveThinking,
-                              ),
-                              child: Text(
-                                _expandLiveThinking ? 'réduire' : 'agrandir',
-                                style: NoklyrTheme.monoStyle(
-                                  context,
-                                  fontSize: 9.5,
-                                ).copyWith(color: cs.onSurfaceVariant),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            controller: _thinkingScrollCtrl,
-                            child: Text(
-                              turn.liveThinkingText!.trim(),
-                              style: NoklyrTheme.monoStyle(
-                                context,
-                                fontSize: 11,
-                              ).copyWith(
-                                color: cs.onSurfaceVariant,
-                                height: 1.4,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  ],
+                  Icon(
+                    allExpanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    size: 16,
+                    color: cs.onSurfaceVariant,
                   ),
                 ],
-
-                // Live executing tools shown compactly even when collapsed.
-                if (turn.isActive && !_expanded && runningTools.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  for (final r in runningTools) _buildToolWidget(r),
-                ],
-
-                // Expanded full breakdown (thinking traces, intermediate notes,
-                // decided approvals, and every executed tool).
-                if (_expanded) ...[
-                  const SizedBox(height: 10),
-                  Divider(color: cs.outline),
-                  const SizedBox(height: 8),
-                  if (turn.thinkingEntries.isNotEmpty || hasLiveThinking) ...[
-                    for (var i = 0; i < turn.thinkingEntries.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 8),
-                      _ThinkingBlock(
-                        label: turn.thinkingEntries.length > 1
-                            ? 'THINKING · ÉTAPE ${i + 1}'
-                            : 'THINKING',
-                        text: turn.thinkingEntries[i].text,
-                      ),
-                    ],
-                    if (hasLiveThinking) ...[
-                      if (turn.thinkingEntries.isNotEmpty)
-                        const SizedBox(height: 8),
-                      _ThinkingBlock(
-                        label: 'THINKING (LIVE)',
-                        text: turn.liveThinkingText!.trim(),
-                      ),
-                    ],
-                    if (turn.intermediateMessages.isNotEmpty ||
-                        turn.toolRows.isNotEmpty)
-                      const SizedBox(height: 10),
-                  ],
-                  if (turn.intermediateMessages.isNotEmpty) ...[
-                    for (final inter in turn.intermediateMessages) ...[
-                      Text(
-                        inter.content,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                  ],
-                  if (turn.toolRows.isNotEmpty) ...[
-                    for (var i = 0; i < turn.toolRows.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 6),
-                      _buildToolWidget(turn.toolRows[i]),
-                    ],
-                  ],
-                  if (turn.decidedApprovals.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    for (final app in turn.decidedApprovals) ...[
-                      EditorialApprovalInspector(
-                        key: ValueKey(app.id),
-                        message: app,
-                        onDecide: (ok) => widget.onApprovalDecision(app, ok),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                  ],
-                ],
-              ],
+              ),
             ),
           ),
-          if (turn.pendingApprovals.isNotEmpty ||
-              turn.finalAssistantMessage != null)
-            const SizedBox(height: 10),
+        ],
+
+        // Chronological, independently collapsible step cards.
+        for (final step in steps) ...[
+          const SizedBox(height: 6),
+          TimelineStepCard(
+            key: ValueKey('step_${step.key}'),
+            step: step,
+            expanded: _expandedKeys.contains(step.key),
+            onToggle: () => _toggleStep(step),
+            resolveExecution: widget.toolExecution,
+          ),
         ],
 
         // Pending approvals are always prominent and interactive.
         for (final app in turn.pendingApprovals) ...[
+          const SizedBox(height: 10),
           EditorialApprovalInspector(
             key: ValueKey(app.id),
             message: app,
             onDecide: (ok) => widget.onApprovalDecision(app, ok),
           ),
-          const SizedBox(height: 10),
         ],
 
         // Final output is the main, immediately readable element.
-        if (turn.finalAssistantMessage != null)
+        if (turn.finalAssistantMessage != null) ...[
+          const SizedBox(height: 10),
           EditorialAssistantTurn(
             message: turn.finalAssistantMessage!,
             assistantName: widget.assistantName,
             footerMeta: widget.footerMeta,
           ),
-      ],
-    );
-  }
-}
-
-class _ThinkingBlock extends StatelessWidget {
-  const _ThinkingBlock({required this.label, required this.text});
-
-  final String label;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final sem = NoklyrTheme.semantic(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: sem.codeBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: sem.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: NoklyrTheme.monoStyle(context, fontSize: 9.5).copyWith(
-              color: sem.accent,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.7,
-            ),
-          ),
-          const SizedBox(height: 5),
-          SelectableText(
-            text,
-            style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
-              color: cs.onSurfaceVariant,
-              height: 1.45,
-            ),
-          ),
         ],
-      ),
+      ],
     );
   }
 }
