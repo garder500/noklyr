@@ -73,9 +73,9 @@ workflows:
         script: |
           flutter build apk --release --build-number="$UPDATED_BUILD_NUMBER"
     artifacts:
-      - apps/mobile/build/app/outputs/bundle/release/*.aab
-      - apps/mobile/build/app/outputs/flutter-apk/app-release.apk
-      - apps/mobile/build/app/outputs/mapping/release/mapping.txt
+      - build/app/outputs/bundle/release/*.aab
+      - build/app/outputs/flutter-apk/app-release.apk
+      - build/app/outputs/mapping/release/mapping.txt
     publishing:
       google_play:
         credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
