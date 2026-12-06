@@ -22,7 +22,7 @@ class NodesViewModel extends ChangeNotifier {
   bool _isLoading = false;
   bool _isPinging = false;
   String _searchQuery = '';
-  String _selectedTag = 'All';
+  String _selectedTag = 'Tous';
 
   List<SshNode> get allNodes => _nodes;
   List<SshKeyRecord> get keys => _keys;
@@ -35,7 +35,7 @@ class NodesViewModel extends ChangeNotifier {
   int? latencyFor(String nodeId) => _latenciesMs[nodeId];
 
   List<String> get availableTags {
-    final tagSet = <String>{'All'};
+    final tagSet = <String>{'Tous'};
     for (final node in _nodes) {
       tagSet.addAll(node.tags);
     }
@@ -46,7 +46,7 @@ class NodesViewModel extends ChangeNotifier {
     final q = _searchQuery.trim().toLowerCase();
     return _nodes.where((node) {
       final matchesTag =
-          _selectedTag == 'All' || node.tags.contains(_selectedTag);
+          _selectedTag == 'Tous' || node.tags.contains(_selectedTag);
       final matchesQuery = q.isEmpty ||
           node.label.toLowerCase().contains(q) ||
           node.host.toLowerCase().contains(q) ||

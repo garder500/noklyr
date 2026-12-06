@@ -291,7 +291,7 @@ class _NodesViewState extends State<NodesView> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Nodes'),
+            title: const Text('Nœuds'),
             actions: [
               IconButton(
                 tooltip: 'Ping hosts (TCP)',
@@ -343,7 +343,7 @@ class _NodesViewState extends State<NodesView> {
                             style: NoklyrTheme.monoStyle(context, fontSize: 12)
                                 .copyWith(color: cs.onSurface),
                             decoration: InputDecoration(
-                              hintText: 'Search host, IP, or user...',
+                              hintText: 'Rechercher un hôte, une IP, un utilisateur…',
                               hintStyle:
                                   NoklyrTheme.monoStyle(context, fontSize: 12),
                               prefixIcon: const Icon(Icons.search, size: 18),

@@ -55,21 +55,36 @@ class _InfraViewState extends State<InfraView> {
               padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               child: SegmentedButton<InfraSection>(
                 showSelectedIcon: false,
+                expandedInsets: EdgeInsets.zero,
+                // Libellés compacts : « Companion » doit tenir sur une ligne
+                // à 360 dp avec les deux autres segments.
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  ),
+                ),
                 segments: const [
                   ButtonSegment(
                     value: InfraSection.ssh,
-                    icon: Icon(Icons.terminal, size: 16),
-                    label: Text('SSH'),
+                    icon: Icon(Icons.terminal, size: 14),
+                    label: Text('SSH', maxLines: 1, softWrap: false),
                   ),
                   ButtonSegment(
                     value: InfraSection.s3,
-                    icon: Icon(Icons.dns_outlined, size: 16),
-                    label: Text('S3'),
+                    icon: Icon(Icons.dns_outlined, size: 14),
+                    label: Text('S3', maxLines: 1, softWrap: false),
                   ),
                   ButtonSegment(
                     value: InfraSection.companion,
-                    icon: Icon(Icons.computer_outlined, size: 16),
-                    label: Text('Companion'),
+                    icon: Icon(Icons.computer_outlined, size: 14),
+                    label: Text(
+                      'Companion',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                    ),
                   ),
                 ],
                 selected: {_section},

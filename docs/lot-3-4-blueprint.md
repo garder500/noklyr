@@ -23,15 +23,15 @@ Tout agent qui touche ces contrats doit les **consommer**, jamais les redéfinir
 | Workstream | Contenu | État |
 | --- | --- | --- |
 | **WS-A — Lot 3.1 Mode Plan** | `plan_service`, `plan_question_repository`, `ask_user` persisté, verrou `/plans/`, fin de tour `awaitingUserInput`, `/plan <objectif>`, carte de question, CTA « Approuver & Exécuter », 4ᵉ segment | ✅ livré — `test/plan_mode_test.dart` (6), `test/plan_question_repository_test.dart` (5) |
-| **WS-B — Lot 3.2 Timeline** | cartes d'étape indépendantes + Tout déplier/replier + diff coloré / screenshot / logs / erreurs typées | ⏳ en cours |
+| **WS-B — Lot 3.2 Timeline** | cartes d'étape indépendantes + Tout déplier/replier + diff coloré / screenshot / logs / erreurs typées | ✅ livré — `test/timeline_steps_test.dart` (5) |
 | **WS-C — Lot 3.3 Navigation 4 onglets** | `Agent` · `Workspace` · `Infra` · `Réglages` + onboarding 3 étapes | ✅ livré — `test/shell_navigation_test.dart` (8), e2e `widget_test.dart` réécrit |
-| **WS-D — Lot 4.1 Socle SSH** | proxy HTTP/SOCKS5, chaîne multi-sauts, keepalive/timeout, keyboard-interactive, agent forwarding, forwarding `-L/-R/-D`, groupes + héritage, persistance | ✅ service/repo — parité outils IA ⏳ |
-| **WS-E — Lot 4.2 UI SSH** | arbre de groupes, panneaux avancés du node, explorateur SFTP, import/export `~/.ssh/config`, options terminal | ⏳ à faire |
+| **WS-D — Lot 4.1 Socle SSH** | proxy HTTP/SOCKS5, chaîne multi-sauts, keepalive/timeout, keyboard-interactive, agent forwarding, forwarding `-L/-R/-D`, groupes + héritage, persistance, **parité outils IA** | ✅ livré — `test/local_tools_ssh_test.dart` (8) |
+| **WS-E — Lot 4.2 UI SSH** | arbre de groupes, panneaux avancés du node, explorateur SFTP, import/export `~/.ssh/config` | ✅ livré — `test/ssh_nodes_ui_test.dart` (3), `ssh_config_io_test` (12), `sftp_browser_service_test` (11) |
 
 ### Ce qui a été mesuré
 
 - `flutter analyze --no-pub` : **0 issue**.
-- `flutter test` complet : **511 passed / 6 skipped**, y compris les migrations v12→v27 et les
+- `flutter test` complet : **550 passed / 6 skipped**, y compris les migrations v12→v27 et les
   simulations legacy mises à jour pour les colonnes v27.
 - Non-vacuité Mode Plan : forcer `planAccessLock()` en `unrestricted()` fait échouer **6 tests**
   (verrou, catalogue, refus `fs_write`, `ask_user`, fin de tour) ; restauration vérifiée.
