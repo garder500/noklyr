@@ -4,6 +4,12 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     working_directory: apps/mobile
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*.*.*'
+          include: true
     environment:
       # Noklyr cible Dart ^3.14.0 (Flutter 3.50+)
       flutter: stable
@@ -40,9 +46,20 @@ workflows:
       - name: Fetch Flutter packages
         script: |
           flutter pub get
-      - name: Compute next Google Play build number
+      - name: Compute version name and Google Play build number
         script: |
           set -e
+          if [ -n "${CM_TAG:-}" ] && printf '%s' "$CM_TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+'; then
+            BUILD_NAME="${CM_TAG#v}"
+          else
+            BUILD_NAME=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n 1)
+          fi
+          if [ -z "$BUILD_NAME" ]; then
+            echo "ERROR: Could not determine build-name from CM_TAG or pubspec.yaml." >&2
+            exit 1
+          fi
+          echo "Using build-name=$BUILD_NAME (CM_TAG=${CM_TAG:-<manual>})"
+          echo "BUILD_NAME=$BUILD_NAME" >> "$CM_ENV"
           if [ -z "${GCLOUD_SERVICE_ACCOUNT_CREDENTIALS:-}" ]; then
             echo "ERROR: GCLOUD_SERVICE_ACCOUNT_CREDENTIALS is missing in Codemagic group 'google_play'." >&2
             exit 1
@@ -68,10 +85,10 @@ workflows:
           echo "UPDATED_BUILD_NUMBER=$UPDATED_BUILD_NUMBER" >> "$CM_ENV"
       - name: Build signed Release AAB
         script: |
-          flutter build appbundle --release --build-number="$UPDATED_BUILD_NUMBER"
+          flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$UPDATED_BUILD_NUMBER"
       - name: Build signed Release APK
         script: |
-          flutter build apk --release --build-number="$UPDATED_BUILD_NUMBER"
+          flutter build apk --release --build-name="$BUILD_NAME" --build-number="$UPDATED_BUILD_NUMBER"
     artifacts:
       - build/app/outputs/bundle/release/*.aab
       - build/app/outputs/flutter-apk/app-release.apk
