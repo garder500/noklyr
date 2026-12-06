@@ -225,3 +225,39 @@ doit porter un `versionCode` **supérieur** (`version: 1.0.0+2` dans `apps/mobil
   cd apps/mobile && flutter build appbundle --release   # ✓ 309,9 Mo
   flutter config --jdk-dir /run/current-system/sw/lib/openjdk   # restaurer
   ```
+
+## 10. Déclaration des services de premier plan (Play Console)
+
+La console exige une justification par autorisation `FOREGROUND_SERVICE_*`. Source de vérité = le
+manifest, pas la mémoire :
+
+```bash
+grep -nE "foregroundServiceType|<service" apps/mobile/android/app/src/main/AndroidManifest.xml
+```
+
+| Autorisation | Services déclarés | Ce qu'ils font réellement | Case à cocher |
+| --- | --- | --- | --- |
+| `FOREGROUND_SERVICE_DATA_SYNC` | `AgentForegroundService`, `GameNetForegroundService` | tour d'agent IA maintenu hors premier plan (HTTP en streaming + outils) ; hôte de partie multijoueur en réseau local (HTTP + WebSocket) | **Traitement en réseau** |
+| `FOREGROUND_SERVICE_MICROPHONE` | `WakeWordService` | écoute en arrière-plan de la phrase d'activation, **optionnelle** (désactivée par défaut), notification permanente | **Entrée audio en arrière-plan** |
+
+Texte à mettre dans le champ « Autre » / description (FR) :
+
+```
+AgentForegroundService maintient un tour d'agent IA lancé par l'utilisateur (requêtes HTTP en
+streaming vers le fournisseur d'IA qu'il a configuré, exécution d'outils) lorsque l'application n'est
+plus au premier plan, avec une notification de progression permanente et une action Arrêter.
+GameNetForegroundService maintient une session multijoueur en réseau local lancée par l'utilisateur
+(serveur HTTP + WebSocket local) entre les appareils qu'il a choisis. Aucune donnée n'est envoyée à
+l'éditeur.
+```
+
+```
+WakeWordService écoute, uniquement si l'utilisateur active l'option, une phrase d'activation
+(« Hey Noklyr ») pour ouvrir l'onglet Agent. Option désactivée par défaut, notification permanente
+visible, arrêt immédiat quand elle est coupée. L'audio n'est jamais transmis à l'éditeur ; la
+reconnaissance utilise le moteur embarqué de l'appareil, sinon le service de reconnaissance du système.
+```
+
+Ne pas retirer ces autorisations pour faire disparaître la question : cela casse l'agent en
+arrière-plan et les parties multijoueurs, et Play relit l'AAB uploadé (donc un changement de manifest
+impose un nouveau build + une nouvelle piste).

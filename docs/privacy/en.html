@@ -98,6 +98,10 @@
   </table>
   <p>These transfers go to third parties <strong>you</strong> select, under their own privacy policies.
   The Noklyr developer has no access to them.</p>
+  <p><strong>Speech recognition:</strong> dictation first relies on the on-device speech engine. When
+  the device has none, the system speech recognition service (for example the one provided by Google)
+  processes the audio under its own privacy policy. In both cases the Noklyr developer never receives
+  the audio.</p>
 
   <h2>4. Android permissions and why they exist</h2>
   <p>Each permission is used only when the matching feature is invoked:</p>
@@ -105,7 +109,7 @@
     <li><strong>Internet / network state / Wi-Fi</strong>: connecting to the servers and storage you configure, local pairing.</li>
     <li><strong>Wi-Fi Direct / multicast / nearby devices</strong>: local multiplayer sessions between devices on the same network.</li>
     <li><strong>Camera</strong>: scanning pairing QR codes (PC companion, session sharing).</li>
-    <li><strong>Microphone</strong>: voice dictation to the assistant, only while you are recording.</li>
+    <li><strong>Microphone</strong>: voice dictation to the assistant, only while you are recording; and, <strong>only if you enable the wake-phrase option</strong> (off by default), background listening for that phrase, with a permanent visible notification and immediate stop when you turn it off.</li>
     <li><strong>Contacts</strong>: reading or editing a contact only when you explicitly ask the assistant to do so.</li>
     <li><strong>Calendar</strong>: reading or creating events only on explicit request.</li>
     <li><strong>Location</strong>: offline maps and showing your position, never background tracking.</li>
