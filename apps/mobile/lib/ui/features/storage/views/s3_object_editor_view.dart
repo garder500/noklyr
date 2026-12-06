@@ -138,7 +138,9 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
                   .copyWith(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
             Text(
-              widget.viewModel.selectedProfile?.bucket ?? '',
+              widget.viewModel.activeBucket ??
+                  widget.viewModel.selectedProfile?.label ??
+                  '',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
           ],

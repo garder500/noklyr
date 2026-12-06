@@ -207,6 +207,7 @@ class _ScriptedModels implements ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   }) {
     histories.add(history);
     passedTools.add(tools);

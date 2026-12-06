@@ -36,11 +36,15 @@ class McpProbeResult {
 /// - Both `application/json` and `text/event-stream` (`data: {...}`) responses
 /// - Auto-detection of server metadata, tools, and 401/OAuth auth requirements
 class ExternalMcpClient {
-  ExternalMcpClient({http.Client? httpClient, McpOAuthSession? oauth})
-    : _http = httpClient ?? http.Client(),
-      _oauthSession = oauth;
+  ExternalMcpClient({
+    http.Client? httpClient,
+    McpOAuthSession? oauth,
+    this.timeout = const Duration(seconds: 30),
+  }) : _http = httpClient ?? http.Client(),
+       _oauthSession = oauth;
 
   final http.Client _http;
+  final Duration timeout;
 
   /// Present once the app wires OAuth: it supplies the Bearer header of a
   /// connected server and renews it on expiry or on a 401/403.
@@ -254,10 +258,16 @@ class ExternalMcpClient {
       ...parseStoredHeaders(server.authHeader),
     };
     final oauth = _oauthSession;
+    String? usedOAuthToken;
     if (oauth != null && server.isOAuthConnected) {
       // A server authenticated by OAuth has no authHeader, but if one is kept
       // the freshly minted Bearer must win.
-      headers.addAll(await oauth.authHeaders(server));
+      final oauthHeaders = await oauth.authHeaders(server);
+      final authHeaderVal = oauthHeaders['Authorization'];
+      if (authHeaderVal != null && authHeaderVal.startsWith('Bearer ')) {
+        usedOAuthToken = authHeaderVal.substring('Bearer '.length);
+      }
+      headers.addAll(oauthHeaders);
     }
     if (sessionId != null && sessionId.isNotEmpty) {
       headers['Mcp-Session-Id'] = sessionId;
@@ -272,11 +282,13 @@ class ExternalMcpClient {
       payload['id'] = DateTime.now().microsecondsSinceEpoch;
     }
 
-    final response = await _http.post(
-      Uri.parse(server.url.trim()),
-      headers: headers,
-      body: jsonEncode(payload),
-    );
+    final response = await _http
+        .post(
+          Uri.parse(server.url.trim()),
+          headers: headers,
+          body: jsonEncode(payload),
+        )
+        .timeout(timeout);
 
     final rejected = response.statusCode == 401 || response.statusCode == 403;
     if (!rejected ||
@@ -285,7 +297,10 @@ class ExternalMcpClient {
         !server.isOAuthConnected) {
       return response;
     }
-    final renewed = await oauth.refreshIfRejected(server);
+    final renewed = await oauth.refreshIfRejected(
+      server,
+      failedAccessToken: usedOAuthToken,
+    );
     if (!renewed) {
       throw McpOAuthException(
         'oauth_reconnect_required',

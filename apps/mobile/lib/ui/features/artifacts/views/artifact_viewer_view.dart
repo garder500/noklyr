@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
+import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifact_editor_view.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 /// Full-screen viewer & inline editor for any [AppArtifact]
@@ -178,92 +181,14 @@ $cssVars
 
   Future<void> _editArtifact() async {
     if (_artifact.isBase64 || widget.readOnly) return;
-    final titleCtrl = TextEditingController(text: _artifact.title);
-    final descCtrl = TextEditingController(text: _artifact.description);
-    final contentCtrl = TextEditingController(text: _artifact.content);
-    String? error;
-
-    final saved = await showDialog<AppArtifact>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Modifier ${_artifact.name}'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Titre (optionnel)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Description (optionnelle)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: contentCtrl,
-                    maxLines: 10,
-                    minLines: 6,
-                    style: NoklyrTheme.monoStyle(ctx, fontSize: 11),
-                    decoration: const InputDecoration(
-                      labelText: 'Contenu',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: NoklyrTheme.monoStyle(ctx, fontSize: 10).copyWith(
-                        color: Theme.of(ctx).colorScheme.error,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  final next = await widget.repository.upsertArtifact(
-                    scope: _artifact.scope,
-                    scopeId: _artifact.scopeId,
-                    name: _artifact.name,
-                    title: titleCtrl.text,
-                    description: descCtrl.text,
-                    content: contentCtrl.text,
-                    mimeType: _artifact.mimeType,
-                    isBase64: false,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop(next);
-                } catch (e) {
-                  setDialogState(() => error = e.toString());
-                }
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
+    final saved = await Navigator.of(context).push<AppArtifact>(
+      MaterialPageRoute<AppArtifact>(
+        builder: (_) => ArtifactEditorView(
+          repository: widget.repository,
+          existing: _artifact,
         ),
       ),
     );
-    titleCtrl.dispose();
-    descCtrl.dispose();
-    contentCtrl.dispose();
-
     if (saved == null || !mounted) return;
     setState(() => _artifact = saved);
     _loadWebPreview();
@@ -271,7 +196,7 @@ $cssVars
 
   Future<void> _confirmDelete() async {
     if (widget.readOnly) return;
-    final ok = await showDialog<bool>(
+    final ok = await showNoklyrDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Supprimer l\'artifact ?'),
@@ -294,6 +219,11 @@ $cssVars
   }
 
   String _formattedSource() {
+    if (_artifact.isFileBacked) {
+      return '[Fichier binaire · ${_artifact.mimeType} · ${_formatBytes(_artifact.sizeBytes)}]\n'
+          'Stockage : ${_artifact.storagePath}\n'
+          'SHA-256 : ${_artifact.sha256}';
+    }
     if (_artifact.isBase64) {
       return '[Binaire Base64 · ${_artifact.mimeType} · ${_formatBytes(_artifact.sizeBytes)}]\n\n'
           '${_artifact.content}';
@@ -316,22 +246,41 @@ $cssVars
       );
     }
     if (_artifact.isRasterImage) {
-      try {
-        final bytes = base64Decode(
-          _artifact.content.replaceAll(RegExp(r'\s+'), ''),
-        );
+      if (_artifact.isFileBacked) {
+        final file = File(_artifact.storagePath!);
+        if (file.existsSync()) {
+          return Container(
+            color: cs.surface,
+            alignment: Alignment.center,
+            child: InteractiveViewer(
+              minScale: 0.4,
+              maxScale: 5.0,
+              child: Image.file(
+                file,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => _buildSourceView(context),
+              ),
+            ),
+          );
+        }
+      }
+      final bytes = readArtifactBytesSync(_artifact);
+      if (bytes != null) {
         return Container(
           color: cs.surface,
           alignment: Alignment.center,
           child: InteractiveViewer(
             minScale: 0.4,
             maxScale: 5.0,
-            child: Image.memory(bytes, fit: BoxFit.contain),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => _buildSourceView(context),
+            ),
           ),
         );
-      } catch (_) {
-        return _buildSourceView(context);
       }
+      return _buildSourceView(context);
     }
     if ((_artifact.isSvg || _artifact.isHtml) &&
         !_webUnavailable &&
@@ -387,9 +336,16 @@ $cssVars
               onPressed: () => setState(() => _showSource = !_showSource),
             ),
           IconButton(
-            tooltip: 'Copier le contenu',
+            tooltip: _artifact.isFileBacked
+                ? 'Copier la référence'
+                : 'Copier le contenu',
             icon: const Icon(Icons.copy_outlined, size: 19),
-            onPressed: () => _copy(_artifact.content, 'Contenu copié'),
+            onPressed: () => _artifact.isFileBacked
+                ? _copy(
+                    _artifact.refUri,
+                    'Référence ${_artifact.refUri} copiée',
+                  )
+                : _copy(_artifact.content, 'Contenu copié'),
           ),
           if (!widget.readOnly && !_artifact.isBase64)
             IconButton(

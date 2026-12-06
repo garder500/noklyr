@@ -27,6 +27,7 @@ class _CaptureModels implements ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   }) {
     capturedSuffixes.add(systemPromptSuffix);
     return Stream.fromIterable(const [

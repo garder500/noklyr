@@ -1,11 +1,17 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/s3_service.dart';
 import 'package:noklyr/data/services/s3_sigv4.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/ui/features/storage/views/storage_view.dart';
 
 void main() {
   final sampleProfile = S3Profile(
@@ -175,5 +181,242 @@ void main() {
       await repo.deleteProfile(created.id);
       expect(await repo.listProfiles(), isEmpty);
     });
+
+    test('supports optional empty bucket for discovery mode', () async {
+      final created = await repo.createProfile(
+        label: 'r2-account',
+        provider: S3ProviderPreset.r2,
+        endpoint: 'https://acc.r2.cloudflarestorage.com',
+        region: 'auto',
+        accessKeyId: 'AKIA123',
+        secretAccessKey: 'SECRET456',
+      );
+      expect(created.bucket, isEmpty);
+      expect(created.isDiscoveryMode, isTrue);
+      expect(created.hasPinnedBucket, isFalse);
+      expect(created.forBucket('media').bucket, 'media');
+      expect(created.forBucket('media').hasPinnedBucket, isTrue);
+    });
+  });
+
+  group('S3 Discovery, Pagination & 2-level Navigation', () {
+    const signer = S3SigV4Signer();
+
+    test('buildServiceUri builds account-root URI without bucket prefix', () {
+      final disc = sampleProfile.copyWith(bucket: '', pathStyle: false);
+      expect(
+        signer.buildServiceUri(disc).toString(),
+        'https://abc123.r2.cloudflarestorage.com/',
+      );
+      expect(
+        () => signer.buildObjectUri(disc),
+        throwsArgumentError,
+      );
+      expect(
+        signer.buildObjectUri(disc, bucketOverride: 'dynamic-bucket').toString(),
+        'https://dynamic-bucket.abc123.r2.cloudflarestorage.com/',
+      );
+    });
+
+    test('parseListBucketsXml & parseListObjectsV2PageXml parse discovery & cursors', () {
+      const bucketsXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListAllMyBucketsResult>
+  <Buckets>
+    <Bucket><Name>zeta-logs</Name><CreationDate>2026-12-01T10:00:00Z</CreationDate></Bucket>
+    <Bucket><Name>alpha-media</Name><CreationDate>2026-11-10T08:30:00Z</CreationDate></Bucket>
+  </Buckets>
+</ListAllMyBucketsResult>
+''';
+      final buckets = S3Service.parseListBucketsXml(bucketsXml);
+      expect(buckets.map((b) => b.name), ['alpha-media', 'zeta-logs']);
+      expect(buckets.first.creationDate, DateTime.utc(2026, 11, 10, 8, 30));
+
+      const pageXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult>
+  <IsTruncated>true</IsTruncated>
+  <NextContinuationToken>tok-page-2</NextContinuationToken>
+  <Contents><Key>a.txt</Key><Size>12</Size></Contents>
+</ListBucketResult>
+''';
+      final page = S3Service.parseListObjectsV2PageXml(pageXml);
+      expect(page.isTruncated, isTrue);
+      expect(page.nextContinuationToken, 'tok-page-2');
+      expect(page.entries.single.key, 'a.txt');
+    });
+
+    test('StorageViewModel navigates Account -> Buckets -> Objects -> Back & Paginates', () async {
+      final db = NoklyrDatabase.memory();
+      addTearDown(db.close);
+      final repo = StorageRepository(database: db);
+      final mockClient = MockClient((req) async {
+        if (req.url.path == '/' && req.url.query.isEmpty) {
+          return http.Response('''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListAllMyBucketsResult>
+  <Buckets>
+    <Bucket><Name>bucket-one</Name></Bucket>
+    <Bucket><Name>bucket-two</Name></Bucket>
+  </Buckets>
+</ListAllMyBucketsResult>''', 200);
+        }
+        if (req.url.path == '/bucket-one' &&
+            req.url.queryParameters['continuation-token'] == null) {
+          return http.Response('''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult>
+  <IsTruncated>true</IsTruncated>
+  <NextContinuationToken>cur-2</NextContinuationToken>
+  <CommonPrefixes><Prefix>logs/</Prefix></CommonPrefixes>
+  <Contents><Key>file1.txt</Key><Size>5</Size></Contents>
+</ListBucketResult>''', 200);
+        }
+        if (req.url.path == '/bucket-one' &&
+            req.url.queryParameters['continuation-token'] == 'cur-2') {
+          return http.Response('''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult>
+  <IsTruncated>false</IsTruncated>
+  <Contents><Key>file2.txt</Key><Size>9</Size></Contents>
+</ListBucketResult>''', 200);
+        }
+        if (req.url.path == '/bucket-one' &&
+            req.url.queryParameters['prefix'] == 'logs/') {
+          return http.Response('''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult>
+  <IsTruncated>false</IsTruncated>
+  <Contents><Key>logs/app.log</Key><Size>120</Size></Contents>
+</ListBucketResult>''', 200);
+        }
+        return http.Response('Not found ${req.url}', 404);
+      });
+
+      final vm = StorageViewModel(
+        repository: repo,
+        s3Service: S3Service(httpClient: mockClient),
+      );
+      await vm.addProfile(
+        label: 'r2-account',
+        provider: S3ProviderPreset.r2,
+        endpoint: 'https://acc.r2.cloudflarestorage.com',
+        region: 'auto',
+        accessKeyId: 'AKIA',
+        secretAccessKey: 'SECRET',
+      );
+      expect(vm.isBrowsingBuckets, isTrue);
+
+      await vm.refresh();
+      expect(vm.filteredBuckets.map((b) => b.name), ['bucket-one', 'bucket-two']);
+
+      await vm.openBucket('bucket-one');
+      expect(vm.isBrowsingBuckets, isFalse);
+      expect(vm.activeBucket, 'bucket-one');
+      expect(vm.filteredEntries.map((e) => e.name), ['logs/', 'file1.txt']);
+      expect(vm.hasMoreObjects, isTrue);
+
+      await vm.loadMoreObjects();
+      expect(
+        vm.filteredEntries.map((e) => e.name),
+        ['logs/', 'file1.txt', 'file2.txt'],
+      );
+      expect(vm.hasMoreObjects, isFalse);
+
+      await vm.navigateUp();
+      expect(vm.isBrowsingBuckets, isTrue);
+      expect(vm.activeBucket, isNull);
+    });
+
+    testWidgets(
+      'AddS3ProfileView discovers buckets and allows saving with empty bucket, StorageView fits 360dp @ 1.3x',
+      (tester) async {
+        tester.view.physicalSize = const Size(360 * 3, 840 * 3);
+        tester.view.devicePixelRatio = 3.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = NoklyrDatabase.memory();
+        addTearDown(db.close);
+        final repo = StorageRepository(database: db);
+        final mockClient = MockClient((req) async {
+          if (req.url.path == '/' && req.url.query.isEmpty) {
+            return http.Response('''
+<?xml version="1.0" encoding="UTF-8"?>
+<ListAllMyBucketsResult>
+  <Buckets>
+    <Bucket><Name>prod-assets</Name></Bucket>
+    <Bucket><Name>backups</Name></Bucket>
+  </Buckets>
+</ListAllMyBucketsResult>''', 200);
+          }
+          return http.Response(
+            '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>',
+            200,
+          );
+        });
+
+        final vm = StorageViewModel(
+          repository: repo,
+          s3Service: S3Service(httpClient: mockClient),
+        );
+        await vm.initialize();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: NoklyrTheme.dark(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: child!,
+            ),
+            home: StorageView(viewModel: vm),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('+ Ajouter un compte S3'));
+        await tester.pumpAndSettle();
+
+        final fields = find.byType(TextFormField);
+        await tester.enterText(
+          fields.at(1),
+          'https://acc.r2.cloudflarestorage.com',
+        );
+        await tester.enterText(fields.at(4), 'AKIAEXAMPLE');
+        await tester.enterText(fields.at(5), 'SECRETEXAMPLE');
+
+        await tester.drag(find.byType(ListView).last, const Offset(0, -300));
+        await tester.pumpAndSettle();
+        final discoverBtn = find.widgetWithText(
+          OutlinedButton,
+          'Tester & découvrir les buckets',
+        );
+        await tester.ensureVisible(discoverBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(discoverBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('2 bucket(s) découvert(s)'), findsOneWidget);
+        expect(find.text('Tous (discovery)'), findsOneWidget);
+        expect(find.text('prod-assets'), findsOneWidget);
+
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+
+        final saved = await repo.listProfiles();
+        expect(saved, hasLength(1));
+        expect(saved.single.bucket, isEmpty);
+        expect(saved.single.isDiscoveryMode, isTrue);
+
+        expect(find.text('prod-assets'), findsOneWidget);
+        await tester.tap(find.text('prod-assets'));
+        await tester.pumpAndSettle();
+        expect(find.text('+ Dossier'), findsOneWidget);
+        expect(find.text('+ Fichier'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

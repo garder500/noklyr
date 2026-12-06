@@ -527,15 +527,24 @@ répondre ou d'appeler un outil. Ne devine jamais un nom d'outil : liste ce qui 
 avec les outils `noklyr_*` disponibles dans ton catalogue.
 ''';
 
-  /// Final system-prompt suffix: the capability map first, then whatever the
-  /// tool host and the runtime add. Never empty, so the model always receives the
-  /// app's vocabulary.
-  static String composeSuffix({String? toolSuffix, String? runtimeSuffix}) {
+  /// Final system-prompt suffix: SOUL cascade, Skills index, capability map,
+  /// tool host instructions, runtime context, and optional per-turn skill body.
+  static String composeSuffix({
+    String? soulSuffix,
+    String? skillsSuffix,
+    String? toolSuffix,
+    String? runtimeSuffix,
+    String? turnSuffix,
+  }) {
     final parts = <String>[
+      if (soulSuffix != null && soulSuffix.trim().isNotEmpty) soulSuffix.trim(),
+      if (skillsSuffix != null && skillsSuffix.trim().isNotEmpty)
+        skillsSuffix.trim(),
       capabilitiesPrompt.trim(),
       if (toolSuffix != null && toolSuffix.trim().isNotEmpty) toolSuffix.trim(),
       if (runtimeSuffix != null && runtimeSuffix.trim().isNotEmpty)
         runtimeSuffix.trim(),
+      if (turnSuffix != null && turnSuffix.trim().isNotEmpty) turnSuffix.trim(),
     ];
     return parts.join('\n\n');
   }

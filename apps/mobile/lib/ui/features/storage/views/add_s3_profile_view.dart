@@ -3,14 +3,17 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 
-/// Screen to configure a new S3-compatible bucket profile (R2, AWS, MinIO, OVH, Scaleway).
+/// Screen to create or edit an S3-compatible account or pinned bucket profile
+/// (R2, AWS, MinIO, OVH, Scaleway, custom).
 class AddS3ProfileView extends StatefulWidget {
   const AddS3ProfileView({
     super.key,
     required this.viewModel,
+    this.initialProfile,
   });
 
   final StorageViewModel viewModel;
+  final S3Profile? initialProfile;
 
   @override
   State<AddS3ProfileView> createState() => _AddS3ProfileViewState();
@@ -28,6 +31,28 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
   S3ProviderPreset _provider = S3ProviderPreset.r2;
   bool _pathStyle = true;
   bool _saving = false;
+  bool _testing = false;
+  bool _obscureSecret = true;
+  List<S3BucketInfo>? _discoveredBuckets;
+  String? _testError;
+
+  bool get _isEditing => widget.initialProfile != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialProfile;
+    if (initial != null) {
+      _provider = initial.provider;
+      _labelCtrl.text = initial.label;
+      _endpointCtrl.text = initial.endpoint;
+      _regionCtrl.text = initial.region;
+      _bucketCtrl.text = initial.bucket;
+      _accessKeyCtrl.text = initial.accessKeyId;
+      _secretKeyCtrl.text = initial.secretAccessKey;
+      _pathStyle = initial.pathStyle;
+    }
+  }
 
   @override
   void dispose() {
@@ -48,24 +73,90 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
     });
   }
 
-  Future<void> _submit() async {
+  String _deriveLabel() {
+    final typed = _labelCtrl.text.trim();
+    if (typed.isNotEmpty) return typed;
+    final bucket = _bucketCtrl.text.trim();
+    if (bucket.isNotEmpty) return bucket;
+    final endpoint = _endpointCtrl.text.trim();
+    final uri = Uri.tryParse(
+      endpoint.contains('://') ? endpoint : 'https://$endpoint',
+    );
+    final host = (uri?.host ?? '').trim();
+    if (host.isNotEmpty) return '${_provider.name}-$host';
+    return _provider.label;
+  }
+
+  Future<void> _testAndDiscover() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
+    setState(() {
+      _testing = true;
+      _testError = null;
+      _discoveredBuckets = null;
+    });
     try {
-      final created = await widget.viewModel.addProfile(
-        label: _labelCtrl.text.trim().isEmpty
-            ? _bucketCtrl.text.trim()
-            : _labelCtrl.text.trim(),
+      final buckets = await widget.viewModel.testAndDiscoverBuckets(
         provider: _provider,
         endpoint: _endpointCtrl.text.trim(),
         region: _regionCtrl.text.trim(),
-        bucket: _bucketCtrl.text.trim(),
         accessKeyId: _accessKeyCtrl.text.trim(),
         secretAccessKey: _secretKeyCtrl.text.trim(),
         pathStyle: _pathStyle,
       );
-      if (mounted) {
-        Navigator.of(context).pop(created);
+      if (!mounted) return;
+      setState(() => _discoveredBuckets = buckets);
+    } catch (e) {
+      if (!mounted) return;
+      final raw = e.toString();
+      final hint = raw.contains('403') || raw.contains('AccessDenied')
+          ? '\nAstuce : cette clé IAM semble restreinte à un bucket précis. Saisissez le nom du bucket ci-dessus.'
+          : '';
+      setState(() => _testError = '$raw$hint');
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      final label = _deriveLabel();
+      final bucket = _bucketCtrl.text.trim();
+      final region = _regionCtrl.text.trim().isEmpty
+          ? _provider.defaultRegion
+          : _regionCtrl.text.trim();
+
+      final initial = widget.initialProfile;
+      if (initial != null) {
+        final updated = initial.copyWith(
+          label: label,
+          provider: _provider,
+          endpoint: _endpointCtrl.text.trim(),
+          region: region,
+          bucket: bucket,
+          accessKeyId: _accessKeyCtrl.text.trim(),
+          secretAccessKey: _secretKeyCtrl.text.trim(),
+          pathStyle: _pathStyle,
+        );
+        await widget.viewModel.updateProfile(updated);
+        if (mounted) {
+          Navigator.of(context).pop(updated);
+        }
+      } else {
+        final created = await widget.viewModel.addProfile(
+          label: label,
+          provider: _provider,
+          endpoint: _endpointCtrl.text.trim(),
+          region: region,
+          bucket: bucket,
+          accessKeyId: _accessKeyCtrl.text.trim(),
+          secretAccessKey: _secretKeyCtrl.text.trim(),
+          pathStyle: _pathStyle,
+        );
+        if (mounted) {
+          Navigator.of(context).pop(created);
+        }
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -75,10 +166,15 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    final selectedBucket = _bucketCtrl.text.trim();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('New S3 Bucket'),
+        title: Text(
+          _isEditing ? 'Modifier le compte S3' : 'Nouveau compte S3',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -96,140 +192,250 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
-            Text(
-              'PROVIDER PRESET',
-              style: NoklyrTheme.monoStyle(context, fontSize: 10),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: S3ProviderPreset.values
-                  .map(
-                    (preset) => ChoiceChip(
-                      label: Text(
-                        preset.label,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 11)
-                            .copyWith(
-                          color: _provider == preset
-                              ? cs.onPrimary
-                              : cs.onSurfaceVariant,
-                        ),
-                      ),
-                      selected: _provider == preset,
-                      selectedColor: cs.primary,
-                      onSelected: (_) => _selectPreset(preset),
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    TextFormField(
-                      controller: _labelCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Label',
-                        hintText: 'r2-prod-backups',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _endpointCtrl,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: InputDecoration(
-                        labelText: 'Endpoint URL',
-                        hintText: _provider.endpointHint,
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextFormField(
-                            controller: _bucketCtrl,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                                .copyWith(color: cs.onSurface),
-                            decoration: const InputDecoration(
-                              labelText: 'Bucket',
-                              hintText: 'noklyr-backups',
-                            ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Required'
-                                : null,
+              Text(
+                'PROVIDER PRESET',
+                style: NoklyrTheme.monoStyle(context, fontSize: 10),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: S3ProviderPreset.values
+                    .map(
+                      (preset) => ChoiceChip(
+                        label: Text(
+                          preset.label,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                              .copyWith(
+                            color: _provider == preset
+                                ? cs.onPrimary
+                                : cs.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _regionCtrl,
-                            style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                                .copyWith(color: cs.onSurface),
-                            decoration: const InputDecoration(
-                              labelText: 'Region',
+                        selected: _provider == preset,
+                        selectedColor: cs.primary,
+                        onSelected: (_) => _selectPreset(preset),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      TextFormField(
+                        controller: _labelCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Label (optionnel)',
+                          hintText: 'r2-prod / minio-homelab',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _endpointCtrl,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                            .copyWith(color: cs.onSurface),
+                        decoration: InputDecoration(
+                          labelText: 'Endpoint URL',
+                          hintText: _provider.endpointHint,
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: TextFormField(
+                              controller: _bucketCtrl,
+                              onChanged: (_) => setState(() {}),
+                              style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                  .copyWith(color: cs.onSurface),
+                              decoration: const InputDecoration(
+                                labelText: 'Bucket (optionnel — vide = discovery)',
+                                hintText: 'Laisser vide pour découvrir',
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _regionCtrl,
+                              style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                                  .copyWith(color: cs.onSurface),
+                              decoration: const InputDecoration(
+                                labelText: 'Region',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Path-style URL'),
+                        subtitle: Text(
+                          _pathStyle
+                              ? 'endpoint/bucket/key (R2, MinIO)'
+                              : 'bucket.endpoint/key (AWS virtual-host)',
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Path-style URL'),
-                      subtitle: Text(
-                        _pathStyle
-                            ? 'endpoint/bucket/key (R2, MinIO)'
-                            : 'bucket.endpoint/key (AWS virtual-host)',
-                        style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        value: _pathStyle,
+                        onChanged: (v) => setState(() => _pathStyle = v),
                       ),
-                      value: _pathStyle,
-                      onChanged: (v) => setState(() => _pathStyle = v),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    TextFormField(
-                      controller: _accessKeyCtrl,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Access Key ID',
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: _accessKeyCtrl,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                            .copyWith(color: cs.onSurface),
+                        decoration: const InputDecoration(
+                          labelText: 'Access Key ID',
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _secretKeyCtrl,
-                      obscureText: true,
-                      style: NoklyrTheme.monoStyle(context, fontSize: 12)
-                          .copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Secret Access Key (encrypted in Vault)',
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _secretKeyCtrl,
+                        obscureText: _obscureSecret,
+                        style: NoklyrTheme.monoStyle(context, fontSize: 12)
+                            .copyWith(color: cs.onSurface),
+                        decoration: InputDecoration(
+                          labelText: 'Secret Access Key (encrypted in Vault)',
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscureSecret
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                            ),
+                            onPressed: () =>
+                                setState(() => _obscureSecret = !_obscureSecret),
+                          ),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
                       ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                  ],
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: _testing ? null : _testAndDiscover,
+                        icon: _testing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.radar_outlined, size: 16),
+                        label: Text(
+                          _testing
+                              ? 'Découverte des buckets...'
+                              : 'Tester & découvrir les buckets',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+              if (_testError != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: sem.dangerBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: sem.danger.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    _testError!,
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11)
+                        .copyWith(color: sem.danger),
+                  ),
+                ),
+              ],
+              if (_discoveredBuckets != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: sem.successBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: sem.success.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_discoveredBuckets!.length} bucket(s) découvert(s)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: Text(
+                              'Tous (discovery)',
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 11,
+                              ).copyWith(
+                                color: selectedBucket.isEmpty
+                                    ? cs.onPrimary
+                                    : cs.onSurface,
+                              ),
+                            ),
+                            selected: selectedBucket.isEmpty,
+                            selectedColor: cs.primary,
+                            onSelected: (_) =>
+                                setState(() => _bucketCtrl.clear()),
+                          ),
+                          for (final b in _discoveredBuckets!)
+                            ChoiceChip(
+                              label: Text(
+                                b.name,
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 11,
+                                ).copyWith(
+                                  color: selectedBucket == b.name
+                                      ? cs.onPrimary
+                                      : cs.onSurface,
+                                ),
+                              ),
+                              selected: selectedBucket == b.name,
+                              selectedColor: cs.primary,
+                              onSelected: (_) =>
+                                  setState(() => _bucketCtrl.text = b.name),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

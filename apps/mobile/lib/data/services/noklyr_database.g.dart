@@ -13332,6 +13332,17 @@ class $ArtifactsTableTable extends ArtifactsTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _storagePathMeta = const VerificationMeta(
+    'storagePath',
+  );
+  @override
+  late final GeneratedColumn<String> storagePath = GeneratedColumn<String>(
+    'storage_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _sizeBytesMeta = const VerificationMeta(
     'sizeBytes',
   );
@@ -13387,6 +13398,7 @@ class $ArtifactsTableTable extends ArtifactsTable
     mimeType,
     content,
     isBase64,
+    storagePath,
     sizeBytes,
     sha256,
     createdAt,
@@ -13466,6 +13478,15 @@ class $ArtifactsTableTable extends ArtifactsTable
         isBase64.isAcceptableOrUnknown(data['is_base64']!, _isBase64Meta),
       );
     }
+    if (data.containsKey('storage_path')) {
+      context.handle(
+        _storagePathMeta,
+        storagePath.isAcceptableOrUnknown(
+          data['storage_path']!,
+          _storagePathMeta,
+        ),
+      );
+    }
     if (data.containsKey('size_bytes')) {
       context.handle(
         _sizeBytesMeta,
@@ -13539,6 +13560,10 @@ class $ArtifactsTableTable extends ArtifactsTable
         DriftSqlType.bool,
         data['${effectivePrefix}is_base64'],
       )!,
+      storagePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}storage_path'],
+      ),
       sizeBytes: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}size_bytes'],
@@ -13575,6 +13600,7 @@ class ArtifactsTableData extends DataClass
   final String mimeType;
   final String content;
   final bool isBase64;
+  final String? storagePath;
   final int sizeBytes;
   final String sha256;
   final DateTime createdAt;
@@ -13589,6 +13615,7 @@ class ArtifactsTableData extends DataClass
     required this.mimeType,
     required this.content,
     required this.isBase64,
+    this.storagePath,
     required this.sizeBytes,
     required this.sha256,
     required this.createdAt,
@@ -13606,6 +13633,9 @@ class ArtifactsTableData extends DataClass
     map['mime_type'] = Variable<String>(mimeType);
     map['content'] = Variable<String>(content);
     map['is_base64'] = Variable<bool>(isBase64);
+    if (!nullToAbsent || storagePath != null) {
+      map['storage_path'] = Variable<String>(storagePath);
+    }
     map['size_bytes'] = Variable<int>(sizeBytes);
     map['sha256'] = Variable<String>(sha256);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -13624,6 +13654,9 @@ class ArtifactsTableData extends DataClass
       mimeType: Value(mimeType),
       content: Value(content),
       isBase64: Value(isBase64),
+      storagePath: storagePath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(storagePath),
       sizeBytes: Value(sizeBytes),
       sha256: Value(sha256),
       createdAt: Value(createdAt),
@@ -13646,6 +13679,7 @@ class ArtifactsTableData extends DataClass
       mimeType: serializer.fromJson<String>(json['mimeType']),
       content: serializer.fromJson<String>(json['content']),
       isBase64: serializer.fromJson<bool>(json['isBase64']),
+      storagePath: serializer.fromJson<String?>(json['storagePath']),
       sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
       sha256: serializer.fromJson<String>(json['sha256']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -13665,6 +13699,7 @@ class ArtifactsTableData extends DataClass
       'mimeType': serializer.toJson<String>(mimeType),
       'content': serializer.toJson<String>(content),
       'isBase64': serializer.toJson<bool>(isBase64),
+      'storagePath': serializer.toJson<String?>(storagePath),
       'sizeBytes': serializer.toJson<int>(sizeBytes),
       'sha256': serializer.toJson<String>(sha256),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -13682,6 +13717,7 @@ class ArtifactsTableData extends DataClass
     String? mimeType,
     String? content,
     bool? isBase64,
+    Value<String?> storagePath = const Value.absent(),
     int? sizeBytes,
     String? sha256,
     DateTime? createdAt,
@@ -13696,6 +13732,7 @@ class ArtifactsTableData extends DataClass
     mimeType: mimeType ?? this.mimeType,
     content: content ?? this.content,
     isBase64: isBase64 ?? this.isBase64,
+    storagePath: storagePath.present ? storagePath.value : this.storagePath,
     sizeBytes: sizeBytes ?? this.sizeBytes,
     sha256: sha256 ?? this.sha256,
     createdAt: createdAt ?? this.createdAt,
@@ -13714,6 +13751,9 @@ class ArtifactsTableData extends DataClass
       mimeType: data.mimeType.present ? data.mimeType.value : this.mimeType,
       content: data.content.present ? data.content.value : this.content,
       isBase64: data.isBase64.present ? data.isBase64.value : this.isBase64,
+      storagePath: data.storagePath.present
+          ? data.storagePath.value
+          : this.storagePath,
       sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
       sha256: data.sha256.present ? data.sha256.value : this.sha256,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
@@ -13733,6 +13773,7 @@ class ArtifactsTableData extends DataClass
           ..write('mimeType: $mimeType, ')
           ..write('content: $content, ')
           ..write('isBase64: $isBase64, ')
+          ..write('storagePath: $storagePath, ')
           ..write('sizeBytes: $sizeBytes, ')
           ..write('sha256: $sha256, ')
           ..write('createdAt: $createdAt, ')
@@ -13752,6 +13793,7 @@ class ArtifactsTableData extends DataClass
     mimeType,
     content,
     isBase64,
+    storagePath,
     sizeBytes,
     sha256,
     createdAt,
@@ -13770,6 +13812,7 @@ class ArtifactsTableData extends DataClass
           other.mimeType == this.mimeType &&
           other.content == this.content &&
           other.isBase64 == this.isBase64 &&
+          other.storagePath == this.storagePath &&
           other.sizeBytes == this.sizeBytes &&
           other.sha256 == this.sha256 &&
           other.createdAt == this.createdAt &&
@@ -13786,6 +13829,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
   final Value<String> mimeType;
   final Value<String> content;
   final Value<bool> isBase64;
+  final Value<String?> storagePath;
   final Value<int> sizeBytes;
   final Value<String> sha256;
   final Value<DateTime> createdAt;
@@ -13801,6 +13845,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
     this.mimeType = const Value.absent(),
     this.content = const Value.absent(),
     this.isBase64 = const Value.absent(),
+    this.storagePath = const Value.absent(),
     this.sizeBytes = const Value.absent(),
     this.sha256 = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -13817,6 +13862,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
     required String mimeType,
     required String content,
     this.isBase64 = const Value.absent(),
+    this.storagePath = const Value.absent(),
     this.sizeBytes = const Value.absent(),
     this.sha256 = const Value.absent(),
     required DateTime createdAt,
@@ -13838,6 +13884,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
     Expression<String>? mimeType,
     Expression<String>? content,
     Expression<bool>? isBase64,
+    Expression<String>? storagePath,
     Expression<int>? sizeBytes,
     Expression<String>? sha256,
     Expression<DateTime>? createdAt,
@@ -13854,6 +13901,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
       if (mimeType != null) 'mime_type': mimeType,
       if (content != null) 'content': content,
       if (isBase64 != null) 'is_base64': isBase64,
+      if (storagePath != null) 'storage_path': storagePath,
       if (sizeBytes != null) 'size_bytes': sizeBytes,
       if (sha256 != null) 'sha256': sha256,
       if (createdAt != null) 'created_at': createdAt,
@@ -13872,6 +13920,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
     Value<String>? mimeType,
     Value<String>? content,
     Value<bool>? isBase64,
+    Value<String?>? storagePath,
     Value<int>? sizeBytes,
     Value<String>? sha256,
     Value<DateTime>? createdAt,
@@ -13888,6 +13937,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
       mimeType: mimeType ?? this.mimeType,
       content: content ?? this.content,
       isBase64: isBase64 ?? this.isBase64,
+      storagePath: storagePath ?? this.storagePath,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       sha256: sha256 ?? this.sha256,
       createdAt: createdAt ?? this.createdAt,
@@ -13926,6 +13976,9 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
     if (isBase64.present) {
       map['is_base64'] = Variable<bool>(isBase64.value);
     }
+    if (storagePath.present) {
+      map['storage_path'] = Variable<String>(storagePath.value);
+    }
     if (sizeBytes.present) {
       map['size_bytes'] = Variable<int>(sizeBytes.value);
     }
@@ -13956,6 +14009,7 @@ class ArtifactsTableCompanion extends UpdateCompanion<ArtifactsTableData> {
           ..write('mimeType: $mimeType, ')
           ..write('content: $content, ')
           ..write('isBase64: $isBase64, ')
+          ..write('storagePath: $storagePath, ')
           ..write('sizeBytes: $sizeBytes, ')
           ..write('sha256: $sha256, ')
           ..write('createdAt: $createdAt, ')
@@ -20742,6 +20796,7 @@ typedef $$ArtifactsTableTableCreateCompanionBuilder =
       required String mimeType,
       required String content,
       Value<bool> isBase64,
+      Value<String?> storagePath,
       Value<int> sizeBytes,
       Value<String> sha256,
       required DateTime createdAt,
@@ -20759,6 +20814,7 @@ typedef $$ArtifactsTableTableUpdateCompanionBuilder =
       Value<String> mimeType,
       Value<String> content,
       Value<bool> isBase64,
+      Value<String?> storagePath,
       Value<int> sizeBytes,
       Value<String> sha256,
       Value<DateTime> createdAt,
@@ -20817,6 +20873,11 @@ class $$ArtifactsTableTableFilterComposer
 
   ColumnFilters<bool> get isBase64 => $composableBuilder(
     column: $table.isBase64,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get storagePath => $composableBuilder(
+    column: $table.storagePath,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -20895,6 +20956,11 @@ class $$ArtifactsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get storagePath => $composableBuilder(
+    column: $table.storagePath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get sizeBytes => $composableBuilder(
     column: $table.sizeBytes,
     builder: (column) => ColumnOrderings(column),
@@ -20953,6 +21019,11 @@ class $$ArtifactsTableTableAnnotationComposer
 
   GeneratedColumn<bool> get isBase64 =>
       $composableBuilder(column: $table.isBase64, builder: (column) => column);
+
+  GeneratedColumn<String> get storagePath => $composableBuilder(
+    column: $table.storagePath,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get sizeBytes =>
       $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
@@ -21013,6 +21084,7 @@ class $$ArtifactsTableTableTableManager
                 Value<String> mimeType = const Value.absent(),
                 Value<String> content = const Value.absent(),
                 Value<bool> isBase64 = const Value.absent(),
+                Value<String?> storagePath = const Value.absent(),
                 Value<int> sizeBytes = const Value.absent(),
                 Value<String> sha256 = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -21028,6 +21100,7 @@ class $$ArtifactsTableTableTableManager
                 mimeType: mimeType,
                 content: content,
                 isBase64: isBase64,
+                storagePath: storagePath,
                 sizeBytes: sizeBytes,
                 sha256: sha256,
                 createdAt: createdAt,
@@ -21045,6 +21118,7 @@ class $$ArtifactsTableTableTableManager
                 required String mimeType,
                 required String content,
                 Value<bool> isBase64 = const Value.absent(),
+                Value<String?> storagePath = const Value.absent(),
                 Value<int> sizeBytes = const Value.absent(),
                 Value<String> sha256 = const Value.absent(),
                 required DateTime createdAt,
@@ -21060,6 +21134,7 @@ class $$ArtifactsTableTableTableManager
                 mimeType: mimeType,
                 content: content,
                 isBase64: isBase64,
+                storagePath: storagePath,
                 sizeBytes: sizeBytes,
                 sha256: sha256,
                 createdAt: createdAt,

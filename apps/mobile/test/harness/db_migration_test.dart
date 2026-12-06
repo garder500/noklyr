@@ -580,6 +580,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_endpoint_id');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN vision_model');
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
+    await db.customStatement('ALTER TABLE artifacts_table DROP COLUMN storage_path');
     await db.customStatement('PRAGMA user_version = 24');
     await db.close();
 
@@ -605,6 +606,41 @@ void main() {
 
     final artifacts = await db.select(db.artifactsTable).get();
     expect(artifacts.single.name, 'notes.md');
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v25 -> v26 adds storage_path column on artifacts_table and preserves existing rows', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v25');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    final now = DateTime.utc(2026);
+    await db.into(db.artifactsTable).insert(
+      ArtifactsTableCompanion.insert(
+        id: 'art-25-bin',
+        scope: const Value('global'),
+        name: 'icons/logo.png',
+        mimeType: 'image/png',
+        content: 'iVBORw0KGgo=',
+        isBase64: const Value(true),
+        sizeBytes: const Value(8),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await db.customStatement('ALTER TABLE artifacts_table DROP COLUMN storage_path');
+    await db.customStatement('PRAGMA user_version = 25');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final row = await (db.select(db.artifactsTable)
+          ..where((t) => t.id.equals('art-25-bin')))
+        .getSingle();
+    expect(row.name, 'icons/logo.png');
+    expect(row.isBase64, isTrue);
+    expect(row.storagePath, isNull);
+    expect(row.content, 'iVBORw0KGgo=');
     await db.close();
     dir.deleteSync(recursive: true);
   });

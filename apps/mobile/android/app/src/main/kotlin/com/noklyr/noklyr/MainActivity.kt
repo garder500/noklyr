@@ -96,6 +96,7 @@ class MainActivity : FlutterActivity() {
     private val localLlmChannelName = "com.noklyr.app/local_llm"
     private val mediaChannelName = "com.noklyr.app/media"
     private val agentBgChannelName = "com.noklyr.app/agent_bg"
+    private val gameNetBgChannelName = "com.noklyr.app/game_net_bg"
     private val deviceHarnessChannelName = "com.noklyr.app/device_harness"
     private val wakeWordChannelName = "com.noklyr.app/wake_word"
     private val shareIntakeChannelName = "com.noklyr.app/share_intake"
@@ -752,6 +753,57 @@ class MainActivity : FlutterActivity() {
                 }
                 "isRunning" -> {
                     result.success(AgentForegroundService.isRunning)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        val gameNetBgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, gameNetBgChannelName)
+        GameNetForegroundService.onStopRequested = {
+            mainHandler.post {
+                gameNetBgChannel.invokeMethod("onStopRequested", null)
+            }
+        }
+        gameNetBgChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val title = call.argument<String>("title") ?: "Partie hébergée"
+                    val status = call.argument<String>("status") ?: "Relais actif en arrière-plan"
+                    GameNetForegroundService.startOrUpdate(applicationContext, title, status)
+                    result.success(true)
+                }
+                "update" -> {
+                    if (GameNetForegroundService.isRunning) {
+                        val title = call.argument<String>("title") ?: "Partie hébergée"
+                        val status = call.argument<String>("status") ?: "Relais actif en arrière-plan"
+                        GameNetForegroundService.startOrUpdate(applicationContext, title, status)
+                    }
+                    result.success(true)
+                }
+                "stop" -> {
+                    GameNetForegroundService.stop(applicationContext)
+                    result.success(true)
+                }
+                "isRunning" -> {
+                    result.success(GameNetForegroundService.isRunning)
+                }
+                "shareText" -> {
+                    val text = call.argument<String>("text").orEmpty()
+                    val subject = call.argument<String>("subject").orEmpty()
+                    if (text.isBlank()) {
+                        result.success(false)
+                    } else {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            if (subject.isNotBlank()) {
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                            }
+                        }
+                        val chooserTitle = subject.ifBlank { "Partager l'invitation" }
+                        startActivity(Intent.createChooser(sendIntent, chooserTitle))
+                        result.success(true)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -2095,6 +2147,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         AgentForegroundService.onStopRequested = null
         AgentForegroundService.onApprovalDecision = null
+        GameNetForegroundService.onStopRequested = null
         WakeWordService.onWakeDetected = null
         wakeWordChannel?.setMethodCallHandler(null)
         wakeWordChannel = null

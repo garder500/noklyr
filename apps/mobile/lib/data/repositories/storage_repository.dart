@@ -26,7 +26,7 @@ class StorageRepository {
     required S3ProviderPreset provider,
     required String endpoint,
     required String region,
-    required String bucket,
+    String bucket = '',
     required String accessKeyId,
     required String secretAccessKey,
     bool pathStyle = true,

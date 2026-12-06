@@ -13,6 +13,9 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 /// End-to-end over a real socket: the agent creates a panel bound to a live
 /// endpoint, the payload really comes from HTTP, and the binding is honoured.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => HttpOverrides.global = null);
+
   late NoklyrDatabase db;
   late CockpitRepository cockpit;
   late LocalToolsRegistry registry;

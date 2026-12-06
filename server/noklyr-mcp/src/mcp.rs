@@ -186,13 +186,26 @@ fn classic_tools() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "noklyr_s3_list_buckets",
+            "description": "Discover buckets accessible on a synced S3 account profile (subject to profile s3.list policy).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string" }
+                },
+                "required": ["profile"]
+            }
+        }),
+        json!({
             "name": "noklyr_s3_list",
             "description": "List prefixes and objects in a synced S3 profile (subject to profile s3.list policy).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "profile": { "type": "string" },
+                    "bucket": { "type": "string" },
                     "prefix": { "type": "string" },
+                    "continuation_token": { "type": "string" },
                     "max_keys": { "type": "integer" }
                 },
                 "required": ["profile"]
@@ -205,6 +218,7 @@ fn classic_tools() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "profile": { "type": "string" },
+                    "bucket": { "type": "string" },
                     "key": { "type": "string" }
                 },
                 "required": ["profile", "key"]
@@ -217,6 +231,7 @@ fn classic_tools() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "profile": { "type": "string" },
+                    "bucket": { "type": "string" },
                     "key": { "type": "string" },
                     "content": { "type": "string" },
                     "content_type": { "type": "string" }
@@ -231,6 +246,7 @@ fn classic_tools() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "profile": { "type": "string" },
+                    "bucket": { "type": "string" },
                     "key": { "type": "string" }
                 },
                 "required": ["profile", "key"]
@@ -302,23 +318,62 @@ impl Drop for TempKeyFile {
     }
 }
 
-fn find_s3_profile<'a>(vault: &'a SyncedVaultPayload, args: &Value) -> Result<&'a SyncedS3Profile, String> {
+fn resolve_s3_target<'a>(
+    vault: &'a SyncedVaultPayload,
+    args: &Value,
+) -> Result<(&'a SyncedS3Profile, Option<String>), String> {
     let profile_ref = args
         .get("profile")
         .or_else(|| args.get("profile_id"))
-        .or_else(|| args.get("bucket"))
         .and_then(Value::as_str)
+        .map(str::trim)
         .unwrap_or("");
-    let lower = profile_ref.trim().to_ascii_lowercase();
-    vault
-        .s3_profiles
-        .iter()
-        .find(|p| {
-            p.id == profile_ref
+    let bucket_arg = args
+        .get("bucket")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let match_profile = |needle: &str| -> Option<&'a SyncedS3Profile> {
+        let lower = needle.to_ascii_lowercase();
+        vault.s3_profiles.iter().find(|p| {
+            p.id == needle
                 || p.label.to_ascii_lowercase() == lower
-                || p.bucket.to_ascii_lowercase() == lower
+                || (!p.bucket.trim().is_empty() && p.bucket.to_ascii_lowercase() == lower)
         })
-        .ok_or_else(|| format!("S3 profile not found: {profile_ref}"))
+    };
+
+    if !profile_ref.is_empty() {
+        let profile =
+            match_profile(profile_ref).ok_or_else(|| format!("S3 profile not found: {profile_ref}"))?;
+        return Ok((profile, bucket_arg.map(str::to_string)));
+    }
+
+    if let Some(b) = bucket_arg {
+        if let Some(profile) = match_profile(b) {
+            let override_bucket = if profile.bucket.trim().is_empty() {
+                Some(b.to_string())
+            } else {
+                None
+            };
+            return Ok((profile, override_bucket));
+        }
+        let discovery: Vec<&SyncedS3Profile> = vault
+            .s3_profiles
+            .iter()
+            .filter(|p| p.bucket.trim().is_empty())
+            .collect();
+        if discovery.len() == 1 {
+            return Ok((discovery[0], Some(b.to_string())));
+        }
+        return Err(format!("S3 profile not found: {b}"));
+    }
+
+    Err("S3 profile not found: ".to_string())
+}
+
+fn find_s3_profile<'a>(vault: &'a SyncedVaultPayload, args: &Value) -> Result<&'a SyncedS3Profile, String> {
+    resolve_s3_target(vault, args).map(|(p, _)| p)
 }
 
 fn check_policy(
@@ -375,6 +430,7 @@ pub fn execute_raw_tool(
                         "endpoint": p.endpoint,
                         "region": p.region,
                         "bucket": p.bucket,
+                        "mode": if p.bucket.trim().is_empty() { "discovery" } else { "pinned" },
                         "policies": p.policies,
                     })
                 })
@@ -443,37 +499,50 @@ pub fn execute_raw_tool(
                 stderr
             ))
         }
-        "noklyr_s3_list" => {
+        "noklyr_s3_list_buckets" => {
             let profile = find_s3_profile(vault, args)?;
+            check_policy(&profile.policies, "s3.list", &profile.label, "s3.listBuckets")?;
+            let val = s3::s3_list_buckets(profile)?;
+            Ok(val.to_string())
+        }
+        "noklyr_s3_list" => {
+            let (profile, bucket_override) = resolve_s3_target(vault, args)?;
             let prefix = args.get("prefix").and_then(Value::as_str).unwrap_or("");
+            let token = args.get("continuation_token").and_then(Value::as_str);
             let max_keys = args
                 .get("max_keys")
                 .and_then(Value::as_u64)
                 .map(|n| n as u32);
             check_policy(&profile.policies, "s3.list", &profile.label, "s3.list")?;
-            let val = s3::s3_list(profile, prefix, max_keys)?;
+            let val = s3::s3_list_with(
+                profile,
+                bucket_override.as_deref(),
+                prefix,
+                token,
+                max_keys,
+            )?;
             Ok(val.to_string())
         }
         "noklyr_s3_get" => {
-            let profile = find_s3_profile(vault, args)?;
+            let (profile, bucket_override) = resolve_s3_target(vault, args)?;
             let key = args.get("key").and_then(Value::as_str).unwrap_or("");
             check_policy(&profile.policies, "s3.get", &profile.label, key)?;
-            s3::s3_get(profile, key)
+            s3::s3_get_with(profile, bucket_override.as_deref(), key)
         }
         "noklyr_s3_put" => {
-            let profile = find_s3_profile(vault, args)?;
+            let (profile, bucket_override) = resolve_s3_target(vault, args)?;
             let key = args.get("key").and_then(Value::as_str).unwrap_or("");
             let content = args.get("content").and_then(Value::as_str).unwrap_or("");
             let ct = args.get("content_type").and_then(Value::as_str);
             check_policy(&profile.policies, "s3.put", &profile.label, key)?;
-            let val = s3::s3_put(profile, key, content, ct)?;
+            let val = s3::s3_put_with(profile, bucket_override.as_deref(), key, content, ct)?;
             Ok(val.to_string())
         }
         "noklyr_s3_delete" => {
-            let profile = find_s3_profile(vault, args)?;
+            let (profile, bucket_override) = resolve_s3_target(vault, args)?;
             let key = args.get("key").and_then(Value::as_str).unwrap_or("");
             check_policy(&profile.policies, "s3.delete", &profile.label, key)?;
-            let val = s3::s3_delete(profile, key)?;
+            let val = s3::s3_delete_with(profile, bucket_override.as_deref(), key)?;
             Ok(val.to_string())
         }
         _ => Err(format!("Unknown tool: {name}")),
@@ -581,6 +650,7 @@ mod tests {
         )
         .unwrap();
         assert!(list.contains("noklyr_list_profiles"));
+        assert!(list.contains("noklyr_s3_list_buckets"));
         assert!(list.contains("noklyr_s3_list"));
 
         let confirm_call = handle_jsonrpc_message(
@@ -591,5 +661,41 @@ mod tests {
         .unwrap();
         assert!(confirm_call.contains("Approval required"));
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn resolves_discovery_s3_profile_and_dispatches_list_buckets() {
+        let vault = SyncedVaultPayload {
+            sync_id: "s2".to_string(),
+            timestamp: "2026-12-06T00:00:00Z".to_string(),
+            ssh_profiles: vec![],
+            s3_profiles: vec![SyncedS3Profile {
+                id: "s3-disc".to_string(),
+                label: "r2-account".to_string(),
+                endpoint: "https://acc.r2.cloudflarestorage.com".to_string(),
+                region: "auto".to_string(),
+                bucket: String::new(),
+                access_key_id: "AKIA".to_string(),
+                secret_access_key: "SECRET".to_string(),
+                path_style: true,
+                policies: HashMap::from([("s3.list".to_string(), ToolPolicy::Deny)]),
+            }],
+        };
+
+        let (prof, override_b) = resolve_s3_target(
+            &vault,
+            &json!({ "profile": "r2-account", "bucket": "assets" }),
+        )
+        .unwrap();
+        assert_eq!(prof.id, "s3-disc");
+        assert_eq!(override_b.as_deref(), Some("assets"));
+
+        let denied = execute_raw_tool(
+            "noklyr_s3_list_buckets",
+            &json!({ "profile": "r2-account" }),
+            &vault,
+        )
+        .unwrap_err();
+        assert!(denied.contains("DENY"));
     }
 }

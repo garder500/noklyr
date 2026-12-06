@@ -10,6 +10,7 @@ import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/tool_result_formatter.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
+import 'package:noklyr/data/skills/skill_models.dart';
 import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
@@ -21,6 +22,9 @@ import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/agent_conversation_sheet.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 import 'package:noklyr/ui/features/artifacts/views/artifacts_view.dart';
+import 'package:noklyr/ui/features/sandbox/views/sandbox_runtimes_view.dart';
+import 'package:noklyr/ui/features/skills/views/skills_view.dart';
+import 'package:noklyr/ui/features/soul/views/soul_editor_view.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_activity_card.dart';
@@ -60,12 +64,15 @@ class _AgentViewState extends State<AgentView> {
   /// True while the reader is parked at the bottom: new content follows.
   bool _stickToBottom = true;
   bool _loadingOlder = false;
+  List<SkillDocument> _slashSkills = const [];
+  bool _slashLoaded = false;
 
   @override
   void initState() {
     super.initState();
     widget.shareIntakeService?.pendingShare.addListener(_onPendingShare);
     _scrollCtrl.addListener(_onScroll);
+    _inputCtrl.addListener(_onInputChanged);
     // Assist triggers are owned by NoklyrShell: it opens the assistant overlay,
     // which is the assistant UI. Consuming the one-shot trigger here would steal
     // it from the shell at cold start (thread filled, no overlay, no tab switch).
@@ -162,9 +169,33 @@ class _AgentViewState extends State<AgentView> {
   void dispose() {
     widget.shareIntakeService?.pendingShare.removeListener(_onPendingShare);
     _scrollCtrl.removeListener(_onScroll);
+    _inputCtrl.removeListener(_onInputChanged);
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onInputChanged() {
+    final text = _inputCtrl.text.trimLeft();
+    if (text.startsWith('/') && !text.contains(' ') && !_slashLoaded) {
+      _slashLoaded = true;
+      widget.viewModel.listEnabledSkills().then((list) {
+        if (!mounted) return;
+        setState(() => _slashSkills = list);
+      });
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  List<SkillDocument> _matchingSlashSkills() {
+    final raw = _inputCtrl.text.trimLeft();
+    if (!raw.startsWith('/') || raw.contains(' ')) return const [];
+    final needle = raw.substring(1).toLowerCase();
+    return [
+      for (final s in _slashSkills)
+        if (s.meta.slug.toLowerCase().startsWith(needle)) s,
+    ];
   }
 
   void _onPendingShare() {
@@ -930,6 +961,55 @@ class _AgentViewState extends State<AgentView> {
   Future<void> _showConversationsSheet() =>
       showAgentConversationSheet(context: context, viewModel: widget.viewModel);
 
+  Future<void> _openSoulEditor() async {
+    final soul = widget.viewModel.soulService;
+    if (soul == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SoulEditorView(
+          soulService: soul,
+          skillsService: widget.viewModel.skillsService,
+          cockpitRepository: soul.cockpitRepository,
+          agentViewModel: widget.viewModel,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSkillsView() async {
+    final skills = widget.viewModel.skillsService;
+    if (skills == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SkillsView(
+          skillsService: skills,
+          onUseSlashCommand: (cmd) {
+            _inputCtrl.value = TextEditingValue(
+              text: cmd,
+              selection: TextSelection.collapsed(offset: cmd.length),
+            );
+          },
+        ),
+      ),
+    );
+    _slashLoaded = false;
+    final fresh = await widget.viewModel.listEnabledSkills();
+    if (mounted) setState(() => _slashSkills = fresh);
+  }
+
+  Future<void> _openSandboxRuntimes() async {
+    final mgr = widget.viewModel.sandboxRuntimeManager;
+    if (mgr == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SandboxRuntimesView(
+          runtimeManager: mgr,
+          scriptRunner: widget.viewModel.sandboxService?.scriptRunner,
+        ),
+      ),
+    );
+  }
+
   Future<void> _send() async {
     final text = _inputCtrl.text.trim();
     if (text.isEmpty && _pendingAttachments.isEmpty) return;
@@ -1024,6 +1104,12 @@ class _AgentViewState extends State<AgentView> {
                         _showModelPickerSheet();
                       case 'mcp':
                         _openExternalMcp();
+                      case 'soul':
+                        _openSoulEditor();
+                      case 'skills':
+                        _openSkillsView();
+                      case 'runtimes':
+                        _openSandboxRuntimes();
                       case 'compact':
                         _triggerManualCompaction();
                       case 'clear':
@@ -1041,6 +1127,21 @@ class _AgentViewState extends State<AgentView> {
                       value: 'mcp',
                       child: Text('Serveurs MCP externes'),
                     ),
+                    if (widget.viewModel.soulService != null)
+                      const PopupMenuItem(
+                        value: 'soul',
+                        child: Text('SOUL & Instructions'),
+                      ),
+                    if (widget.viewModel.skillsService != null)
+                      const PopupMenuItem(
+                        value: 'skills',
+                        child: Text('Skills (Claude Code)'),
+                      ),
+                    if (widget.viewModel.sandboxRuntimeManager != null)
+                      const PopupMenuItem(
+                        value: 'runtimes',
+                        child: Text('Runtimes Sandbox'),
+                      ),
                     if (endpoint != null) ...[
                       const PopupMenuDivider(),
                       const PopupMenuItem(
@@ -1217,7 +1318,7 @@ class _AgentViewState extends State<AgentView> {
                                           vertical: 3,
                                         ),
                                         child: Text(
-                                          '${endpoint.usesCodeMode ? 'Code · ' : ''}${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
+                                          '${endpoint.usesFileDrivenMode ? 'File · ' : (endpoint.usesCodeMode ? 'Code · ' : '')}${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: NoklyrTheme.monoStyle(
@@ -1261,7 +1362,7 @@ class _AgentViewState extends State<AgentView> {
                                     padding: const EdgeInsets.all(24),
                                     child: Text(
                                       '${endpoint.label} (${endpoint.model ?? endpoint.kind.shortTag})\n'
-                                      'Mode : ${endpoint.executionMode.label}${endpoint.usesCodeMode ? ' · Mode code' : ''} · ${tools.length} outils prêts',
+                                      'Mode : ${endpoint.executionMode.label}${endpoint.usesFileDrivenMode ? ' · File-Driven' : (endpoint.usesCodeMode ? ' · Mode code' : '')} · ${tools.length} outils prêts',
                                       textAlign: TextAlign.center,
                                       style: NoklyrTheme.monoStyle(
                                         context,
@@ -1376,6 +1477,39 @@ class _AgentViewState extends State<AgentView> {
                             padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                             child: NoklyrErrorBanner(
                               message: widget.viewModel.error!,
+                            ),
+                          ),
+
+                        if (_matchingSlashSkills().isNotEmpty)
+                          SizedBox(
+                            height: 36,
+                            child: ListView.separated(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _matchingSlashSkills().length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 6),
+                              itemBuilder: (context, index) {
+                                final sk = _matchingSlashSkills()[index];
+                                return ActionChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '/${sk.meta.slug}',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    final next = '/${sk.meta.slug} ';
+                                    _inputCtrl.value = TextEditingValue(
+                                      text: next,
+                                      selection: TextSelection.collapsed(
+                                        offset: next.length,
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
                             ),
                           ),
 

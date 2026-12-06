@@ -1,15 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
+import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
 import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
+import 'package:noklyr/data/skills/skills_service.dart';
+import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
+import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/sandbox/views/sandbox_runtimes_view.dart';
+import 'package:noklyr/ui/features/skills/views/skills_view.dart';
+import 'package:noklyr/ui/features/soul/views/soul_editor_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
@@ -30,6 +38,11 @@ class VaultView extends StatelessWidget {
     this.dynamicToolsRepository,
     this.scriptRunnerService,
     this.wakeWordService,
+    this.soulService,
+    this.skillsService,
+    this.sandboxRuntimeManager,
+    this.agentViewModel,
+    this.cockpitRepository,
   });
 
   final ThemeController themeController;
@@ -41,6 +54,11 @@ class VaultView extends StatelessWidget {
   final DynamicToolsRepository? dynamicToolsRepository;
   final ScriptRunnerService? scriptRunnerService;
   final WakeWordService? wakeWordService;
+  final SoulService? soulService;
+  final SkillsService? skillsService;
+  final SandboxRuntimeManager? sandboxRuntimeManager;
+  final AgentViewModel? agentViewModel;
+  final CockpitRepository? cockpitRepository;
 
   Future<void> _showImportKeyDialog(BuildContext context) async {
     final labelCtrl = TextEditingController();
@@ -351,6 +369,97 @@ class VaultView extends StatelessWidget {
 
               const SizedBox(height: 14),
               _PhoneHarnessCard(wakeWordService: wakeWordService),
+
+              if (soulService != null ||
+                  skillsService != null ||
+                  sandboxRuntimeManager != null) ...[
+                const SizedBox(height: 14),
+                NoklyrSurfaceCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.folder_special_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Workspace IA (SOUL · Skills · Sandbox)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Configurez le pré-prompt /SOUL.md, vos Skills Claude Code (/skills/) et les runtimes locaux (JS, WebView, Pyodide Python).',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (soulService != null)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SoulEditorView(
+                                      soulService: soulService!,
+                                      skillsService: skillsService,
+                                      cockpitRepository:
+                                          cockpitRepository ??
+                                          soulService!.cockpitRepository,
+                                      agentViewModel: agentViewModel,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.psychology_outlined, size: 16),
+                              label: const Text('SOUL'),
+                            ),
+                          if (skillsService != null)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SkillsView(
+                                      skillsService: skillsService!,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
+                              label: const Text('Skills'),
+                            ),
+                          if (sandboxRuntimeManager != null)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => SandboxRuntimesView(
+                                      runtimeManager: sandboxRuntimeManager!,
+                                      scriptRunner: scriptRunnerService,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.terminal_rounded, size: 16),
+                              label: const Text('Sandbox'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               if (vaultViewModel.statusMessage != null) ...[
                 const SizedBox(height: 10),

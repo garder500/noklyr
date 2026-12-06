@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/services/game_net/game_net_background_service.dart';
 import 'package:noklyr/data/services/game_net/game_net_session.dart';
 import 'package:noklyr/data/services/game_net/hotspot_game_transport.dart';
 import 'package:noklyr/data/services/game_net/relay_host_installer.dart';
@@ -450,6 +451,16 @@ class _GameNetSheetState extends State<GameNetSheet> {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lien copié')));
   }
 
+  Future<void> _share(String url) async {
+    final shared = await GameNetBackgroundService.shareInviteLink(
+      url: url,
+      gameTitle: widget.game.title,
+    );
+    if (!shared && mounted) {
+      _copy(url);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.session;
@@ -759,6 +770,13 @@ class _GameNetSheetState extends State<GameNetSheet> {
         Row(children: [
           Expanded(child: SelectableText(url, style: mono)),
           TextButton(onPressed: () => _copy(url), child: const Text('Copier')),
+          IconButton(
+            key: const Key('game-net-share-btn'),
+            tooltip: 'Partager le lien',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _share(url),
+            icon: const Icon(Icons.share_outlined, size: 18),
+          ),
         ]),
       const SizedBox(height: 6),
       if (s.mode == GameNetMode.hotspot && s.hubInfo != null)

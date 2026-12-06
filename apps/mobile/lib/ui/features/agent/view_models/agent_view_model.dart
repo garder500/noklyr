@@ -4,16 +4,23 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:noklyr/data/harness/code_mode/code_mode_host.dart';
 import 'package:noklyr/data/harness/code_mode/code_sandbox.dart';
+import 'package:noklyr/data/harness/file_driven_host.dart';
 import 'package:noklyr/data/harness/harness_engine.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/runtime_context_builder.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
+import 'package:noklyr/data/sandbox/sandbox_service.dart';
 import 'package:noklyr/data/services/agent_background_service.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/agent_preferences.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/mcp_oauth_session.dart';
+import 'package:noklyr/data/skills/skill_models.dart';
+import 'package:noklyr/data/skills/skills_service.dart';
+import 'package:noklyr/data/soul/soul_service.dart';
+import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Title given to a thread before the model names it. French to match the app
@@ -35,6 +42,11 @@ class AgentViewModel extends ChangeNotifier {
     ExternalMcpClient? mcpClient,
     McpOAuthSession? oauthSession,
     CodeSandbox? codeSandbox,
+    NoklyrVfs? vfs,
+    this.sandboxService,
+    this.sandboxRuntimeManager,
+    this.soulService,
+    this.skillsService,
     HarnessEngine? engine,
     AgentBackgroundService? backgroundService,
     AgentPreferences? preferences,
@@ -45,21 +57,48 @@ class AgentViewModel extends ChangeNotifier {
            backgroundService ??
            AgentBackgroundService(enablePlatformChannel: false) {
     _mcpClient = mcpClient ?? ExternalMcpClient(oauth: _mcpOAuth);
+    final codeModeHost = CodeModeToolHost(
+      inner: LocalToolsHost(_toolsRegistry),
+      sandbox: codeSandbox ?? WebViewCodeSandbox(),
+    );
+    final ContextualToolHost toolHost = vfs != null
+        ? FileDrivenToolHost(
+            vfs: vfs,
+            inner: codeModeHost,
+            sandboxService: sandboxService,
+          )
+        : codeModeHost;
     _engine =
         engine ??
         HarnessEngine(
           repository: _repository,
-          tools: CodeModeToolHost(
-            inner: LocalToolsHost(_toolsRegistry),
-            sandbox: codeSandbox ?? WebViewCodeSandbox(),
-          ),
+          tools: toolHost,
           models: ClientModelGateway(_client),
+          soulContext: soulService?.buildSystemPromptSection,
+          skillsContext: skillsService?.buildPromptIndex,
           runtimeContext: RuntimeContextBuilder(registry: _toolsRegistry).build,
         );
+    _oauthListener = (_, _) {
+      unawaited(_reloadMcpServers());
+    };
+    _mcpOAuth.addCredentialsListener(_oauthListener!);
   }
 
   /// Headless agent loop (lib/data/harness); this ViewModel only renders it.
   late final HarnessEngine _engine;
+  final SandboxService? sandboxService;
+  final SandboxRuntimeManager? sandboxRuntimeManager;
+  final SoulService? soulService;
+  final SkillsService? skillsService;
+
+  Future<List<SkillDocument>> listEnabledSkills() async {
+    final svc = skillsService;
+    if (svc == null) return const [];
+    final all = await svc.listSkills();
+    return [for (final s in all) if (s.meta.enabled) s];
+  }
+  McpOAuthCredentialsListener? _oauthListener;
+  bool _disposed = false;
 
   final AgentRepository _repository;
   final LocalToolsRegistry _toolsRegistry;
@@ -204,6 +243,7 @@ class AgentViewModel extends ChangeNotifier {
     try {
       _endpoints = await _repository.listEndpoints();
       _mcpServers = await _repository.listExternalMcpServers();
+      unawaited(refreshExpiringMcpTokens());
       if (_defaultEndpointId == null) {
         try {
           _defaultEndpointId = await _preferences.defaultEndpointId();
@@ -758,8 +798,59 @@ class AgentViewModel extends ChangeNotifier {
 
   /// Runs the OAuth 2.1 discovery + client registration and returns the
   /// authorize URL the login web view must open for [server].
-  Future<McpOAuthAuthorizeRequest> beginMcpOAuth(ExternalMcpServer server) =>
-      _mcpOAuth.begin(server);
+  Future<McpOAuthAuthorizeRequest> beginMcpOAuth(
+    ExternalMcpServer server, {
+    String? manualClientId,
+    String? manualClientSecret,
+    List<String>? manualScopes,
+  }) => _mcpOAuth.begin(
+    server,
+    manualClientId: manualClientId,
+    manualClientSecret: manualClientSecret,
+    manualScopes: manualScopes,
+  );
+
+  /// True when the last silent refresh for [serverId] hit a transient network error.
+  bool isMcpOAuthTransientlyFailed(String serverId) =>
+      _mcpOAuth.hasTransientRefreshFailure(serverId);
+
+  /// Silently refreshes all connected OAuth MCP servers whose access token is
+  /// expired or close to expiry and that hold a refresh token.
+  Future<int> refreshExpiringMcpTokens() async {
+    if (_disposed) return 0;
+    try {
+      final count = await _mcpOAuth.refreshExpiringServers(_mcpServers);
+      if (count > 0 && !_disposed) {
+        await _reloadMcpServers();
+      }
+      return count;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Refreshes the OAuth access token for [server] using its stored refresh token.
+  Future<bool> refreshMcpOAuth(ExternalMcpServer server) async {
+    final refreshed = await _mcpOAuth.ensureFresh(server);
+    if (refreshed && !_disposed) {
+      await _reloadMcpServers();
+    }
+    return refreshed;
+  }
+
+  Future<void> _reloadMcpServers() async {
+    if (_disposed) return;
+    try {
+      _mcpServers = await _repository.listExternalMcpServers();
+      if (_disposed) return;
+      if (selectedEndpoint != null) {
+        _activeTools = await _toolsRegistry.buildToolCatalog(selectedEndpoint!);
+      }
+      if (!_disposed) notifyListeners();
+    } catch (_) {
+      // Ignore races when disposing in tests.
+    }
+  }
 
   /// Exchanges the loopback [redirect] for tokens, reloads the server rows and
   /// returns the refreshed one (null when it disappeared meanwhile).
@@ -912,9 +1003,19 @@ class AgentViewModel extends ChangeNotifier {
 
     _error = null;
 
+    var effectivePrompt = prompt;
+    String? turnSkillSuffix;
+    if (skillsService != null && prompt.startsWith('/')) {
+      final resolved = await skillsService!.resolveSlashInvocation(prompt);
+      if (resolved != null) {
+        effectivePrompt = resolved.cleanedPrompt;
+        turnSkillSuffix = resolved.turnSuffix;
+      }
+    }
+
     final displayPrompt = attachments.isEmpty
-        ? prompt
-        : '${attachments.map((a) => '[${a.isImage ? 'Image' : 'File'}: ${a.name}]').join(' ')}\n$prompt'
+        ? effectivePrompt
+        : '${attachments.map((a) => '[${a.isImage ? 'Image' : 'File'}: ${a.name}]').join(' ')}\n$effectivePrompt'
               .trim();
 
     // Auto-title conversation from first user prompt.
@@ -948,6 +1049,7 @@ class AgentViewModel extends ChangeNotifier {
           conversationId: conv.id,
           prompt: displayPrompt,
           attachments: attachments,
+          turnSystemSuffix: turnSkillSuffix,
         ),
         conv.id,
       );
@@ -970,12 +1072,11 @@ class AgentViewModel extends ChangeNotifier {
     String? lastAssistantText;
     notifyListeners();
 
-    await _backgroundService.startRun(
-      assistantLabel: assistantLabel,
-      status: 'Réflexion en cours…',
-    );
-
     try {
+      await _backgroundService.startRun(
+        assistantLabel: assistantLabel,
+        status: 'Réflexion en cours…',
+      );
       await for (final e in run) {
         switch (e) {
           case RunMessage(:final message):
@@ -983,6 +1084,8 @@ class AgentViewModel extends ChangeNotifier {
               compacted = true;
             }
             if (message.role == AgentMessageRole.tool) {
+              _liveThinkingText = null;
+              _isThinkingLive = false;
               _backgroundService.updateStatus(
                 'Outil : ${message.toolName ?? message.content}',
               );
@@ -1024,6 +1127,8 @@ class AgentViewModel extends ChangeNotifier {
             if (isStreaming) {
               _backgroundService.updateStatus('Réflexion en cours…');
             }
+          case RunToolExecution():
+            break;
           case RunError(:final message):
             _error = message;
             finalOutcome = RunOutcome.error;
@@ -1042,6 +1147,9 @@ class AgentViewModel extends ChangeNotifier {
         }
         notifyListeners();
       }
+    } catch (e) {
+      _error = e.toString();
+      finalOutcome = RunOutcome.error;
     } finally {
       _isStreaming = false;
       _streamingStatus = null;
@@ -1330,6 +1438,11 @@ class AgentViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    final listener = _oauthListener;
+    if (listener != null) {
+      _mcpOAuth.removeCredentialsListener(listener);
+    }
     _activeSub?.cancel();
     _client.closeAll();
     super.dispose();

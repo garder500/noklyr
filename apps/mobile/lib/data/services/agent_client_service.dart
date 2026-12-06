@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:noklyr/data/harness/thinking_parser.dart';
@@ -304,19 +305,89 @@ class AgentClientService {
   // 1. Anthropic Messages API (with 3-breakpoint Prompt Caching)
   // ---------------------------------------------------------------------------
 
-  /// Recommended output token ceiling for Anthropic requests when streaming
-  /// replies, large Code Mode scripts, or extended thinking traces.
-  static int defaultAnthropicMaxTokens(AgentEndpoint endpoint) {
-    final m = (endpoint.model ?? '').toLowerCase();
-    if (m.contains('claude-3-7') ||
-        m.contains('claude-3.7') ||
-        m.contains('claude-sonnet-4') ||
-        m.contains('claude-opus-4') ||
-        m.contains('claude-haiku-4') ||
-        m.contains('claude-4')) {
-      return 16384;
+  static const int anthropicMaxOutputTokens = 128000;
+  static final Map<String, int> _learnedAnthropicMaxTokens = <String, int>{};
+  static final Map<String, _AnthropicThinkingMode>
+      _learnedAnthropicThinkingMode = <String, _AnthropicThinkingMode>{};
+
+  @visibleForTesting
+  static void clearLearnedAnthropicMaxTokens() {
+    _learnedAnthropicMaxTokens.clear();
+    _learnedAnthropicThinkingMode.clear();
+  }
+
+  static Map<String, dynamic>? _thinkingPayloadFor(
+    _AnthropicThinkingMode mode,
+  ) => switch (mode) {
+    _AnthropicThinkingMode.adaptiveSummarized => const <String, dynamic>{
+      'type': 'adaptive',
+      'display': 'summarized',
+    },
+    _AnthropicThinkingMode.adaptivePlain => const <String, dynamic>{
+      'type': 'adaptive',
+    },
+    _AnthropicThinkingMode.disabled => null,
+  };
+
+  static _AnthropicThinkingMode? _stepDownAnthropicThinking(
+    _AnthropicThinkingMode current,
+    String errorBody,
+  ) {
+    if (current == _AnthropicThinkingMode.disabled) return null;
+    final lower = errorBody.toLowerCase();
+    final mentionsThinking = lower.contains('thinking') ||
+        lower.contains('display') ||
+        lower.contains('adaptive') ||
+        lower.contains('budget_tokens') ||
+        lower.contains('extra inputs are not permitted');
+    if (!mentionsThinking) return null;
+    if (current == _AnthropicThinkingMode.adaptiveSummarized) {
+      return (lower.contains('display') && !lower.contains('adaptive'))
+          ? _AnthropicThinkingMode.adaptivePlain
+          : _AnthropicThinkingMode.disabled;
     }
-    return 8192;
+    return _AnthropicThinkingMode.disabled;
+  }
+
+  static String _effectiveAnthropicModel(AgentEndpoint endpoint) {
+    final raw = endpoint.model?.trim() ?? '';
+    return (raw.isEmpty ? 'claude-sonnet-4-6' : raw).toLowerCase();
+  }
+
+  static String _anthropicCapKey(AgentEndpoint endpoint) =>
+      '${endpoint.baseUrl.trim()}|${_effectiveAnthropicModel(endpoint)}';
+
+  /// Output token ceiling sent to Anthropic `/v1/messages`: always starts at
+  /// [anthropicMaxOutputTokens] (`128000`) and remembers any lower server/proxy
+  /// ceiling learned from HTTP 400 `max_tokens` step-downs.
+  static int defaultAnthropicMaxTokens(AgentEndpoint endpoint) =>
+      _learnedAnthropicMaxTokens[_anthropicCapKey(endpoint)] ??
+      anthropicMaxOutputTokens;
+
+  /// Alias kept for harness recovery callers; returns the effective ceiling.
+  static int maxAnthropicMaxTokens(AgentEndpoint endpoint) =>
+      defaultAnthropicMaxTokens(endpoint);
+
+  static int? _stepDownAnthropicMaxTokens(int attempted, String errorBody) {
+    if (!errorBody.toLowerCase().contains('max_tokens')) return null;
+    final patterns = <RegExp>[
+      RegExp(
+        r'(?:>|<=|at most|maximum|max(?:imum)?(?:\s+output)?|limit(?:ed to)?|of|to|and)\D{0,16}(\d{3,6})',
+        caseSensitive: false,
+      ),
+    ];
+    for (final re in patterns) {
+      for (final match in re.allMatches(errorBody)) {
+        final cap = int.tryParse(match.group(1) ?? '');
+        if (cap != null && cap >= 256 && cap < attempted) {
+          return cap;
+        }
+      }
+    }
+    for (final fallback in const [64000, 32000, 16384, 8192, 4096]) {
+      if (fallback < attempted) return fallback;
+    }
+    return null;
   }
 
   /// Builds the Anthropic `/v1/messages` request payload with deterministic
@@ -329,6 +400,7 @@ class AgentClientService {
     List<AgentAttachment> latestAttachments = const [],
     String? systemPromptSuffix,
     int maxTokens = 4096,
+    Map<String, dynamic>? thinking,
   }) {
     final baseSystem =
         (endpoint.systemPrompt != null &&
@@ -461,6 +533,7 @@ class AgentClientService {
           ? 'claude-sonnet-4-6'
           : endpoint.model!.trim(),
       'max_tokens': maxTokens,
+      'thinking': ?thinking,
       'stream': true,
       'system': [
         {
@@ -481,33 +554,68 @@ class AgentClientService {
     List<AgentAttachment> latestAttachments = const [],
     String? systemPromptSuffix,
     int? maxTokens,
+    bool enableAdaptiveThinking = true,
   }) async* {
     final uri = _resolveAnthropicUri(endpoint.baseUrl);
-    final request = http.Request('POST', uri)
-      ..headers['Content-Type'] = 'application/json'
-      ..headers['Accept'] = 'text/event-stream'
-      ..headers['anthropic-version'] = '2023-06-01';
+    final capKey = _anthropicCapKey(endpoint);
+    final initialMaxTokens = maxTokens ?? defaultAnthropicMaxTokens(endpoint);
+    var effectiveMaxTokens = initialMaxTokens;
+    final initialThinkingMode = enableAdaptiveThinking
+        ? (_learnedAnthropicThinkingMode[capKey] ??
+            _AnthropicThinkingMode.adaptiveSummarized)
+        : _AnthropicThinkingMode.disabled;
+    var effectiveThinkingMode = initialThinkingMode;
+    late http.StreamedResponse response;
+    for (var attempt = 0; attempt < 8; attempt++) {
+      final request = http.Request('POST', uri)
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['Accept'] = 'text/event-stream'
+        ..headers['anthropic-version'] = '2023-06-01';
 
-    if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
-      request.headers['x-api-key'] = endpoint.apiKey!.trim();
-    }
+      if (endpoint.apiKey != null && endpoint.apiKey!.trim().isNotEmpty) {
+        request.headers['x-api-key'] = endpoint.apiKey!.trim();
+      }
 
-    request.headers.addAll(mergeExtraHeaders(const {}, endpoint.extraHeaders));
+      request.headers.addAll(mergeExtraHeaders(const {}, endpoint.extraHeaders));
 
-    request.body = jsonEncode(
-      buildAnthropicRequestBody(
-        endpoint: endpoint,
-        history: history,
-        tools: tools,
-        latestAttachments: latestAttachments,
-        systemPromptSuffix: systemPromptSuffix,
-        maxTokens: maxTokens ?? defaultAnthropicMaxTokens(endpoint),
-      ),
-    );
+      request.body = jsonEncode(
+        buildAnthropicRequestBody(
+          endpoint: endpoint,
+          history: history,
+          tools: tools,
+          latestAttachments: latestAttachments,
+          systemPromptSuffix: systemPromptSuffix,
+          maxTokens: effectiveMaxTokens,
+          thinking: _thinkingPayloadFor(effectiveThinkingMode),
+        ),
+      );
 
-    final response = await _http.send(request);
-    if (response.statusCode < 200 || response.statusCode >= 300) {
+      response = await _http.send(request);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (effectiveMaxTokens < initialMaxTokens) {
+          _learnedAnthropicMaxTokens[capKey] = effectiveMaxTokens;
+        }
+        if (effectiveThinkingMode != initialThinkingMode) {
+          _learnedAnthropicThinkingMode[capKey] = effectiveThinkingMode;
+        }
+        break;
+      }
       final body = await response.stream.bytesToString();
+      if (response.statusCode == 400 && attempt < 7) {
+        final nextThinking = _stepDownAnthropicThinking(
+          effectiveThinkingMode,
+          body,
+        );
+        if (nextThinking != null) {
+          effectiveThinkingMode = nextThinking;
+          continue;
+        }
+        final stepped = _stepDownAnthropicMaxTokens(effectiveMaxTokens, body);
+        if (stepped != null) {
+          effectiveMaxTokens = stepped;
+          continue;
+        }
+      }
       yield AgentErrorEvent('Anthropic HTTP ${response.statusCode}: $body');
       return;
     }
@@ -689,8 +797,8 @@ class AgentClientService {
                   delta: initial,
                 );
               } else {
-                final act = throttledActivity('Réflexion…');
-                if (act != null) yield act;
+                lastActivityAt = DateTime.now();
+                yield const AgentActivityEvent('Réflexion en cours…');
               }
             } else if (blockType == 'redacted_thinking') {
               sb.redactedData = rawBlock['data']?.toString();
@@ -715,8 +823,10 @@ class AgentClientService {
               for (final ev in emitTextThroughParser(text)) {
                 yield ev;
               }
-            } else if (deltaType == 'thinking_delta') {
-              final text = delta['thinking']?.toString() ?? '';
+            } else if (deltaType == 'thinking_delta' ||
+                (sb.type == 'thinking' && deltaType == 'thinking')) {
+              final text =
+                  (delta['thinking'] ?? delta['text'])?.toString() ?? '';
               if (text.isNotEmpty) {
                 sb.type = 'thinking';
                 sb.thinkingBuf.write(text);
@@ -764,7 +874,14 @@ class AgentClientService {
             }
 
           case 'ping':
-            final act = throttledActivity('En attente de la réponse…');
+            final hasOpenThinking = blocks.values.any(
+              (b) =>
+                  (b.type == 'thinking' || b.type == 'redacted_thinking') &&
+                  !b.recordedThinking,
+            );
+            final act = throttledActivity(
+              hasOpenThinking ? 'Réflexion…' : 'En attente de la réponse…',
+            );
             if (act != null) yield act;
 
           case 'message_stop':
@@ -970,28 +1087,43 @@ class AgentClientService {
         },
     ];
 
-    if (latestAttachments.isNotEmpty) {
-      final lastUserIdx = messages.lastIndexWhere((m) => m['role'] == 'user');
-      if (lastUserIdx != -1) {
-        final textContent = messages[lastUserIdx]['content']?.toString() ?? '';
-        final parts = <Map<String, dynamic>>[
-          for (final att in latestAttachments)
-            if (att.isImage)
-              {
-                'type': 'image_url',
-                'image_url': {
-                  'url': 'data:${att.mimeType};base64,${att.base64Data}',
-                },
-              }
-            else
-              {
-                'type': 'text',
-                'text':
-                    '[Attached file: ${att.name}]\n${utf8.decode(base64Decode(att.base64Data), allowMalformed: true)}',
+    if (latestAttachments.isNotEmpty && messages.isNotEmpty) {
+      final attachmentParts = <Map<String, dynamic>>[
+        for (final att in latestAttachments)
+          if (att.isImage)
+            {
+              'type': 'image_url',
+              'image_url': {
+                'url': 'data:${att.mimeType};base64,${att.base64Data}',
               },
-          {'type': 'text', 'text': textContent},
-        ];
-        messages[lastUserIdx] = {'role': 'user', 'content': parts};
+            }
+          else
+            {
+              'type': 'text',
+              'text':
+                  '[Attached file: ${att.name}]\n${utf8.decode(base64Decode(att.base64Data), allowMalformed: true)}',
+            },
+      ];
+      if (messages.last['role'] == 'tool') {
+        messages.add({
+          'role': 'user',
+          'content': <Map<String, dynamic>>[
+            {'type': 'text', 'text': '[Visual output attached by tool]'},
+            ...attachmentParts,
+          ],
+        });
+      } else {
+        final lastUserIdx = messages.lastIndexWhere((m) => m['role'] == 'user');
+        if (lastUserIdx != -1) {
+          final textContent = messages[lastUserIdx]['content']?.toString() ?? '';
+          messages[lastUserIdx] = {
+            'role': 'user',
+            'content': <Map<String, dynamic>>[
+              ...attachmentParts,
+              {'type': 'text', 'text': textContent},
+            ],
+          };
+        }
       }
     }
 
@@ -1418,6 +1550,7 @@ class AgentClientService {
                 endpoint: ep,
                 history: [msg],
                 latestAttachments: attachments,
+                enableAdaptiveThinking: false,
               )
             : streamOpenAiCompatible(
                 endpoint: ep,
@@ -2016,6 +2149,8 @@ class AgentClientService {
     return text.isEmpty ? 'Provider stream error' : text;
   }
 }
+
+enum _AnthropicThinkingMode { adaptiveSummarized, adaptivePlain, disabled }
 
 class _AnthropicStreamBlock {
   _AnthropicStreamBlock({required this.type});

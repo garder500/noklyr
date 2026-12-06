@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
@@ -10,9 +14,13 @@ import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
+import 'package:noklyr/data/sandbox/sandbox_service.dart';
 import 'package:noklyr/data/services/agent_background_service.dart';
 import 'package:noklyr/data/services/background_loop_service.dart';
+import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/services/mcp_oauth_session.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/data/services/notification_service.dart';
@@ -20,7 +28,15 @@ import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
+import 'package:noklyr/data/services/visual_preview_service.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
+import 'package:noklyr/data/skills/skills_service.dart';
+import 'package:noklyr/data/soul/soul_service.dart';
+import 'package:noklyr/data/vfs/mounts/companion_vfs_mount.dart';
+import 'package:noklyr/data/vfs/mounts/nodes_vfs_mount.dart';
+import 'package:noklyr/data/vfs/mounts/s3_vfs_mount.dart';
+import 'package:noklyr/data/vfs/noklyr_vfs.dart';
+import 'package:noklyr/data/vfs/workspace_store.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_logo.dart';
@@ -52,17 +68,59 @@ Future<void> main() async {
   final cockpitRepository = CockpitRepository(database: database);
   final apiConnectorsRepository = ApiConnectorsRepository(database: database);
   final dynamicToolsRepository = DynamicToolsRepository(database);
-  final artifactsRepository = ArtifactsRepository(database);
+  final appSupportDir = await getApplicationSupportDirectory();
+  final artifactsRepository = ArtifactsRepository(
+    database,
+    blobDirectory: Directory('${appSupportDir.path}/artifacts'),
+  );
+  unawaited(artifactsRepository.migrateInlineBinaryArtifacts());
   final miniGamesRepository = MiniGamesRepository(
     database,
     artifactsRepository: artifactsRepository,
   );
+  final workspaceStore = WorkspaceStore(
+    rootDir: Directory('${appSupportDir.path}/workspace'),
+  );
+  await workspaceStore.ensureInitialized();
+  unawaited(
+    workspaceStore.migrateFromDriftOnce(
+      agentRepository: agentRepository,
+      artifactsRepository: artifactsRepository,
+      miniGamesRepository: miniGamesRepository,
+    ),
+  );
+  final noklyrVfs = NoklyrVfs(
+    workspace: workspaceStore,
+    s3Mount: S3VfsMount(storageRepository: storageRepository),
+    nodesMount: NodesVfsMount(nodesRepository: nodesRepository),
+    companionMount: CompanionVfsMount(),
+  );
 
   final onDeviceAi = OnDeviceAiService(agentRepository: agentRepository);
   final mlKitToolsService = MlKitToolsService();
+  final sandboxRuntimeManager = SandboxRuntimeManager(
+    runtimesRoot: Directory('${appSupportDir.path}/runtimes'),
+  );
   final scriptRunnerService = ScriptRunnerService(
     nodesRepository: nodesRepository,
+    workspaceStore: workspaceStore,
+    runtimeManager: sandboxRuntimeManager,
   );
+  final visualPreviewService = VisualPreviewService();
+  final sandboxService = SandboxService(
+    workspace: workspaceStore,
+    scriptRunner: scriptRunnerService,
+    visualPreview: visualPreviewService,
+    runtimeManager: sandboxRuntimeManager,
+    miniGamesRepository: miniGamesRepository,
+    artifactsRepository: artifactsRepository,
+    agentRepository: agentRepository,
+  );
+  final soulService = SoulService(
+    workspace: workspaceStore,
+    cockpitRepository: cockpitRepository,
+  );
+  final skillsService = SkillsService(workspace: workspaceStore);
   final cockpitViewModel = CockpitViewModel(
     repository: cockpitRepository,
     onDeviceAi: onDeviceAi,
@@ -82,6 +140,9 @@ Future<void> main() async {
   );
   await automationsViewModel.initialize();
 
+  final mcpOAuthSession = McpOAuthSession(repository: agentRepository);
+  final externalMcpClient = ExternalMcpClient(oauth: mcpOAuthSession);
+
   final toolsRegistry = LocalToolsRegistry(
     nodesRepository: nodesRepository,
     storageRepository: storageRepository,
@@ -94,6 +155,8 @@ Future<void> main() async {
     artifactsRepository: artifactsRepository,
     onDeviceAiService: onDeviceAi,
     scriptRunnerService: scriptRunnerService,
+    visualPreviewService: visualPreviewService,
+    mcpClient: externalMcpClient,
     notificationService: notificationService,
     onAppStateChanged: () async {
       await nodesViewModel.reload();
@@ -109,6 +172,13 @@ Future<void> main() async {
   final agentViewModel = AgentViewModel(
     repository: agentRepository,
     toolsRegistry: toolsRegistry,
+    oauthSession: mcpOAuthSession,
+    mcpClient: externalMcpClient,
+    vfs: noklyrVfs,
+    sandboxService: sandboxService,
+    sandboxRuntimeManager: sandboxRuntimeManager,
+    soulService: soulService,
+    skillsService: skillsService,
     backgroundService: agentBackgroundService,
   );
   await agentViewModel.initialize();
@@ -120,6 +190,7 @@ Future<void> main() async {
   };
   agentBackgroundService.onAppResumed = () {
     agentViewModel.syncSelectedConversationFromDb();
+    unawaited(agentViewModel.refreshExpiringMcpTokens());
   };
 
   final mcpPeersRepository = McpPeersRepository(database: database);
@@ -149,6 +220,10 @@ Future<void> main() async {
       mlKitToolsService: mlKitToolsService,
       wakeWordService: wakeWordService,
       shareIntakeService: shareIntakeService,
+      soulService: soulService,
+      skillsService: skillsService,
+      sandboxRuntimeManager: sandboxRuntimeManager,
+      cockpitRepository: cockpitRepository,
     ),
   );
 }
@@ -173,6 +248,10 @@ class NoklyrApp extends StatelessWidget {
     this.mlKitToolsService,
     this.wakeWordService,
     this.shareIntakeService,
+    this.soulService,
+    this.skillsService,
+    this.sandboxRuntimeManager,
+    this.cockpitRepository,
     this.skipSplash = false,
   });
 
@@ -193,6 +272,10 @@ class NoklyrApp extends StatelessWidget {
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
   final ShareIntakeService? shareIntakeService;
+  final SoulService? soulService;
+  final SkillsService? skillsService;
+  final SandboxRuntimeManager? sandboxRuntimeManager;
+  final CockpitRepository? cockpitRepository;
   final bool skipSplash;
 
   @override
@@ -231,6 +314,10 @@ class NoklyrApp extends StatelessWidget {
                 mlKitToolsService: mlKitToolsService,
                 wakeWordService: wakeWordService,
                 shareIntakeService: shareIntakeService,
+                soulService: soulService,
+                skillsService: skillsService,
+                sandboxRuntimeManager: sandboxRuntimeManager,
+                cockpitRepository: cockpitRepository,
               ),
             ),
           ),

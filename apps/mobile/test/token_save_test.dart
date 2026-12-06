@@ -26,6 +26,7 @@ class _TrackingModels implements ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   }) => const Stream.empty();
 
   @override

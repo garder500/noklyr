@@ -177,6 +177,9 @@ void main() {
           required int cssHeight,
           required int waitMs,
           String? evalJs,
+          String? workspaceDir,
+          String? allowedSubfolder,
+          String? basePath,
           required int backgroundColor,
         }) async {
           capturedHtml = html;
@@ -314,6 +317,9 @@ void main() {
           required int cssHeight,
           required int waitMs,
           String? evalJs,
+          String? workspaceDir,
+          String? allowedSubfolder,
+          String? basePath,
           required int backgroundColor,
         }) async =>
             WebViewCaptureResult(

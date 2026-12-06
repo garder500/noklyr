@@ -22,6 +22,8 @@ class _ScriptedModels implements ModelGateway {
   _ScriptedModels(this.scripts);
 
   final List<Stream<AgentStreamEvent> Function()> scripts;
+  final List<int?> passedMaxTokensOverrides = [];
+  final List<String?> passedSuffixes = [];
   int _idx = 0;
 
   @override
@@ -31,7 +33,10 @@ class _ScriptedModels implements ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   }) {
+    passedMaxTokensOverrides.add(maxTokensOverride);
+    passedSuffixes.add(systemPromptSuffix);
     if (_idx >= scripts.length) {
       return Stream.value(const AgentErrorEvent('no more scripts'));
     }
@@ -466,8 +471,11 @@ void main() {
   });
 
   group('Anthropic extended thinking, streaming reliability & empty-turn guard', () {
-    test('defaultAnthropicMaxTokens selects 16384 for Claude 3.7/4 and 8192 otherwise', () {
-      AgentEndpoint epWith(String model) => AgentEndpoint(
+    test('defaultAnthropicMaxTokens always starts at 128000 regardless of model name', () {
+      AgentClientService.clearLearnedAnthropicMaxTokens();
+      addTearDown(AgentClientService.clearLearnedAnthropicMaxTokens);
+
+      AgentEndpoint epWith(String? model) => AgentEndpoint(
         id: 'ep',
         label: 'Claude',
         baseUrl: 'https://api.anthropic.com',
@@ -475,9 +483,11 @@ void main() {
         model: model,
         createdAt: DateTime(2026),
       );
-      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('claude-sonnet-4-6')), 16384);
-      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('claude-3-7-sonnet-20250219')), 16384);
-      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('claude-3-5-sonnet-20241022')), 8192);
+      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('claude-sonnet-5-5')), 128000);
+      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('claude-opus-4-6')), 128000);
+      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('claude-3-5-sonnet-20241022')), 128000);
+      expect(AgentClientService.defaultAnthropicMaxTokens(epWith(null)), 128000);
+      expect(AgentClientService.defaultAnthropicMaxTokens(epWith('custom-proxy-model')), 128000);
     });
 
     test('streamAnthropic captures signature, redacted_thinking, activity & unclosed tool_use; replays cleanly without cache_control on thinking', () async {
@@ -623,23 +633,57 @@ void main() {
         label: 'A',
         baseUrl: 'https://api.anthropic.com',
         kind: AgentBackendKind.anthropic,
+        model: 'claude-sonnet-4-6',
       );
       final conv = await repo.createConversation(endpointId: ep.id, title: 't');
 
-      // 1. Thinking only + no text/tools -> explicit RunError instead of silent completion.
+      // 1. Two consecutive empty max_tokens responses -> retries once at 128000,
+      // then surfaces an accurate output-limit error (never "reduce context").
+      final exhaustedModels = _ScriptedModels([
+        () => Stream.fromIterable(const [
+          AgentReasoningDeltaEvent(field: 'thinking', delta: 'Thinking 1...'),
+          AgentDoneEvent(stopReason: 'max_tokens'),
+        ]),
+        () => Stream.fromIterable(const [
+          AgentReasoningDeltaEvent(field: 'thinking', delta: 'Thinking 2...'),
+          AgentDoneEvent(stopReason: 'max_tokens'),
+        ]),
+      ]);
       final emptyEngine = HarnessEngine(
         repository: repo,
         tools: _FakeTools(),
-        models: _ScriptedModels([
-          () => Stream.fromIterable(const [
-            AgentReasoningDeltaEvent(field: 'thinking', delta: 'Thinking...'),
-            AgentDoneEvent(stopReason: 'max_tokens'),
-          ]),
-        ]),
+        models: exhaustedModels,
       );
       final emptyEvents = await emptyEngine.start(endpoint: ep, conversationId: conv.id, prompt: 'go').toList();
       expect((emptyEvents.last as RunFinished).outcome, RunOutcome.error);
-      expect(emptyEvents.whereType<RunError>().single.message, contains('max_tokens'));
+      final errMsg = emptyEvents.whereType<RunError>().single.message;
+      expect(errMsg, contains('max_tokens'));
+      expect(errMsg, contains('tokens de sortie'));
+      expect(errMsg, isNot(contains('réduisez le contexte')));
+      expect(exhaustedModels.passedMaxTokensOverrides, [null, 128000]);
+
+      // 1b. Recovery: attempt #1 hits max_tokens while thinking, attempt #2
+      // receives bumped maxTokensOverride (128000) + brief-reasoning hint and succeeds.
+      final recoveryModels = _ScriptedModels([
+        () => Stream.fromIterable(const [
+          AgentReasoningDeltaEvent(field: 'thinking', delta: 'Long plan...'),
+          AgentDoneEvent(stopReason: 'max_tokens'),
+        ]),
+        () => Stream.fromIterable(const [
+          AgentTextDeltaEvent('Here is your Snake Tron Battle game.'),
+          AgentDoneEvent(stopReason: 'end_turn'),
+        ]),
+      ]);
+      final recoveryEngine = HarnessEngine(
+        repository: repo,
+        tools: _FakeTools(),
+        models: recoveryModels,
+      );
+      final recEvents = await recoveryEngine.start(endpoint: ep, conversationId: conv.id, prompt: 'snake').toList();
+      expect((recEvents.last as RunFinished).outcome, RunOutcome.completed);
+      expect(recEvents.whereType<RunError>(), isEmpty);
+      expect(recoveryModels.passedMaxTokensOverrides, [null, 128000]);
+      expect(recoveryModels.passedSuffixes[1], contains('Keep internal reasoning brief'));
 
       // 2. pause_turn continues automatically and returns final text cleanly.
       final pauseEngine = HarnessEngine(
@@ -656,6 +700,223 @@ void main() {
       final pauseEvents = await pauseEngine.start(endpoint: ep, conversationId: conv.id, prompt: 'pause test').toList();
       expect((pauseEvents.last as RunFinished).outcome, RunOutcome.completed);
       expect(pauseEvents.whereType<RunError>(), isEmpty);
+    });
+
+    test('defaultAnthropicMaxTokens starts at 128000, HTTP 400 steps down cleanly and caches learned cap', () async {
+      AgentClientService.clearLearnedAnthropicMaxTokens();
+      addTearDown(AgentClientService.clearLearnedAnthropicMaxTokens);
+
+      AgentEndpoint mkEp(String? model, {String baseUrl = 'https://api.anthropic.com'}) => AgentEndpoint(
+        id: 'e',
+        label: 'A',
+        baseUrl: baseUrl,
+        kind: AgentBackendKind.anthropic,
+        model: model,
+        createdAt: DateTime(2026),
+      );
+
+      final userMsg = AgentMessage(
+        id: 'u1',
+        endpointId: 'e',
+        conversationId: 'c',
+        role: AgentMessageRole.user,
+        content: 'hi',
+        createdAt: DateTime(2026),
+      );
+
+      // 1. Explicit numeric cap reported in HTTP 400: 128000 -> 16384 immediately,
+      //    then cached so the next request sends 16384 on attempt #1.
+      final seenExplicit = <int>[];
+      final explicitClient = MockClient.streaming((_, bodyStream) async {
+        final rawBody = await utf8.decodeStream(bodyStream);
+        final decoded = jsonDecode(rawBody) as Map<String, dynamic>;
+        final mt = (decoded['max_tokens'] as num).toInt();
+        seenExplicit.add(mt);
+        if (mt > 16384) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(jsonEncode({
+              'type': 'error',
+              'error': {
+                'type': 'invalid_request_error',
+                'message': 'max_tokens: $mt > 16384, which is the maximum allowed',
+              },
+            }))),
+            400,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(
+            'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"OK"}}\n\n'
+            'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n'
+            'data: {"type":"message_stop"}\n\n',
+          )),
+          200,
+        );
+      });
+
+      final svcExplicit = AgentClientService(httpClient: explicitClient);
+      final epExplicit = mkEp('claude-3-5-sonnet');
+      final events1 = await svcExplicit.streamAnthropic(endpoint: epExplicit, history: [userMsg]).toList();
+      expect(seenExplicit, [128000, 16384]);
+      expect(events1.whereType<AgentErrorEvent>(), isEmpty);
+
+      // Second request hits 16384 directly without triggering another 400.
+      await svcExplicit.streamAnthropic(endpoint: epExplicit, history: [userMsg]).toList();
+      expect(seenExplicit, [128000, 16384, 16384]);
+
+      // 2. Generic HTTP 400 without a number walks the fallback ladder:
+      //    128000 -> 64000 -> 32000 -> 16384, then caches 16384.
+      final seenGeneric = <int>[];
+      final genericClient = MockClient.streaming((_, bodyStream) async {
+        final rawBody = await utf8.decodeStream(bodyStream);
+        final decoded = jsonDecode(rawBody) as Map<String, dynamic>;
+        final mt = (decoded['max_tokens'] as num).toInt();
+        seenGeneric.add(mt);
+        if (mt > 16384) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"error":{"message":"invalid max_tokens value"}}')),
+            400,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(
+            'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"OK ladder"}}\n\n'
+            'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n'
+            'data: {"type":"message_stop"}\n\n',
+          )),
+          200,
+        );
+      });
+
+      final epGeneric = mkEp('custom-claude', baseUrl: 'https://proxy.example.com');
+      final events2 = await AgentClientService(httpClient: genericClient)
+          .streamAnthropic(endpoint: epGeneric, history: [userMsg])
+          .toList();
+      expect(seenGeneric, [128000, 64000, 32000, 16384]);
+      expect(events2.whereType<AgentErrorEvent>(), isEmpty);
+      expect(events2.whereType<AgentTextDeltaEvent>().map((e) => e.delta).join(), 'OK ladder');
+      expect(AgentClientService.defaultAnthropicMaxTokens(epGeneric), 16384);
+    });
+
+    test('streamAnthropic sends adaptive summarized thinking, falls back cleanly on HTTP 400 and skips thinking in completeOnce', () async {
+      AgentClientService.clearLearnedAnthropicMaxTokens();
+      addTearDown(AgentClientService.clearLearnedAnthropicMaxTokens);
+
+      AgentEndpoint mkEp(String model, {String baseUrl = 'https://api.anthropic.com'}) => AgentEndpoint(
+        id: 'e-th',
+        label: 'A',
+        baseUrl: baseUrl,
+        kind: AgentBackendKind.anthropic,
+        model: model,
+        createdAt: DateTime(2026),
+      );
+      final userMsg = AgentMessage(
+        id: 'u1',
+        endpointId: 'e-th',
+        conversationId: 'c1',
+        role: AgentMessageRole.user,
+        content: 'hi',
+        createdAt: DateTime(2026),
+      );
+
+      // 1. Default streaming sends thinking: {type: adaptive, display: summarized}
+      //    and streams live thinking_delta cleanly.
+      final seenPayloads1 = <Map<String, dynamic>>[];
+      final adaptiveClient = MockClient.streaming((_, bodyStream) async {
+        seenPayloads1.add(jsonDecode(await utf8.decodeStream(bodyStream)) as Map<String, dynamic>);
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(
+            'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}\n\n'
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Plan A"}}\n\n'
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_1"}}\n\n'
+            'data: {"type":"content_block_stop","index":0}\n\n'
+            'data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"Réponse"}}\n\n'
+            'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n'
+            'data: {"type":"message_stop"}\n\n',
+          )),
+          200,
+        );
+      });
+      final ev1 = await AgentClientService(httpClient: adaptiveClient)
+          .streamAnthropic(endpoint: mkEp('claude-sonnet-4-6'), history: [userMsg])
+          .toList();
+      expect(seenPayloads1.single['thinking'], {'type': 'adaptive', 'display': 'summarized'});
+      expect(ev1.whereType<AgentReasoningDeltaEvent>().map((e) => e.delta).join(), 'Plan A');
+      expect(ev1.whereType<AgentTextDeltaEvent>().map((e) => e.delta).join(), 'Réponse');
+
+      // 2. HTTP 400 rejecting display -> {type: adaptive}; then HTTP 400 rejecting
+      //    adaptive/thinking -> removed; then HTTP 400 max_tokens > 8192 -> 8192;
+      //    subsequent request reuses both learned prefs with zero 400 roundtrips.
+      final attempts2 = <Map<String, dynamic>>[];
+      final legacyClient = MockClient.streaming((_, bodyStream) async {
+        final reqJson = jsonDecode(await utf8.decodeStream(bodyStream)) as Map<String, dynamic>;
+        attempts2.add(reqJson);
+        final th = reqJson['thinking'] as Map<String, dynamic>?;
+        final mt = (reqJson['max_tokens'] as num).toInt();
+        if (th != null && th.containsKey('display')) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"error":{"message":"thinking.display: Extra inputs are not permitted"}}')),
+            400,
+          );
+        }
+        if (th != null) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"error":{"message":"thinking.type: Input should be enabled or disabled"}}')),
+            400,
+          );
+        }
+        if (mt > 8192) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode('{"error":{"message":"max_tokens: $mt > 8192"}}')),
+            400,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(
+            'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Legacy OK"}}\n\n'
+            'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n'
+            'data: {"type":"message_stop"}\n\n',
+          )),
+          200,
+        );
+      });
+      final svcLegacy = AgentClientService(httpClient: legacyClient);
+      final legacyEp = mkEp('claude-3-5-sonnet', baseUrl: 'https://legacy.example.com');
+      final ev2 = await svcLegacy.streamAnthropic(endpoint: legacyEp, history: [userMsg]).toList();
+      expect(ev2.whereType<AgentErrorEvent>(), isEmpty);
+      expect(ev2.whereType<AgentTextDeltaEvent>().map((e) => e.delta).join(), 'Legacy OK');
+      expect(attempts2.length, 4);
+      expect(attempts2[0]['thinking'], {'type': 'adaptive', 'display': 'summarized'});
+      expect(attempts2[1]['thinking'], {'type': 'adaptive'});
+      expect(attempts2[2].containsKey('thinking'), isFalse);
+      expect(attempts2[2]['max_tokens'], 128000);
+      expect(attempts2[3]['max_tokens'], 8192);
+
+      // Call #2 goes directly to no thinking + 8192 on first attempt.
+      await svcLegacy.streamAnthropic(endpoint: legacyEp, history: [userMsg]).toList();
+      expect(attempts2.length, 5);
+      expect(attempts2[4].containsKey('thinking'), isFalse);
+      expect(attempts2[4]['max_tokens'], 8192);
+
+      // 3. completeOnce omits thinking completely.
+      final oncePayloads = <Map<String, dynamic>>[];
+      final onceClient = MockClient.streaming((_, bodyStream) async {
+        oncePayloads.add(jsonDecode(await utf8.decodeStream(bodyStream)) as Map<String, dynamic>);
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(
+            'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"summary"}}\n\n'
+            'data: {"type":"message_stop"}\n\n',
+          )),
+          200,
+        );
+      });
+      final summary = await AgentClientService(httpClient: onceClient).completeOnce(
+        endpoint: mkEp('claude-sonnet-4-6', baseUrl: 'https://once.example.com'),
+        system: 'sys',
+        user: 'usr',
+      );
+      expect(summary, 'summary');
+      expect(oncePayloads.single.containsKey('thinking'), isFalse);
     });
   });
 }

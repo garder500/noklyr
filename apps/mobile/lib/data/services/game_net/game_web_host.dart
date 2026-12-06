@@ -28,6 +28,7 @@ import 'dart:io';
 import 'dart:ui' show Brightness;
 
 import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
+import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Sert le mini-jeu d'un hôte à un navigateur invité, sous contrôle du jeton.
@@ -132,13 +133,16 @@ class GameWebHost {
       return;
     }
 
-    final List<int> bytes;
+    final List<int>? bytes;
     try {
-      bytes = found.isBase64
-          ? base64Decode(found.content.replaceAll(RegExp(r'\s+'), ''))
-          : utf8.encode(found.content);
+      bytes = readArtifactBytesSync(found);
     } catch (_) {
       _reply(request, HttpStatus.internalServerError, 'Asset corrompu.',
+          plain: true);
+      return;
+    }
+    if (bytes == null) {
+      _reply(request, HttpStatus.notFound, 'Asset manquant sur le disque.',
           plain: true);
       return;
     }

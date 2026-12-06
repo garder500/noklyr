@@ -12,12 +12,34 @@ class S3SigV4Signer {
   static const _service = 's3';
   static const _algorithm = 'AWS4-HMAC-SHA256';
 
+  /// Builds the root service [Uri] (no bucket path/subdomain), used for
+  /// account-level calls such as `ListAllMyBuckets` (`GET /`).
+  Uri buildServiceUri(
+    S3Profile profile, {
+    Map<String, String> queryParameters = const {},
+  }) {
+    final rawEndpoint = profile.endpoint.trim().replaceAll(RegExp(r'/+$'), '');
+    final base = Uri.parse(
+      rawEndpoint.contains('://') ? rawEndpoint : 'https://$rawEndpoint',
+    );
+    final canonicalQuery = _buildCanonicalQueryString(queryParameters);
+    final portPart = base.hasPort ? ':${base.port}' : '';
+    final queryPart = canonicalQuery.isEmpty ? '' : '?$canonicalQuery';
+    return Uri.parse('${base.scheme}://${base.host}$portPart/$queryPart');
+  }
+
   /// Builds the target request [Uri] using either path-style or virtual-host style.
   Uri buildObjectUri(
     S3Profile profile, {
+    String? bucketOverride,
     String? objectKey,
     Map<String, String> queryParameters = const {},
   }) {
+    final effectiveBucket = (bucketOverride ?? profile.bucket).trim();
+    if (effectiveBucket.isEmpty) {
+      throw ArgumentError('S3 bucket name is required for object operations');
+    }
+
     final rawEndpoint = profile.endpoint.trim().replaceAll(RegExp(r'/+$'), '');
     final base = Uri.parse(
       rawEndpoint.contains('://') ? rawEndpoint : 'https://$rawEndpoint',
@@ -31,10 +53,10 @@ class S3SigV4Signer {
     late final String path;
     if (profile.pathStyle) {
       host = base.host;
-      final bucketSeg = _awsUriEncode(profile.bucket.trim());
+      final bucketSeg = _awsUriEncode(effectiveBucket);
       path = encodedKey.isEmpty ? '/$bucketSeg' : '/$bucketSeg/$encodedKey';
     } else {
-      host = '${profile.bucket.trim()}.${base.host}';
+      host = '$effectiveBucket.${base.host}';
       path = encodedKey.isEmpty ? '/' : '/$encodedKey';
     }
 
@@ -120,6 +142,7 @@ class S3SigV4Signer {
   /// Generates a SigV4 query-string presigned GET URL valid for [expires].
   Uri presignGetUrl({
     required S3Profile profile,
+    String? bucketOverride,
     required String objectKey,
     Duration expires = const Duration(minutes: 15),
     DateTime? nowUtc,
@@ -130,7 +153,11 @@ class S3SigV4Signer {
     final credentialScope =
         '$dateStamp/${profile.region}/$_service/aws4_request';
 
-    final baseUri = buildObjectUri(profile, objectKey: objectKey);
+    final baseUri = buildObjectUri(
+      profile,
+      bucketOverride: bucketOverride,
+      objectKey: objectKey,
+    );
     final hostHeader = _hostHeader(baseUri);
 
     final queryParams = <String, String>{

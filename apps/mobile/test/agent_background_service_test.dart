@@ -50,6 +50,7 @@ class _FakeModelGateway implements ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   }) =>
       onStream();
 

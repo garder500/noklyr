@@ -73,8 +73,12 @@ Widget harnessToolsSection(
                   showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(
+                      value: ToolCallingMode.fileDriven,
+                      label: Text('File'),
+                    ),
+                    ButtonSegment(
                       value: ToolCallingMode.code,
-                      label: Text('Mode code (JS)'),
+                      label: Text('Code'),
                     ),
                     ButtonSegment(
                       value: ToolCallingMode.classic,

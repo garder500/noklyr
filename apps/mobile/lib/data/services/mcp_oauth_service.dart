@@ -68,7 +68,28 @@ class McpOAuthService {
         'Authorization server metadata lacks an authorize or token endpoint',
       );
     }
-    final scopes = protected['scopes_supported'];
+    final protectedScopes = protected['scopes_supported'];
+    final serverScopes = server['scopes_supported'];
+    final resolvedScopes = <String>[];
+    void addScopes(Object? raw) {
+      if (raw is! List) return;
+      for (final value in raw) {
+        final text = value.toString().trim();
+        if (text.isNotEmpty && !resolvedScopes.contains(text)) {
+          resolvedScopes.add(text);
+        }
+      }
+    }
+
+    addScopes(protectedScopes);
+    final supportsOfflineAccess = serverScopes is List &&
+        serverScopes.any((s) => s.toString().trim() == 'offline_access');
+    if (resolvedScopes.isEmpty) {
+      addScopes(serverScopes);
+    } else if (supportsOfflineAccess &&
+        !resolvedScopes.contains('offline_access')) {
+      resolvedScopes.add('offline_access');
+    }
 
     return McpOAuthDiscovery(
       resourceUrl: protected['resource']?.toString() ?? mcpUrl,
@@ -77,9 +98,8 @@ class McpOAuthService {
       tokenEndpoint: tokenEndpoint.toString(),
       registrationEndpoint: _nullIfEmpty(server['registration_endpoint']),
       revocationEndpoint: _nullIfEmpty(server['revocation_endpoint']),
-      scopesSupported: scopes is List
-          ? scopes.map((value) => value.toString()).toList()
-          : const [],
+      scopesSupported: resolvedScopes,
+      supportsOfflineAccess: supportsOfflineAccess,
     );
   }
 
@@ -246,17 +266,67 @@ class McpOAuthService {
     required Map<String, String> form,
     String? previousRefreshToken,
   }) async {
-    final body = Map<String, String>.from(form)
-      ..['client_id'] = client.clientId
-      ..['resource'] = discovery.resourceUrl;
+    final tokenUri = Uri.parse(discovery.tokenEndpoint);
     final secret = client.clientSecret;
-    if (secret != null && secret.isNotEmpty) body['client_secret'] = secret;
 
-    final json = await _http.postForm(
-      Uri.parse(discovery.tokenEndpoint),
-      'token_exchange_failed',
-      body,
-    );
+    Future<Map<String, dynamic>> sendTokenForm({
+      required bool includeResource,
+      required bool useBasicAuth,
+    }) {
+      final body = Map<String, String>.from(form)
+        ..['client_id'] = client.clientId;
+      if (includeResource && discovery.resourceUrl.trim().isNotEmpty) {
+        body['resource'] = discovery.resourceUrl;
+      }
+      Map<String, String>? extraHeaders;
+      if (secret != null && secret.isNotEmpty) {
+        if (useBasicAuth) {
+          final basic = base64Encode(utf8.encode('${client.clientId}:$secret'));
+          extraHeaders = {'Authorization': 'Basic $basic'};
+        } else {
+          body['client_secret'] = secret;
+        }
+      }
+      return _http.postForm(
+        tokenUri,
+        'token_exchange_failed',
+        body,
+        extraHeaders: extraHeaders,
+      );
+    }
+
+    final isRefresh = form['grant_type'] == 'refresh_token';
+    var includeResource = true;
+    var useBasicAuth = false;
+    late Map<String, dynamic> json;
+    try {
+      json = await sendTokenForm(
+        includeResource: includeResource,
+        useBasicAuth: useBasicAuth,
+      );
+    } on McpOAuthException catch (e) {
+      var retried = false;
+      if (isRefresh &&
+          includeResource &&
+          discovery.resourceUrl.trim().isNotEmpty &&
+          (e.code == 'invalid_target' ||
+              e.code == 'invalid_request' ||
+              e.message.toLowerCase().contains('resource'))) {
+        includeResource = false;
+        retried = true;
+      } else if (secret != null &&
+          secret.isNotEmpty &&
+          !useBasicAuth &&
+          e.code == 'invalid_client') {
+        useBasicAuth = true;
+        retried = true;
+      }
+      if (!retried) rethrow;
+      json = await sendTokenForm(
+        includeResource: includeResource,
+        useBasicAuth: useBasicAuth,
+      );
+    }
 
     final accessToken = _nullIfEmpty(json['access_token']);
     if (accessToken == null) {

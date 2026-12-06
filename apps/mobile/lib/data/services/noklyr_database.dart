@@ -420,6 +420,7 @@ class ArtifactsTable extends Table {
   TextColumn get mimeType => text()();
   TextColumn get content => text()();
   BoolColumn get isBase64 => boolean().withDefault(const Constant(false))();
+  TextColumn get storagePath => text().nullable()();
   IntColumn get sizeBytes => integer().withDefault(const Constant(0))();
   TextColumn get sha256 => text().withDefault(const Constant(''))();
   DateTimeColumn get createdAt => dateTime()();
@@ -483,7 +484,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 26;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -690,6 +691,9 @@ class NoklyrDatabase extends _$NoklyrDatabase {
               agentEndpointsTable,
               agentEndpointsTable.enableVisualPreview,
             );
+          }
+          if (from >= 24 && from < 26) {
+            await m.addColumn(artifactsTable, artifactsTable.storagePath);
           }
         },
       );

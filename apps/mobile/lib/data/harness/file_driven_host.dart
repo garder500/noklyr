@@ -1,0 +1,886 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show Brightness;
+import 'package:noklyr/data/harness/code_mode/code_sandbox.dart';
+import 'package:noklyr/data/harness/harness_ports.dart';
+import 'package:noklyr/data/sandbox/sandbox_service.dart';
+import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/services/visual_preview_service.dart';
+import 'package:noklyr/data/vfs/context_truncation.dart';
+import 'package:noklyr/data/vfs/noklyr_vfs.dart';
+import 'package:noklyr/data/vfs/vfs_models.dart';
+import 'package:noklyr/data/vfs/vfs_path.dart';
+import 'package:noklyr/data/vfs/workspace_store.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
+
+/// Wraps a [ContextualToolHost] with a File-Driven virtual filesystem toolset
+/// (`fs_ls`, `fs_glob`, `fs_read`, `fs_write`, `fs_edit`, `fs_grep`, `fs_delete`)
+/// plus unified sandbox (`sandbox_exec`, `sandbox_test_ui`), runtime/exec, and MCP
+/// tools when `endpoint.usesFileDrivenMode` is true.
+///
+/// When `endpoint.usesFileDrivenMode` is false (`Code` or `Classic` mode, local
+/// on-device, or gateway), every call delegates transparently to [inner].
+class FileDrivenToolHost implements ContextualToolHost {
+  FileDrivenToolHost({
+    required this.vfs,
+    required this.inner,
+    this.sandboxService,
+  });
+
+  final NoklyrVfs vfs;
+  final ContextualToolHost inner;
+  final SandboxService? sandboxService;
+
+  VfsAccessLock get accessLock => vfs.accessLock;
+
+  static const Set<String> _keptInnerToolNames = {
+    'invoke_script',
+    'noklyr_list_nodes',
+    'noklyr_preview_render',
+    'noklyr_s3_presign_url',
+    'noklyr_ssh_exec',
+    'noklyr_ssh_exec_readonly',
+    'noklyr_ssh_probe_metrics',
+    'noklyr_web_fetch',
+    'noklyr_web_search',
+  };
+
+  static const Set<String> _readOnlyInnerTools = {
+    'noklyr_list_nodes',
+    'noklyr_preview_render',
+    'noklyr_s3_presign_url',
+    'noklyr_ssh_exec_readonly',
+    'noklyr_ssh_probe_metrics',
+    'noklyr_web_fetch',
+    'noklyr_web_search',
+  };
+
+  static final List<HarnessToolDefinition> _fsTools = [
+    HarnessToolDefinition(
+      name: 'fs_delete',
+      description:
+          'Delete a file or workspace directory (S3 deletes objects only; workspace root & protected files require confirmation).',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Normalized VFS path, e.g. /artifacts/old.txt or /s3/prod/bucket/key.',
+          },
+        },
+        'required': ['path'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'fs_edit',
+      description:
+          'Apply an exact search-and-replace text edit to a file and return a compact unified diff.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Normalized VFS path to edit.',
+          },
+          'old_text': {
+            'type': 'string',
+            'description': 'Exact substring to replace.',
+          },
+          'new_text': {
+            'type': 'string',
+            'description': 'Replacement text.',
+          },
+          'replace_all': {
+            'type': 'boolean',
+            'description': 'Replace every occurrence instead of only the first match (default false).',
+          },
+        },
+        'required': ['path', 'old_text', 'new_text'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'fs_glob',
+      description:
+          'Find files matching a glob pattern (e.g. **/*.md, /skills/**/SKILL.md).',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'pattern': {
+            'type': 'string',
+            'description': 'Glob pattern using *, ?, and **.',
+          },
+          'base_path': {
+            'type': 'string',
+            'description': 'Optional root folder to search from (default /).',
+          },
+        },
+        'required': ['pattern'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'fs_grep',
+      description:
+          'Search text or regex matches across files inside a VFS path.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'pattern': {
+            'type': 'string',
+            'description': 'Regular expression or literal string to match.',
+          },
+          'base_path': {
+            'type': 'string',
+            'description': 'Optional base folder to search (default /).',
+          },
+          'glob': {
+            'type': 'string',
+            'description': 'Optional glob pattern restricting matched file paths.',
+          },
+          'max_matches': {
+            'type': 'integer',
+            'description': 'Maximum matching lines to return (default 100).',
+          },
+        },
+        'required': ['pattern'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'fs_ls',
+      description:
+          'List directories and files in Noklyr VFS (/, /s3/<profile>/<bucket>/..., /nodes/<node>/..., /companion/...).',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Directory or file path to list (default /).',
+          },
+          'depth': {
+            'type': 'integer',
+            'description': 'Recursion depth between 1 and 5 (default 1).',
+          },
+          'include_hidden': {
+            'type': 'boolean',
+            'description': 'Include dotfiles inside the local workspace (default false).',
+          },
+        },
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'fs_read',
+      description:
+          'Read UTF-8 file contents (or slice by line numbers) from local workspace, S3, SSH nodes, or desktop companions.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Normalized VFS file path to read.',
+          },
+          'start_line': {
+            'type': 'integer',
+            'description': 'Optional 1-indexed start line.',
+          },
+          'end_line': {
+            'type': 'integer',
+            'description': 'Optional 1-indexed inclusive end line.',
+          },
+          'max_chars': {
+            'type': 'integer',
+            'description': 'Maximum characters to return (default 32000).',
+          },
+        },
+        'required': ['path'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'fs_write',
+      description:
+          'Write or overwrite a file in local workspace, S3 (/s3/<profile>/<bucket>/<key>), SSH nodes, or writable companions.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Normalized target file path.',
+          },
+          'content': {
+            'type': 'string',
+            'description': 'Full UTF-8 file content to write.',
+          },
+        },
+        'required': ['path', 'content'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+  ];
+
+  static final Set<String> _fsToolNames = {for (final t in _fsTools) t.name};
+
+  static final List<HarnessToolDefinition> _sandboxTools = [
+    HarnessToolDefinition(
+      name: 'sandbox_exec',
+      description:
+          'Run code/commands in the unified workspace sandbox: runtime="js" (fast JavaScriptEngine/V8 with globalThis.fs), runtime="python" (offline Pyodide WASM with /workspace & noklyr_fs), runtime="sh" (workspace shell), runtime="ssh" (SSH node), or runtime="companion" (desktop project).',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'runtime': {
+            'type': 'string',
+            'enum': ['js', 'python', 'sh', 'ssh', 'companion'],
+          },
+          'script': {
+            'type': 'string',
+            'description': 'Code or shell command to execute.',
+          },
+          'cwd': {
+            'type': 'string',
+            'description': 'Optional relative workspace working folder (e.g. /projects/app).',
+          },
+          'args': {
+            'type': 'object',
+            'description': 'Optional JSON arguments passed as args / NOKLYR_ARGS.',
+          },
+          'node': {
+            'type': 'string',
+            'description': 'SSH node id or label when runtime="ssh".',
+          },
+          'companion': {
+            'type': 'string',
+            'description': 'Desktop companion label/id when runtime="companion".',
+          },
+          'project': {
+            'type': 'string',
+            'description': 'Desktop project id or name when runtime="companion".',
+          },
+          'timeout_seconds': {
+            'type': 'integer',
+            'description': 'Timeout in seconds (1..60, default 15).',
+          },
+        },
+        'required': ['runtime', 'script'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'sandbox_test_ui',
+      description:
+          'Render an HTML file from the workspace (`path`), a Mini-Game (`game`), an artifact (`artifact_name`), or inline HTML (`html`) inside headless WebView with https://noklyr.local/ asset serving, execute async DOM `steps` & assertions, capture console_logs/errors/overflow, and return the PNG screenshot.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'path': {
+            'type': 'string',
+            'description': 'Workspace VFS path (e.g. /projects/app/index.html).',
+          },
+          'game': {
+            'type': 'string',
+            'description': 'Mini-Game ID or title.',
+          },
+          'artifact_name': {
+            'type': 'string',
+            'description': 'Global artifact name.',
+          },
+          'html': {
+            'type': 'string',
+            'description': 'Raw inline HTML document.',
+          },
+          'steps': {
+            'type': 'array',
+            'description': 'Optional declarative UI scenario steps ({action: wait|wait_for|click|type|assert_exists|assert_text|eval, selector, value, ms, contains, message, code}).',
+            'items': {'type': 'object'},
+          },
+          'eval_js': {
+            'type': 'string',
+            'description': 'Optional async JS snippet using window.__test helpers.',
+          },
+          'viewport': {
+            'type': 'string',
+            'enum': ['mobile_portrait', 'mobile_landscape', 'square'],
+          },
+          'theme': {
+            'type': 'string',
+            'enum': ['dark', 'light'],
+          },
+          'wait_ms': {
+            'type': 'integer',
+          },
+          'return_screenshot': {
+            'type': 'boolean',
+            'description': 'Attach PNG screenshot directly into next model turn (default true).',
+          },
+          'save_screenshot': {
+            'type': 'boolean',
+            'description': 'Persist PNG under /artifacts/previews/ (default true).',
+          },
+          'screenshot_name': {
+            'type': 'string',
+          },
+          'focus': {
+            'type': 'string',
+          },
+        },
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+  ];
+
+  static final Set<String> _sandboxToolNames = {
+    for (final t in _sandboxTools) t.name,
+  };
+
+  @override
+  List<String> get issues => inner.issues;
+
+  @override
+  Future<List<HarnessToolDefinition>> catalog(AgentEndpoint endpoint) async {
+    if (!endpoint.usesFileDrivenMode) {
+      return inner.catalog(endpoint);
+    }
+
+    final innerTools = await inner.catalog(endpoint);
+    final selected = <HarnessToolDefinition>[
+      ..._fsTools,
+      if (sandboxService != null) ..._sandboxTools,
+      for (final tool in innerTools)
+        if (_shouldExposeInnerTool(tool)) tool,
+    ];
+    // Alphabetical order stabilizes provider prompt caching prefixes.
+    selected.sort((a, b) => a.name.compareTo(b.name));
+    return selected;
+  }
+
+  @override
+  Future<String?> systemPromptSuffix(AgentEndpoint endpoint) async {
+    if (!endpoint.usesFileDrivenMode) {
+      return inner.systemPromptSuffix(endpoint);
+    }
+    return '''
+## File-Driven Workspace
+Everything in Noklyr is exposed as files under one unified VFS:
+- `/SOUL.md`, `/MEMORY.md`: your core system identity & persistent memory.
+- `/skills/<name>/SKILL.md`: reusable skill playbooks.
+- `/plans/`, `/projects/`, `/minigames/`, `/artifacts/`: local workspace files.
+- `/s3/<profile>/<bucket>/<key>`: S3 accounts (use `fs_ls` on `/s3/<profile>` to discover buckets).
+- `/nodes/<node>/<path>`: remote SSH node filesystems.
+- `/companion/<pc>/<project>/<path>`: paired desktop workspaces.
+
+Use `fs_ls`, `fs_glob`, `fs_grep`, `fs_read`, `fs_write`, `fs_edit`, and `fs_delete` before resorting to shell execution. Read files before editing them.
+When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`, `sh`, `ssh`, `companion`) or `sandbox_test_ui` (headless WebView with async steps, console logs, and visual screenshot feedback).''';
+  }
+
+  @override
+  Future<EffectiveToolDecision> decide(
+    AgentEndpoint endpoint,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) async {
+    final isOwnedTool =
+        _fsToolNames.contains(tool.name) ||
+        (sandboxService != null && _sandboxToolNames.contains(tool.name));
+    if (!endpoint.usesFileDrivenMode) {
+      return inner.decide(endpoint, tool, arguments);
+    }
+    if (!isOwnedTool) {
+      if (vfs.accessLock.readOnly && !_readOnlyInnerTools.contains(tool.name)) {
+        return EffectiveToolDecision.deny;
+      }
+      return inner.decide(endpoint, tool, arguments);
+    }
+
+    if (_sandboxToolNames.contains(tool.name)) {
+      final granular = await _resolveSandboxPolicy(tool.name, arguments);
+      return _mapPolicy(endpoint.executionMode, granular);
+    }
+
+    final target = _policyTargetFor(tool.name, arguments);
+    ToolPolicy granular;
+    try {
+      granular = await vfs.resolvePolicy(target.path, target.op);
+    } on VfsException catch (e) {
+      if (e.code == VfsErrorCode.pathTraversal ||
+          e.code == VfsErrorCode.invalidPath ||
+          e.code == VfsErrorCode.policyBlocked) {
+        return EffectiveToolDecision.deny;
+      }
+      granular = ToolPolicy.confirm;
+    }
+
+    return _mapPolicy(endpoint.executionMode, granular);
+  }
+
+  Future<ToolPolicy> _resolveSandboxPolicy(
+    String toolName,
+    Map<String, dynamic> args,
+  ) async {
+    if (toolName == 'sandbox_test_ui') {
+      final pathArg = args['path']?.toString().trim() ?? '';
+      if (pathArg.isNotEmpty) {
+        try {
+          SandboxService.resolvePreviewConfinement(VfsPath.parse(pathArg));
+        } on VfsException {
+          return ToolPolicy.deny;
+        }
+      }
+      return ToolPolicy.auto;
+    }
+    final runtime = args['runtime']?.toString().trim().toLowerCase() ?? 'js';
+    final isLocalEval = runtime == 'js' || runtime == 'python' || runtime == 'py';
+    if (vfs.accessLock.readOnly) {
+      if (isLocalEval && vfs.accessLock.allowReadOnlySandboxEval) {
+        return ToolPolicy.auto;
+      }
+      return ToolPolicy.deny;
+    }
+    if (isLocalEval) {
+      return ToolPolicy.auto;
+    }
+    if (runtime == 'ssh') {
+      final nodeRef = args['node']?.toString().trim() ?? '';
+      final nodesRepo = sandboxService?.scriptRunner.nodesRepository;
+      if (nodesRepo != null) {
+        final nodes = await nodesRepo.listNodes();
+        final match = nodeRef.isEmpty
+            ? nodes.firstOrNull
+            : nodes
+                  .where(
+                    (n) =>
+                        n.id == nodeRef ||
+                        n.label.toLowerCase() == nodeRef.toLowerCase(),
+                  )
+                  .firstOrNull;
+        if (match != null) return match.mcpExecPolicy;
+      }
+      return ToolPolicy.confirm;
+    }
+    return ToolPolicy.confirm;
+  }
+
+  static EffectiveToolDecision _mapPolicy(
+    AgentExecutionMode mode,
+    ToolPolicy granular,
+  ) {
+    if (granular == ToolPolicy.deny) {
+      return EffectiveToolDecision.deny;
+    }
+    return switch (mode) {
+      AgentExecutionMode.ask => EffectiveToolDecision.confirm,
+      AgentExecutionMode.auto => EffectiveToolDecision.allow,
+      AgentExecutionMode.policy => switch (granular) {
+        ToolPolicy.auto => EffectiveToolDecision.allow,
+        ToolPolicy.confirm => EffectiveToolDecision.confirm,
+        ToolPolicy.deny => EffectiveToolDecision.deny,
+      },
+    };
+  }
+
+  @override
+  Future<String> execute(
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) {
+    if (_fsToolNames.contains(tool.name)) {
+      return _executeFsTool(tool.name, arguments);
+    }
+    if (sandboxService != null && _sandboxToolNames.contains(tool.name)) {
+      return _executeSandboxTool(null, tool.name, arguments, null);
+    }
+    if (vfs.accessLock.readOnly) {
+      if (!_readOnlyInnerTools.contains(tool.name)) {
+        return Future<String>.value(
+          _errorJson(
+            VfsErrorCode.policyBlocked,
+            'Tool "${tool.name}" is blocked while workspace is locked read-only.',
+          ),
+        );
+      }
+      if (tool.name == 'noklyr_preview_render') {
+        arguments = {...arguments, 'save_screenshot': false};
+      }
+    }
+    return inner.execute(tool, arguments);
+  }
+
+  @override
+  Future<String> executeWithContext(
+    AgentEndpoint endpoint,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+    ToolExecutionContext context,
+  ) {
+    if (endpoint.usesFileDrivenMode && _fsToolNames.contains(tool.name)) {
+      return _executeFsTool(tool.name, arguments);
+    }
+    if (endpoint.usesFileDrivenMode &&
+        sandboxService != null &&
+        _sandboxToolNames.contains(tool.name)) {
+      return _executeSandboxTool(endpoint, tool.name, arguments, context);
+    }
+    if (endpoint.usesFileDrivenMode && vfs.accessLock.readOnly) {
+      if (!_readOnlyInnerTools.contains(tool.name)) {
+        return Future<String>.value(
+          _errorJson(
+            VfsErrorCode.policyBlocked,
+            'Tool "${tool.name}" is blocked while workspace is locked read-only.',
+          ),
+        );
+      }
+      if (tool.name == 'noklyr_preview_render') {
+        arguments = {...arguments, 'save_screenshot': false};
+      }
+    }
+    return inner.executeWithContext(endpoint, tool, arguments, context);
+  }
+
+  static bool _shouldExposeInnerTool(HarnessToolDefinition tool) {
+    return tool.source == HarnessToolSource.externalMcp ||
+        tool.source == HarnessToolSource.dynamicScript ||
+        _keptInnerToolNames.contains(tool.name);
+  }
+
+  static ({String path, VfsOperation op}) _policyTargetFor(
+    String toolName,
+    Map<String, dynamic> args,
+  ) {
+    return switch (toolName) {
+      'fs_ls' => (path: args['path']?.toString() ?? '/', op: VfsOperation.list),
+      'fs_glob' => (
+        path: args['base_path']?.toString() ?? '/',
+        op: VfsOperation.list,
+      ),
+      'fs_grep' => (
+        path: args['base_path']?.toString() ?? '/',
+        op: VfsOperation.read,
+      ),
+      'fs_read' => (path: args['path']?.toString() ?? '', op: VfsOperation.read),
+      'fs_write' => (
+        path: args['path']?.toString() ?? '',
+        op: VfsOperation.write,
+      ),
+      'fs_edit' => (path: args['path']?.toString() ?? '', op: VfsOperation.edit),
+      'fs_delete' => (
+        path: args['path']?.toString() ?? '',
+        op: VfsOperation.delete,
+      ),
+      _ => (path: '/', op: VfsOperation.read),
+    };
+  }
+
+  Future<String> _executeFsTool(
+    String name,
+    Map<String, dynamic> args,
+  ) async {
+    final watch = Stopwatch()..start();
+    try {
+      switch (name) {
+        case 'fs_ls':
+          final path = args['path']?.toString() ?? '/';
+          final depth = _optInt(args['depth']) ?? 1;
+          final includeHidden = args['include_hidden'] == true;
+          final res = await vfs.listDetailed(
+            path,
+            depth: depth,
+            includeHidden: includeHidden,
+          );
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            'path': path,
+            'count': res.entries.length,
+            'truncated': res.truncated,
+            if (res.note != null) 'note': res.note,
+            'entries': [for (final e in res.entries) e.toJson()],
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        case 'fs_glob':
+          final pattern = args['pattern']?.toString() ?? '';
+          if (pattern.trim().isEmpty) {
+            return _errorJson(VfsErrorCode.invalidPath, 'pattern is required.');
+          }
+          final basePath = args['base_path']?.toString();
+          final res = await vfs.globDetailed(pattern, basePath: basePath);
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            'pattern': pattern,
+            'count': res.entries.length,
+            'truncated': res.truncated,
+            if (res.omittedEntries > 0) 'omitted_entries': res.omittedEntries,
+            if (res.note != null) 'note': res.note,
+            'entries': [for (final e in res.entries) e.toJson()],
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        case 'fs_read':
+          final path = _requireArg(args, 'path');
+          final res = await vfs.read(
+            path,
+            startLine: _optInt(args['start_line']),
+            endLine: _optInt(args['end_line']),
+            maxChars: (_optInt(args['max_chars']) ?? 32000).clamp(256, 128000),
+          );
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            ...res.toJson(),
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        case 'fs_write':
+          final path = _requireArg(args, 'path');
+          final content = args['content']?.toString();
+          if (content == null) {
+            return _errorJson(VfsErrorCode.invalidPath, 'content is required.', path: path);
+          }
+          final parsedWritePath = VfsPath.parse(path);
+          String beforeContent = '';
+          var existed = false;
+          if (!vfs.accessLock.readOnly ||
+              vfs.accessLock.isWriteAllowed(parsedWritePath)) {
+            try {
+              final existing = await vfs.read(path, maxChars: 256 * 1024);
+              existed = true;
+              if (!existing.isBinary && !existing.truncated) {
+                beforeContent = existing.content;
+              }
+            } on VfsException catch (e) {
+              if (e.code != VfsErrorCode.notFound &&
+                  e.code != VfsErrorCode.fileTooLarge) {
+                rethrow;
+              }
+            }
+          }
+          final entry = await vfs.write(path, content);
+          final rawDiff = WorkspaceStore.buildCompactDiff(
+            entry.path,
+            beforeContent,
+            content,
+          );
+          final clippedDiff = ContextTruncation.truncateText(
+            rawDiff,
+            maxChars: 8000,
+          );
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            'written': true,
+            'created': !existed,
+            'path': entry.path,
+            'entry': entry.toJson(),
+            'diff': clippedDiff.text,
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        case 'fs_edit':
+          final path = _requireArg(args, 'path');
+          final oldText = args['old_text']?.toString() ?? '';
+          final newText = args['new_text']?.toString() ?? '';
+          final replaceAll = args['replace_all'] == true;
+          final res = await vfs.edit(
+            path,
+            oldText: oldText,
+            newText: newText,
+            replaceAll: replaceAll,
+          );
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            ...res.toJson(),
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        case 'fs_grep':
+          final pattern = _requireArg(args, 'pattern');
+          final res = await vfs.grepDetailed(
+            pattern,
+            basePath: args['base_path']?.toString(),
+            globPattern: args['glob']?.toString(),
+            maxMatches: (_optInt(args['max_matches']) ?? 100).clamp(1, 500),
+          );
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            'pattern': pattern,
+            'count': res.matches.length,
+            'truncated': res.truncated,
+            if (res.omittedMatches > 0) 'omitted_matches': res.omittedMatches,
+            if (res.omittedBytes > 0) 'omitted_bytes': res.omittedBytes,
+            'files_scanned': res.filesScanned,
+            if (res.skippedLargeFiles > 0)
+              'skipped_large_files': res.skippedLargeFiles,
+            if (res.scanCapped) 'scan_capped': true,
+            if (res.note != null) 'note': res.note,
+            'matches': [for (final m in res.matches) m.toJson()],
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        case 'fs_delete':
+          final path = _requireArg(args, 'path');
+          final deleted = await vfs.delete(path);
+          watch.stop();
+          return jsonEncode({
+            'ok': true,
+            'status': 'ok',
+            'path': path,
+            'deleted': deleted,
+            'duration_ms': watch.elapsedMilliseconds,
+          });
+        default:
+          return _errorJson(VfsErrorCode.invalidPath, 'Unknown VFS tool: $name');
+      }
+    } on VfsException catch (e) {
+      return _errorJson(e.code, e.message, path: e.path);
+    } catch (e) {
+      return _errorJson(VfsErrorCode.unavailable, '$e');
+    }
+  }
+
+  Future<String> _executeSandboxTool(
+    AgentEndpoint? endpoint,
+    String name,
+    Map<String, dynamic> args,
+    ToolExecutionContext? context,
+  ) async {
+    final sandbox = sandboxService;
+    if (sandbox == null) {
+      return _errorJson(VfsErrorCode.unavailable, 'SandboxService unavailable.');
+    }
+    final watch = Stopwatch()..start();
+    final token = CodeSandboxCancellationToken();
+    if (context?.isCancelled() == true) {
+      return jsonEncode({
+        'ok': false,
+        'status': 'cancelled',
+        'cancelled': true,
+        'error': 'Cancelled by the user.',
+        'duration_ms': 0,
+      });
+    }
+    context?.onCancel(() => token.cancel());
+
+    try {
+      if (name == 'sandbox_exec') {
+        final runtime = args['runtime']?.toString().trim() ?? 'js';
+        final normRt = runtime.toLowerCase();
+        final isLocalEval = normRt == 'js' || normRt == 'python' || normRt == 'py';
+        if (vfs.accessLock.readOnly) {
+          if (!isLocalEval || !vfs.accessLock.allowReadOnlySandboxEval) {
+            return _errorJson(
+              VfsErrorCode.policyBlocked,
+              'Sandbox runtime "$runtime" is blocked while workspace is locked read-only.',
+            );
+          }
+        }
+        final script = args['script']?.toString() ?? '';
+        if (script.trim().isEmpty) {
+          return _errorJson(VfsErrorCode.invalidPath, 'script is required.');
+        }
+        final rawArgs = args['args'];
+        final scriptArgs = rawArgs is Map
+            ? Map<String, dynamic>.from(rawArgs)
+            : const <String, dynamic>{};
+        final res = await sandbox.exec(
+          runtime: runtime,
+          script: script,
+          cwd: args['cwd']?.toString(),
+          args: scriptArgs,
+          node: args['node']?.toString(),
+          companion: args['companion']?.toString(),
+          project: args['project']?.toString(),
+          timeoutSeconds: _optInt(args['timeout_seconds']) ?? 15,
+          cancellationToken: token,
+          readOnlyWorkspace: vfs.accessLock.readOnly,
+        );
+        watch.stop();
+        return jsonEncode({
+          'status': res['status'] ?? (res['ok'] == true ? 'ok' : 'error'),
+          'duration_ms': res['duration_ms'] ?? watch.elapsedMilliseconds,
+          ...res,
+        });
+      }
+
+      if (name == 'sandbox_test_ui') {
+        final rawSteps = args['steps'];
+        final steps = rawSteps is List
+            ? [
+                for (final s in rawSteps)
+                  if (s is Map) Map<String, dynamic>.from(s),
+              ]
+            : const <Map<String, dynamic>>[];
+        final brightness =
+            (args['theme']?.toString().trim().toLowerCase() == 'light')
+            ? Brightness.light
+            : Brightness.dark;
+        final res = await sandbox.testUi(
+          path: args['path']?.toString(),
+          game: args['game']?.toString(),
+          artifactName: args['artifact_name']?.toString(),
+          html: args['html']?.toString(),
+          steps: steps,
+          evalJs: args['eval_js']?.toString(),
+          viewport: PreviewViewportPreset.fromName(args['viewport']?.toString()),
+          brightness: brightness,
+          waitMs: _optInt(args['wait_ms']) ?? 700,
+          returnScreenshot: args['return_screenshot'] != false,
+          saveScreenshot:
+              vfs.accessLock.readOnly ? false : (args['save_screenshot'] != false),
+          screenshotName: args['screenshot_name']?.toString(),
+          focus: args['focus']?.toString(),
+          callerEndpoint: endpoint,
+          cancellationToken: token,
+        );
+        if (res.imageAttachment != null) {
+          context?.onAttachImage?.call(res.imageAttachment!);
+        }
+        watch.stop();
+        final payload = res.toJson();
+        return jsonEncode({
+          ...payload,
+          'duration_ms': payload['duration_ms'] ?? watch.elapsedMilliseconds,
+        });
+      }
+
+      return _errorJson(VfsErrorCode.invalidPath, 'Unknown sandbox tool: $name');
+    } on VfsException catch (e) {
+      return _errorJson(e.code, e.message, path: e.path);
+    } catch (e) {
+      return _errorJson(VfsErrorCode.unavailable, '$e');
+    }
+  }
+
+  static String _requireArg(Map<String, dynamic> args, String key) {
+    final val = args[key]?.toString().trim() ?? '';
+    if (val.isEmpty) {
+      throw VfsException(VfsErrorCode.invalidPath, '$key is required.');
+    }
+    return val;
+  }
+
+  static int? _optInt(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
+
+  static String _errorJson(VfsErrorCode code, String message, {String? path}) {
+    final retryable = code == VfsErrorCode.mountDisconnected ||
+        code == VfsErrorCode.unavailable;
+    return jsonEncode({
+      'ok': false,
+      'status': code == VfsErrorCode.policyBlocked ? 'denied' : 'error',
+      'error_code': code.name,
+      'code': code.name,
+      'error': message,
+      'retryable': retryable,
+      'path': ?path,
+    });
+  }
+}

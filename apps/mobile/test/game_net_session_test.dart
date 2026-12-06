@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:noklyr/data/services/game_net/game_net_background_service.dart';
 import 'package:noklyr/data/services/game_net/game_net_session.dart';
 import 'package:noklyr/data/services/game_net/game_net_shim.dart';
 import 'package:noklyr/data/services/game_net/game_net_transport.dart';
@@ -303,5 +304,58 @@ void main() {
     expect(session.ipUrl, isNull);
     expect(session.shareName, 'ABC123 · relay.example');
     expect(mdnsCalls, isEmpty, reason: 'aucun mDNS en mode relais');
+  }, timeout: _borne);
+
+  test('(h) service arrière-plan : start/update à la connexion, stop sur leave ou notif',
+      () async {
+    final events = <String>[];
+    final bg = GameNetBackgroundService(
+      enablePlatformChannel: false,
+      startNative: (title, status) async => events.add('start:$title|$status'),
+      updateNative: (title, status) async => events.add('update:$title|$status'),
+      stopNative: () async => events.add('stop'),
+    );
+    addTearDown(bg.dispose);
+
+    final transport = _FauxTransport(
+      kindOverride: GameNetKind.relay,
+      codeOverride: 'https://relay.example/r/ROOM1?t=secret',
+    );
+    addTearDown(transport.close);
+
+    final session = GameNetSession(
+      gameTitle: 'Snake Territoire',
+      transportFactory: (_) => transport,
+      backgroundService: bg,
+    );
+    addTearDown(session.dispose);
+
+    expect(
+      await session.host(
+        gameId: 'snake',
+        playerName: 'Ana',
+        mode: GameNetMode.relay,
+        relayBaseUrl: 'https://relay.example',
+      ),
+      isTrue,
+    );
+    await pumpEventQueue();
+    expect(events, hasLength(1));
+    expect(events.first, startsWith('start:Partie hébergée · Snake Territoire|'));
+    expect(bg.isActive, isTrue);
+
+    const bob = GameNetPeer(id: 'g1', name: 'Bob');
+    transport.setPeers(const [bob]);
+    transport.emit(const GameNetPeersChanged([bob]));
+    await pumpEventQueue();
+    expect(events, hasLength(2));
+    expect(events[1], contains('2 joueurs'));
+
+    // Action "Terminer" depuis la notification Android.
+    bg.onStopRequested?.call();
+    await pumpEventQueue();
+    expect(session.isActive, isFalse);
+    expect(bg.isActive, isFalse);
+    expect(events.last, 'stop');
   }, timeout: _borne);
 }

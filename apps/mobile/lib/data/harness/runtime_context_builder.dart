@@ -102,7 +102,7 @@ class RuntimeContextBuilder {
       '## Runtime Context',
       '- Date: ${formatDate(now)} · Timezone: ${formatTimezone(now)}',
       '- ${localePrefix}Client: $clientLabel · Formatting: GitHub Flavored Markdown (keep tables compact for mobile)',
-      '- Assistant: ${endpoint.label} · Model: $modelLabel · Tools: ${endpoint.usesCodeMode ? 'Code Mode' : 'Classic'} · Policy: ${_policySummary(endpoint.executionMode)}',
+      '- Assistant: ${endpoint.label} · Model: $modelLabel · Tools: ${endpoint.usesFileDrivenMode ? 'File-Driven' : (endpoint.usesCodeMode ? 'Code Mode' : 'Classic')} · Policy: ${_policySummary(endpoint.executionMode)}',
       '- ${_styleDirective(endpoint.responseStyle)}',
     ];
 
@@ -139,7 +139,8 @@ class RuntimeContextBuilder {
           final items = sorted
               .take(cap)
               .map(
-                (p) => '${p.label} (${p.provider.name} · bucket: ${p.bucket})',
+                (p) =>
+                    '${p.label} (${p.provider.name} · ${p.hasPinnedBucket ? 'bucket: ${p.bucket}' : 'discovery'})',
               )
               .toList();
           if (sorted.length > cap) {

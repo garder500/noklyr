@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifact_editor_view.dart';
 import 'package:noklyr/ui/features/artifacts/views/artifact_viewer_view.dart';
 
 /// Unified Vault Artifact browser usable across Global, Mini-Game, Project,
@@ -85,114 +88,61 @@ class _ArtifactsViewState extends State<ArtifactsView> {
     return Icons.insert_drive_file_outlined;
   }
 
-  Future<void> _openCreateDialog() async {
-    var scope = _selectedScope ?? ArtifactScope.global;
-    if (widget.initialScopeId != null && scope == ArtifactScope.global) {
-      scope = widget.initialScope ?? ArtifactScope.global;
-    }
-    final nameCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
-    final contentCtrl = TextEditingController();
-    String? error;
-
-    final created = await showDialog<AppArtifact>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Nouvel artifact'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.initialScopeId == null)
-                    DropdownButtonFormField<ArtifactScope>(
-                      initialValue: scope,
-                      decoration: const InputDecoration(labelText: 'Portée'),
-                      items: [
-                        for (final s in [
-                          ArtifactScope.global,
-                          ArtifactScope.conversation,
-                        ])
-                          DropdownMenuItem(value: s, child: Text(s.label)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => scope = v);
-                      },
-                    ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: nameCtrl,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Nom / chemin',
-                      hintText: 'ex: icons/shield.svg ou notes/brief.md',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Titre (optionnel)',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: contentCtrl,
-                    maxLines: 8,
-                    minLines: 4,
-                    style: NoklyrTheme.monoStyle(ctx, fontSize: 11),
-                    decoration: const InputDecoration(
-                      labelText: 'Contenu',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: NoklyrTheme.monoStyle(ctx, fontSize: 10).copyWith(
-                        color: Theme.of(ctx).colorScheme.error,
-                      ),
-                    ),
-                  ],
-                ],
+  Widget _buildLeading(AppArtifact a, ColorScheme cs) {
+    if (a.isRasterImage) {
+      Widget fallback() => Icon(_iconFor(a), size: 20, color: cs.onSurface);
+      if (a.isFileBacked) {
+        final file = File(a.storagePath!);
+        if (file.existsSync()) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.file(
+              file,
+              width: 36,
+              height: 36,
+              fit: BoxFit.cover,
+              cacheWidth: 120,
+              errorBuilder: (_, _, _) => SizedBox(
+                width: 36,
+                height: 36,
+                child: Center(child: fallback()),
               ),
             ),
+          );
+        }
+      }
+      final bytes = readArtifactBytesSync(a);
+      if (bytes != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image.memory(
+            bytes,
+            width: 36,
+            height: 36,
+            fit: BoxFit.cover,
+            cacheWidth: 120,
+            errorBuilder: (_, _, _) => SizedBox(
+              width: 36,
+              height: 36,
+              child: Center(child: fallback()),
+            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  final saved = await widget.repository.upsertArtifact(
-                    scope: scope,
-                    scopeId: scope == ArtifactScope.global
-                        ? ''
-                        : (widget.initialScopeId ?? 'manual'),
-                    name: nameCtrl.text,
-                    title: titleCtrl.text,
-                    content: contentCtrl.text,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop(saved);
-                } catch (e) {
-                  setDialogState(() => error = e.toString());
-                }
-              },
-              child: const Text('Créer'),
-            ),
-          ],
+        );
+      }
+    }
+    return Icon(_iconFor(a), size: 20, color: cs.onSurface);
+  }
+
+  Future<void> _openCreateDialog() async {
+    final created = await Navigator.of(context).push<AppArtifact>(
+      MaterialPageRoute<AppArtifact>(
+        builder: (_) => ArtifactEditorView(
+          repository: widget.repository,
+          initialScope: _selectedScope,
+          initialScopeId: widget.initialScopeId,
         ),
       ),
     );
-    nameCtrl.dispose();
-    titleCtrl.dispose();
-    contentCtrl.dispose();
-
     if (created != null) {
       await _reload();
     }
@@ -208,19 +158,29 @@ class _ArtifactsViewState extends State<ArtifactsView> {
       final safeName = rawName.replaceAll(RegExp(r'[^a-zA-Z0-9._\-]'), '_');
       final mime = AppArtifact.inferMimeType(safeName);
       final isB64 = AppArtifact.inferIsBase64(mime);
-      final content = isB64 ? base64Encode(bytes) : utf8.decode(bytes, allowMalformed: true);
       final targetScope = (widget.initialScopeId != null &&
               widget.initialScope != null)
           ? widget.initialScope!
           : ArtifactScope.global;
-      final saved = await widget.repository.upsertArtifact(
-        scope: targetScope,
-        scopeId: widget.initialScopeId ?? '',
-        name: safeName,
-        content: content,
-        mimeType: mime,
-        isBase64: isB64,
-      );
+      final AppArtifact saved;
+      if (isB64) {
+        saved = await widget.repository.upsertBinaryArtifact(
+          scope: targetScope,
+          scopeId: widget.initialScopeId ?? '',
+          name: safeName,
+          bytes: Uint8List.fromList(bytes),
+          mimeType: mime,
+        );
+      } else {
+        saved = await widget.repository.upsertArtifact(
+          scope: targetScope,
+          scopeId: widget.initialScopeId ?? '',
+          name: safeName,
+          content: utf8.decode(bytes, allowMalformed: true),
+          mimeType: mime,
+          isBase64: false,
+        );
+      }
       await _reload();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -351,7 +311,7 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                           },
                           child: Row(
                             children: [
-                              Icon(_iconFor(a), size: 20, color: cs.onSurface),
+                              _buildLeading(a, cs),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(

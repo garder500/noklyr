@@ -45,7 +45,7 @@ class AgentEndpointFormController {
   AgentBackendKind kind = AgentBackendKind.remoteGateway;
   CloudflareRoute route = CloudflareRoute.compat;
   AgentExecutionMode executionMode = AgentExecutionMode.policy;
-  ToolCallingMode toolCallingMode = ToolCallingMode.code;
+  ToolCallingMode toolCallingMode = ToolCallingMode.fileDriven;
   ResponseStyle responseStyle = ResponseStyle.concise;
   bool autoCompactEnabled = true;
   int autoCompactThresholdPercent = 80;

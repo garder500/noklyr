@@ -33,6 +33,16 @@ class RelayGameTransport implements GameNetTransport {
     this.pageBuilder,
     this.httpClient,
     RelayWebSocketConnector? webSocketConnector,
+    this.pingInterval = const Duration(seconds: 15),
+    this.reconnectDelays = const [
+      Duration(milliseconds: 500),
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 3),
+      Duration(seconds: 5),
+      Duration(seconds: 6),
+      Duration(seconds: 6),
+    ],
   }) : _connectWs = webSocketConnector ?? _defaultConnectWs;
 
   static Future<WebSocket> _defaultConnectWs(Uri uri) =>
@@ -42,16 +52,31 @@ class RelayGameTransport implements GameNetTransport {
   final RelayPageBuilder? pageBuilder;
   final http.Client? httpClient;
   final RelayWebSocketConnector _connectWs;
+  final Duration? pingInterval;
+  final List<Duration> reconnectDelays;
 
   final _events = StreamController<GameNetEvent>.broadcast();
   WebSocket? _socket;
   StreamSubscription<dynamic>? _socketSub;
+  Uri? _hostWsUri;
+  Completer<void>? _resumeNudge;
+  bool _reconnecting = false;
+  int _reconnectGen = 0;
   List<GameNetPeer> _peers = const <GameNetPeer>[];
   String _myId = '';
   String _hostName = '';
   bool _hosting = false;
   bool _connected = false;
   bool _left = true;
+
+  /// Triggers an immediate host reconnect retry when returning from background.
+  void reconnectNow() {
+    if (!_reconnecting || _left) return;
+    final nudge = _resumeNudge;
+    if (nudge != null && !nudge.isCompleted) {
+      nudge.complete();
+    }
+  }
 
   @override
   GameNetKind get kind => GameNetKind.relay;
@@ -153,6 +178,12 @@ class RelayGameTransport implements GameNetTransport {
   Future<void> leave() async {
     if (_left) return;
     _left = true;
+    _reconnecting = false;
+    _reconnectGen++;
+    _hostWsUri = null;
+    final nudge = _resumeNudge;
+    _resumeNudge = null;
+    if (nudge != null && !nudge.isCompleted) nudge.complete();
     _connected = false;
     final socket = _socket;
     _socket = null;
@@ -299,14 +330,52 @@ class RelayGameTransport implements GameNetTransport {
     }
 
     _hosting = isHost;
+    _hostWsUri = isHost ? wsUri : null;
     _left = false;
+    _reconnecting = false;
+    _reconnectGen++;
     _connected = false;
     _socket = socket;
     _hostName = hostName;
     _peers = const <GameNetPeer>[];
+    _applyPingInterval(socket);
 
     final ready = Completer<GameNetException?>();
-    _socketSub = socket.listen(
+    _socketSub = _listenSocket(socket: socket, isHost: isHost, ready: ready);
+
+    if (hello != null) {
+      socket.add(encodeJson(hello));
+    }
+
+    final failure = await ready.future.timeout(
+      _wsTimeout,
+      onTimeout: () => const GameNetException(
+        'relay_unreachable',
+        'Le relais WebSocket ne répond pas.',
+      ),
+    );
+    if (failure != null) {
+      await _cleanupFailedOpen();
+      throw failure;
+    }
+  }
+
+  void _applyPingInterval(WebSocket socket) {
+    final interval = pingInterval;
+    if (interval == null) return;
+    try {
+      socket.pingInterval = interval;
+    } catch (_) {
+      // Ignore if test mock WebSocket does not support pingInterval.
+    }
+  }
+
+  StreamSubscription<dynamic> _listenSocket({
+    required WebSocket socket,
+    required bool isHost,
+    required Completer<GameNetException?> ready,
+  }) {
+    return socket.listen(
       (dynamic data) {
         final frame = data is String ? tryDecodeJson(data) : null;
         if (frame == null) return;
@@ -338,11 +407,19 @@ class RelayGameTransport implements GameNetTransport {
           ready.complete(_exceptionForClose(socket.closeCode, socket.closeReason));
           return;
         }
+        if (!identical(_socket, socket)) return;
         final reason = socket.closeCode == 1009
             ? 'message_too_large'
             : (socket.closeReason?.isNotEmpty == true
                 ? socket.closeReason!
                 : 'closed');
+        if (isHost &&
+            !_left &&
+            _hostWsUri != null &&
+            _isRecoverableClose(socket.closeCode, reason)) {
+          unawaited(_reconnectHost(reason, _reconnectGen));
+          return;
+        }
         _shutdown(reason);
       },
       onError: (Object error) {
@@ -351,29 +428,127 @@ class RelayGameTransport implements GameNetTransport {
           ready.complete(GameNetException('relay_unreachable', 'Erreur WebSocket : $error'));
           return;
         }
+        if (!identical(_socket, socket)) return;
+        if (isHost && !_left && _hostWsUri != null) {
+          unawaited(_reconnectHost('network_error', _reconnectGen));
+          return;
+        }
         _shutdown('network_error');
       },
     );
+  }
 
-    if (hello != null) {
-      socket.add(encodeJson(hello));
+  static bool _isRecoverableClose(int? code, String reason) {
+    if (code == 1008 || code == 1009) return false;
+    return switch (reason) {
+      'peer_refused' ||
+      'room_expired' ||
+      'room_full' ||
+      'host_left' ||
+      'message_too_large' =>
+        false,
+      _ => true,
+    };
+  }
+
+  Future<void> _reconnectHost(String initialReason, int generation) async {
+    if (_reconnecting || _left || !_hosting || generation != _reconnectGen) {
+      return;
+    }
+    final wsUri = _hostWsUri;
+    if (wsUri == null) {
+      _shutdown(initialReason);
+      return;
     }
 
-    final failure = await ready.future.timeout(
-      _wsTimeout,
-      onTimeout: () => const GameNetException(
-        'relay_unreachable',
-        'Le relais WebSocket ne répond pas.',
-      ),
-    );
-    if (failure != null) {
-      await _cleanupFailedOpen();
-      throw failure;
+    _reconnecting = true;
+    _connected = false;
+    final oldSocket = _socket;
+    _socket = null;
+    if (oldSocket != null) _closeQuietly(oldSocket);
+    final oldSub = _socketSub;
+    _socketSub = null;
+    await oldSub?.cancel();
+
+    for (final delay in reconnectDelays) {
+      if (_left || !_hosting || generation != _reconnectGen) {
+        _reconnecting = false;
+        return;
+      }
+      final nudge = Completer<void>();
+      _resumeNudge = nudge;
+      if (delay > Duration.zero) {
+        await Future.any<void>([Future<void>.delayed(delay), nudge.future]);
+      }
+      if (identical(_resumeNudge, nudge)) _resumeNudge = null;
+      if (_left || !_hosting || generation != _reconnectGen) {
+        _reconnecting = false;
+        return;
+      }
+
+      WebSocket? candidate;
+      StreamSubscription<dynamic>? candidateSub;
+      try {
+        candidate = await _connectWs(wsUri).timeout(_wsTimeout);
+        if (_left || !_hosting || generation != _reconnectGen) {
+          _closeQuietly(candidate);
+          _reconnecting = false;
+          return;
+        }
+        _applyPingInterval(candidate);
+        _socket = candidate;
+        final ready = Completer<GameNetException?>();
+        candidateSub = _listenSocket(
+          socket: candidate,
+          isHost: true,
+          ready: ready,
+        );
+        _socketSub = candidateSub;
+
+        final failure = await ready.future.timeout(
+          _wsTimeout,
+          onTimeout: () => const GameNetException(
+            'relay_unreachable',
+            'Reconnexion au relais expirée.',
+          ),
+        );
+        if (failure == null) {
+          _reconnecting = false;
+          return;
+        }
+        if (identical(_socket, candidate)) _socket = null;
+        if (identical(_socketSub, candidateSub)) _socketSub = null;
+        await candidateSub.cancel();
+        _closeQuietly(candidate);
+        if (failure.code == 'peer_refused' || failure.code == 'room_full') {
+          _reconnecting = false;
+          _shutdown(failure.code);
+          return;
+        }
+      } catch (error) {
+        debugPrint('[game_net] reconnexion hôte: $error');
+        if (candidate != null && identical(_socket, candidate)) _socket = null;
+        if (candidateSub != null && identical(_socketSub, candidateSub)) {
+          _socketSub = null;
+        }
+        await candidateSub?.cancel();
+        if (candidate != null) _closeQuietly(candidate);
+      }
+    }
+
+    if (!_left && _hosting && generation == _reconnectGen) {
+      _reconnecting = false;
+      _shutdown(initialReason);
+    } else {
+      _reconnecting = false;
     }
   }
 
   Future<void> _cleanupFailedOpen() async {
     _left = true;
+    _reconnecting = false;
+    _reconnectGen++;
+    _hostWsUri = null;
     _connected = false;
     _hosting = false;
     _myId = '';
@@ -420,6 +595,12 @@ class RelayGameTransport implements GameNetTransport {
   void _shutdown(String reason) {
     if (_left) return;
     _left = true;
+    _reconnecting = false;
+    _reconnectGen++;
+    _hostWsUri = null;
+    final nudge = _resumeNudge;
+    _resumeNudge = null;
+    if (nudge != null && !nudge.isCompleted) nudge.complete();
     _connected = false;
     _hosting = false;
     _myId = '';

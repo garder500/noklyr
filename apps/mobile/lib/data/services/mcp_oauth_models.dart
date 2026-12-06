@@ -11,6 +11,7 @@ class McpOAuthDiscovery {
     this.registrationEndpoint,
     this.revocationEndpoint,
     this.scopesSupported = const [],
+    this.supportsOfflineAccess = false,
   });
 
   /// The MCP resource the tokens are scoped to (RFC 8707 `resource`).
@@ -21,6 +22,7 @@ class McpOAuthDiscovery {
   final String? registrationEndpoint;
   final String? revocationEndpoint;
   final List<String> scopesSupported;
+  final bool supportsOfflineAccess;
 }
 
 /// A dynamically registered public or confidential OAuth client.
@@ -63,12 +65,22 @@ class McpOAuthTokens {
 
 /// Typed failure of any OAuth step; never thrown as a bare string or a crash.
 class McpOAuthException implements Exception {
-  const McpOAuthException(this.code, this.message);
+  const McpOAuthException(
+    this.code,
+    this.message, {
+    this.isTransient = false,
+    this.statusCode,
+  });
 
   /// Server error code (`invalid_grant`), or a local one
   /// (`discovery_failed`, `registration_not_supported`, `state_mismatch`, ...).
   final String code;
   final String message;
+
+  /// True for offline / timeout / 5xx / 429 failures where the stored
+  /// `refresh_token` remains valid and retryable.
+  final bool isTransient;
+  final int? statusCode;
 
   @override
   String toString() => 'McpOAuthException($code): $message';

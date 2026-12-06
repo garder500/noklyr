@@ -6,6 +6,7 @@ import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
+import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/repositories/automations_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
@@ -275,6 +276,7 @@ class LocalToolsRegistry {
     Map<String, dynamic> arguments,
   ) async {
     switch (tool.source) {
+      case HarnessToolSource.localVfs:
       case HarnessToolSource.localMemory:
       case HarnessToolSource.localAutomation:
       case HarnessToolSource.localCockpit:
@@ -329,9 +331,8 @@ class LocalToolsRegistry {
       case HarnessToolSource.localS3:
         if (tool.name == 'noklyr_list_buckets') return ToolPolicy.auto;
         if (tool.name == 'noklyr_add_s3_bucket') return ToolPolicy.confirm;
-        final profile = await _findBucket(
-          arguments['bucket']?.toString() ?? '',
-        );
+        final target = await _resolveS3Target(arguments);
+        final profile = target?.profile;
         if (profile == null) return ToolPolicy.auto;
         return switch (tool.name) {
           'noklyr_s3_list' => profile.mcpListPolicy,
@@ -496,14 +497,46 @@ class LocalToolsRegistry {
     return null;
   }
 
-  Future<S3Profile?> _findBucket(String ref) async {
+  Future<({S3Profile profile, String bucket})?> _resolveS3Target(
+    Map<String, dynamic> args,
+  ) async {
     final profiles = await storageRepository.listProfiles();
-    final lower = ref.trim().toLowerCase();
-    for (final p in profiles) {
-      if (p.id == ref ||
-          p.label.toLowerCase() == lower ||
-          p.bucket.toLowerCase() == lower) {
-        return p;
+    final profileRef =
+        (args['profile'] ?? args['profile_id'])?.toString().trim() ?? '';
+    final bucketRef = args['bucket']?.toString().trim() ?? '';
+
+    S3Profile? matchProfile(String needle) {
+      final lower = needle.toLowerCase();
+      if (lower.isEmpty) return null;
+      for (final p in profiles) {
+        if (p.id == needle ||
+            p.label.toLowerCase() == lower ||
+            (p.hasPinnedBucket && p.bucket.toLowerCase() == lower)) {
+          return p;
+        }
+      }
+      return null;
+    }
+
+    if (profileRef.isNotEmpty) {
+      final prof = matchProfile(profileRef);
+      if (prof == null) return null;
+      final resolvedBucket =
+          bucketRef.isNotEmpty ? bucketRef : prof.bucket.trim();
+      return (profile: prof, bucket: resolvedBucket);
+    }
+
+    if (bucketRef.isNotEmpty) {
+      final prof = matchProfile(bucketRef);
+      if (prof != null) {
+        final resolvedBucket =
+            prof.hasPinnedBucket ? prof.bucket.trim() : bucketRef;
+        return (profile: prof, bucket: resolvedBucket);
+      }
+      final discoveryProfiles =
+          profiles.where((p) => p.isDiscoveryMode).toList();
+      if (discoveryProfiles.length == 1) {
+        return (profile: discoveryProfiles.first, bucket: bucketRef);
       }
     }
     return null;
@@ -670,26 +703,41 @@ class LocalToolsRegistry {
 
   Future<String> _execListBuckets() async {
     final profiles = await storageRepository.listProfiles();
-    return jsonEncode(
-      profiles
-          .map(
-            (p) => {
-              'id': p.id,
-              'label': p.label,
-              'bucket': p.bucket,
-              'region': p.region,
-              'provider': p.provider.name,
-            },
-          )
-          .toList(),
-    );
+    final out = <Map<String, dynamic>>[];
+    for (final p in profiles) {
+      final item = <String, dynamic>{
+        'id': p.id,
+        'label': p.label,
+        'bucket': p.bucket,
+        'mode': p.isDiscoveryMode ? 'discovery' : 'pinned',
+        'region': p.region,
+        'provider': p.provider.name,
+      };
+      if (p.isDiscoveryMode) {
+        try {
+          final discovered = await _s3Service.listBuckets(p);
+          item['discovered_buckets'] = discovered.map((b) => b.name).toList();
+        } catch (e) {
+          item['discovery_error'] = e.toString();
+        }
+      }
+      out.add(item);
+    }
+    return jsonEncode(out);
   }
 
   Future<String> _execS3List(Map<String, dynamic> args) async {
-    final profile = await _findBucket(args['bucket']?.toString() ?? '');
-    if (profile == null) return 'Error: S3 bucket profile not found.';
+    final target = await _resolveS3Target(args);
+    if (target == null) return 'Error: S3 profile/bucket not found.';
+    if (target.bucket.isEmpty) {
+      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket" (call noklyr_list_buckets to discover buckets).';
+    }
     final prefix = args['prefix']?.toString() ?? '';
-    final entries = await _s3Service.listObjects(profile, prefix: prefix);
+    final entries = await _s3Service.listObjects(
+      target.profile,
+      bucket: target.bucket,
+      prefix: prefix,
+    );
     return jsonEncode(
       entries
           .map(
@@ -704,31 +752,45 @@ class LocalToolsRegistry {
   }
 
   Future<String> _execS3ReadText(Map<String, dynamic> args) async {
-    final profile = await _findBucket(args['bucket']?.toString() ?? '');
-    if (profile == null) return 'Error: S3 bucket profile not found.';
+    final target = await _resolveS3Target(args);
+    if (target == null) return 'Error: S3 profile/bucket not found.';
+    if (target.bucket.isEmpty) {
+      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
+    }
     final key = args['key']?.toString() ?? '';
-    final bytes = await _s3Service.getObjectBytes(profile, key);
+    final bytes = await _s3Service.getObjectBytes(
+      target.profile,
+      key,
+      bucket: target.bucket,
+    );
     return utf8.decode(bytes, allowMalformed: true);
   }
 
   Future<String> _execS3WriteText(Map<String, dynamic> args) async {
-    final profile = await _findBucket(args['bucket']?.toString() ?? '');
-    if (profile == null) return 'Error: S3 bucket profile not found.';
+    final target = await _resolveS3Target(args);
+    if (target == null) return 'Error: S3 profile/bucket not found.';
+    if (target.bucket.isEmpty) {
+      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
+    }
     final key = args['key']?.toString() ?? '';
     final content = args['content']?.toString() ?? '';
     await _s3Service.putObjectBytes(
-      profile,
+      target.profile,
       key,
       Uint8List.fromList(utf8.encode(content)),
+      bucket: target.bucket,
       contentType: 'text/plain; charset=utf-8',
     );
-    return 'Saved $key (${content.length} bytes) to ${profile.bucket}.';
+    return 'Saved $key (${content.length} bytes) to ${target.bucket}.';
   }
 
   /// Surgical search/replace patch on an S3 text/YAML/JSON file.
   Future<String> _execS3PatchText(Map<String, dynamic> args) async {
-    final profile = await _findBucket(args['bucket']?.toString() ?? '');
-    if (profile == null) return 'Error: S3 bucket profile not found.';
+    final target = await _resolveS3Target(args);
+    if (target == null) return 'Error: S3 profile/bucket not found.';
+    if (target.bucket.isEmpty) {
+      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
+    }
     final key = args['key']?.toString() ?? '';
     final search = args['search']?.toString() ?? '';
     final replace = args['replace']?.toString() ?? '';
@@ -736,37 +798,53 @@ class LocalToolsRegistry {
       return 'Error: key and search are required.';
     }
 
-    final bytes = await _s3Service.getObjectBytes(profile, key);
+    final bytes = await _s3Service.getObjectBytes(
+      target.profile,
+      key,
+      bucket: target.bucket,
+    );
     final original = utf8.decode(bytes, allowMalformed: true);
     if (!original.contains(search)) {
       return 'Error: search snippet not found in $key.';
     }
     final patched = original.replaceFirst(search, replace);
     await _s3Service.putObjectBytes(
-      profile,
+      target.profile,
       key,
       Uint8List.fromList(utf8.encode(patched)),
+      bucket: target.bucket,
       contentType: 'text/plain; charset=utf-8',
     );
-    return 'Patched $key in ${profile.bucket} (${patched.length} bytes).';
+    return 'Patched $key in ${target.bucket} (${patched.length} bytes).';
   }
 
   Future<String> _execS3Delete(Map<String, dynamic> args) async {
-    final profile = await _findBucket(args['bucket']?.toString() ?? '');
-    if (profile == null) return 'Error: S3 bucket profile not found.';
+    final target = await _resolveS3Target(args);
+    if (target == null) return 'Error: S3 profile/bucket not found.';
+    if (target.bucket.isEmpty) {
+      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
+    }
     final key = args['key']?.toString() ?? '';
-    await _s3Service.deleteObject(profile, key);
-    return 'Deleted $key from ${profile.bucket}.';
+    await _s3Service.deleteObject(
+      target.profile,
+      key,
+      bucket: target.bucket,
+    );
+    return 'Deleted $key from ${target.bucket}.';
   }
 
   Future<String> _execS3Presign(Map<String, dynamic> args) async {
-    final profile = await _findBucket(args['bucket']?.toString() ?? '');
-    if (profile == null) return 'Error: S3 bucket profile not found.';
+    final target = await _resolveS3Target(args);
+    if (target == null) return 'Error: S3 profile/bucket not found.';
+    if (target.bucket.isEmpty) {
+      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
+    }
     final key = args['key']?.toString() ?? '';
     final minutes = int.tryParse(args['minutes']?.toString() ?? '15') ?? 15;
     final uri = _s3Service.generatePresignedGetUrl(
-      profile,
+      target.profile,
       key,
+      bucket: target.bucket,
       expires: Duration(minutes: minutes.clamp(1, 1440)),
     );
     return uri.toString();
@@ -1956,16 +2034,25 @@ class LocalToolsRegistry {
     final bucket = args['bucket']?.toString().trim() ?? '';
     final accessKey = args['access_key_id']?.toString().trim() ?? '';
     final secretKey = args['secret_access_key']?.toString().trim() ?? '';
-    if (endpoint.isEmpty || bucket.isEmpty) {
-      return 'Error: endpoint and bucket are required.';
+    if (endpoint.isEmpty) {
+      return 'Error: endpoint is required.';
     }
     final provider = S3ProviderPreset.fromName(
       args['provider']?.toString() ?? 'r2',
     );
+    final uri = Uri.tryParse(
+      endpoint.contains('://') ? endpoint : 'https://$endpoint',
+    );
+    final defaultLabel = bucket.isNotEmpty
+        ? bucket
+        : (uri != null && uri.host.isNotEmpty
+            ? '${provider.name}-${uri.host}'
+            : provider.label);
+    final label = (args['label']?.toString().trim().isNotEmpty == true)
+        ? args['label'].toString().trim()
+        : defaultLabel;
     final created = await storageRepository.createProfile(
-      label: (args['label']?.toString().trim().isNotEmpty == true)
-          ? args['label'].toString().trim()
-          : bucket,
+      label: label,
       provider: provider,
       endpoint: endpoint,
       region: args['region']?.toString().trim() ?? provider.defaultRegion,
@@ -1978,6 +2065,7 @@ class LocalToolsRegistry {
       'id': created.id,
       'label': created.label,
       'bucket': created.bucket,
+      'mode': created.isDiscoveryMode ? 'discovery' : 'pinned',
     });
   }
 
@@ -2135,7 +2223,8 @@ class LocalToolsRegistry {
   static const _s3ToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(
       name: 'noklyr_list_buckets',
-      description: 'List all configured S3 / R2 / MinIO bucket profiles.',
+      description:
+          'List all configured S3 / R2 / MinIO accounts and discover buckets for discovery-mode profiles.',
       inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
       source: HarnessToolSource.localS3,
     ),
@@ -2145,9 +2234,13 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
+          'profile': {
+            'type': 'string',
+            'description': 'Optional S3 account profile label or ID',
+          },
           'bucket': {
             'type': 'string',
-            'description': 'Bucket label, name, or ID',
+            'description': 'Bucket name (or pinned profile label/ID)',
           },
           'prefix': {'type': 'string', 'description': 'Optional folder prefix'},
         },
@@ -2161,6 +2254,7 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
+          'profile': {'type': 'string'},
           'bucket': {'type': 'string'},
           'key': {'type': 'string', 'description': 'Object key'},
         },
@@ -2174,6 +2268,7 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
+          'profile': {'type': 'string'},
           'bucket': {'type': 'string'},
           'key': {'type': 'string'},
           'content': {'type': 'string'},
@@ -2188,6 +2283,7 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
+          'profile': {'type': 'string'},
           'bucket': {'type': 'string'},
           'key': {'type': 'string'},
           'search': {
@@ -2206,6 +2302,7 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
+          'profile': {'type': 'string'},
           'bucket': {'type': 'string'},
           'key': {'type': 'string'},
         },
@@ -2219,6 +2316,7 @@ class LocalToolsRegistry {
       inputSchema: {
         'type': 'object',
         'properties': {
+          'profile': {'type': 'string'},
           'bucket': {'type': 'string'},
           'key': {'type': 'string'},
           'minutes': {'type': 'integer', 'description': 'Expiry in minutes'},
@@ -2996,7 +3094,8 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'noklyr_add_s3_bucket',
-      description: 'Add a new S3 / R2 / MinIO bucket profile directly into Noklyr Vault.',
+      description:
+          'Add a new S3 / R2 / MinIO account or pinned bucket profile directly into Noklyr Vault (bucket optional for discovery).',
       inputSchema: {
         'type': 'object',
         'properties': {
@@ -3012,7 +3111,7 @@ class LocalToolsRegistry {
           'secret_access_key': {'type': 'string'},
           'path_style': {'type': 'boolean'},
         },
-        'required': ['endpoint', 'bucket'],
+        'required': ['endpoint'],
       },
       source: HarnessToolSource.localS3,
     ),
@@ -3269,13 +3368,14 @@ class LocalToolsRegistry {
     ),
     HarnessToolDefinition(
       name: 'invoke_script',
-      description: 'Execute a dynamic one-shot script: runtime="js" (local V8/WebView sandbox with fetch/JSON/async), runtime="sh" (local Android /system/bin/sh sandbox), or runtime="ssh" (ephemeral Bash/Python on an SSH node).',
+      description:
+          'Execute a dynamic one-shot script: runtime="js" (local JavaScriptEngine/WebView sandbox), runtime="python" (on-demand Pyodide WASM), runtime="sh" (workspace shell), or runtime="ssh" (ephemeral script on an SSH node).',
       inputSchema: {
         'type': 'object',
         'properties': {
           'runtime': {
             'type': 'string',
-            'enum': ['js', 'sh', 'ssh'],
+            'enum': ['js', 'python', 'sh', 'ssh'],
           },
           'script': {
             'type': 'string',
@@ -4582,10 +4682,10 @@ class LocalToolsRegistry {
       final includeB64 = args['include_content'] == true;
       return jsonEncode({
         ...found.toMetaMap(),
-        if (includeB64) 'content': found.content,
+        if (includeB64) 'content': readArtifactBase64Sync(found),
         if (!includeB64)
           'note':
-              'Binary base64 artifact. Pass include_content: true if you need the raw base64 string.',
+              'Binary file artifact (${found.mimeType}, ${found.sizeBytes} bytes). Pass include_content: true if you need base64.',
       });
     }
     final lines = found.content.split('\n');
@@ -5298,14 +5398,15 @@ class LocalToolsRegistry {
       if (!shotPath.toLowerCase().endsWith('.png')) {
         shotPath = '$shotPath.png';
       }
-      return repo.upsertArtifact(
+      return repo.upsertBinaryArtifact(
         scope: game != null ? ArtifactScope.game : ArtifactScope.global,
         scopeId: game?.id ?? '',
         name: shotPath,
         title: 'Capture WebView ($targetLabel)',
-        content: pngBase64,
+        bytes: Uint8List.fromList(
+          base64Decode(pngBase64.replaceAll(RegExp(r'\s+'), '')),
+        ),
         mimeType: 'image/png',
-        isBase64: true,
       );
     }
 

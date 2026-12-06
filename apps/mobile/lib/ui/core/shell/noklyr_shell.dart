@@ -1,14 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
+import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
+import 'package:noklyr/data/skills/skills_service.dart';
+import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
@@ -45,6 +49,10 @@ class NoklyrShell extends StatefulWidget {
     this.mlKitToolsService,
     this.wakeWordService,
     this.shareIntakeService,
+    this.soulService,
+    this.skillsService,
+    this.sandboxRuntimeManager,
+    this.cockpitRepository,
   });
 
   final ThemeController themeController;
@@ -64,6 +72,10 @@ class NoklyrShell extends StatefulWidget {
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
   final ShareIntakeService? shareIntakeService;
+  final SoulService? soulService;
+  final SkillsService? skillsService;
+  final SandboxRuntimeManager? sandboxRuntimeManager;
+  final CockpitRepository? cockpitRepository;
 
   @override
   State<NoklyrShell> createState() => _NoklyrShellState();
@@ -194,6 +206,11 @@ class _NoklyrShellState extends State<NoklyrShell> {
         dynamicToolsRepository: widget.dynamicToolsRepository,
         scriptRunnerService: widget.scriptRunnerService,
         wakeWordService: widget.wakeWordService,
+        soulService: widget.soulService,
+        skillsService: widget.skillsService,
+        sandboxRuntimeManager: widget.sandboxRuntimeManager,
+        agentViewModel: widget.agentViewModel,
+        cockpitRepository: widget.cockpitRepository,
       ),
     ];
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Output produced by [MiniGameArtifactBundler.bundle].
@@ -397,7 +398,7 @@ class MiniGameArtifactBundler {
       }
       final art = hit.artifact;
       final b64 = art.isBase64
-          ? art.content.replaceAll(RegExp(r'\s+'), '')
+          ? readArtifactBase64Sync(art)
           : base64Encode(utf8.encode(art.content));
       return 'url("data:${art.mimeType};base64,$b64")';
     });
@@ -406,10 +407,9 @@ class MiniGameArtifactBundler {
   static String _artifactAsText(AppArtifact art) {
     if (!art.isBase64) return art.content;
     try {
-      return utf8.decode(
-        base64Decode(art.content.replaceAll(RegExp(r'\s+'), '')),
-        allowMalformed: true,
-      );
+      final bytes = readArtifactBytesSync(art);
+      if (bytes == null) return '';
+      return utf8.decode(bytes, allowMalformed: true);
     } catch (_) {
       return art.content;
     }
@@ -436,7 +436,8 @@ class MiniGameArtifactBundler {
       'h': a.sha256,
       's': a.sizeBytes,
       if (isGlobal) 'g': true,
-      if (!inlinedKeys.contains(key)) 'd': a.content,
+      if (!inlinedKeys.contains(key))
+        'd': a.isBase64 ? readArtifactBase64Sync(a) : a.content,
       if (inlinedKeys.contains(key)) 'inlined': true,
     };
 

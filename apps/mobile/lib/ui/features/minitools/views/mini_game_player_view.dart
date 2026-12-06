@@ -116,6 +116,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
     // Le shim statique n'a pas accès au contrôleur : on lui en donne un.
     GameNetShim.runner = (session, script) => _webCtrl.runJavaScript(script);
     _net = GameNetSession(
+      gameTitle: _game.title,
       webPageBuilder: (token) => GameWebHost(
         game: _game,
         token: token,

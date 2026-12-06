@@ -11,6 +11,7 @@ abstract interface class ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   });
 
   Future<String> complete({
@@ -40,6 +41,7 @@ class ToolExecutionContext {
     required this.requestApproval,
     required this.isCancelled,
     required this.onCancel,
+    this.onAttachImage,
     this.alreadyApprovedByUser = false,
   });
 
@@ -47,6 +49,7 @@ class ToolExecutionContext {
   final LiveApprovalRequester requestApproval;
   final bool Function() isCancelled;
   final void Function(void Function() cancel) onCancel;
+  final void Function(AgentAttachment attachment)? onAttachImage;
   final bool alreadyApprovedByUser;
 }
 
@@ -95,6 +98,7 @@ class ClientModelGateway implements ModelGateway {
     required List<HarnessToolDefinition> tools,
     List<AgentAttachment> attachments = const [],
     String? systemPromptSuffix,
+    int? maxTokensOverride,
   }) => switch (endpoint.kind) {
     AgentBackendKind.anthropic => client.streamAnthropic(
       endpoint: endpoint,
@@ -102,6 +106,7 @@ class ClientModelGateway implements ModelGateway {
       tools: tools,
       latestAttachments: attachments,
       systemPromptSuffix: systemPromptSuffix,
+      maxTokens: maxTokensOverride,
     ),
     AgentBackendKind.localOnDevice => client.streamLocalOnDevice(
       endpoint: endpoint,

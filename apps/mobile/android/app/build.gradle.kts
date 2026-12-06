@@ -113,6 +113,9 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+    // Lightweight isolated JS runtime for sandboxed evalJs.
+    implementation("androidx.javascriptengine:javascriptengine:1.0.0")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
     // In-app camera for Translate Pro live OCR (CameraX + ML Kit analyzer).
     implementation("androidx.camera:camera-core:1.6.2")
     implementation("androidx.camera:camera-camera2:1.6.2")

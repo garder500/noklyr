@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +27,12 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
   String? _syncingServerId;
   String? _oauthServerId;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.viewModel.refreshExpiringMcpTokens());
+  }
 
   void _openAddOrEdit([ExternalMcpServer? existing]) {
     Navigator.of(context).push(
@@ -75,7 +82,11 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
   };
 
   String _authSummary(ExternalMcpServer server) {
-    final oauthState = mcpOAuthStateOf(server);
+    final oauthState = mcpOAuthStateOf(
+      server,
+      transientRefreshFailed:
+          widget.viewModel.isMcpOAuthTransientlyFailed(server.id),
+    );
     if (oauthState != null) return mcpOAuthStateLabel(oauthState);
     final headers = ExternalMcpClient.parseStoredHeaders(server.authHeader);
     if (headers.isEmpty) return 'Aucune authentification';
@@ -118,6 +129,31 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
       if (mounted) setState(() => _error = 'OAuth ${e.code} : ${e.message}');
     } catch (e) {
       if (mounted) setState(() => _error = 'Connexion OAuth impossible : $e');
+    } finally {
+      if (mounted) setState(() => _oauthServerId = null);
+    }
+  }
+
+  Future<void> _refreshToken(ExternalMcpServer server) async {
+    if (_oauthServerId != null) return;
+    setState(() {
+      _oauthServerId = server.id;
+      _error = null;
+    });
+    try {
+      final ok = await widget.viewModel.refreshMcpOAuth(server);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Jeton OAuth de ${server.label} renouvelé.'
+                : 'Impossible de renouveler sans reconnexion.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Refresh OAuth impossible : $e');
     } finally {
       if (mounted) setState(() => _oauthServerId = null);
     }
@@ -198,7 +234,11 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                           itemBuilder: (context, index) {
                             final s = servers[index];
                             final toolNames = _cachedToolNames(s);
-                            final oauthState = mcpOAuthStateOf(s);
+                            final oauthState = mcpOAuthStateOf(
+                              s,
+                              transientRefreshFailed: widget.viewModel
+                                  .isMcpOAuthTransientlyFailed(s.id),
+                            );
                             final policyColor = switch (s.defaultPolicy) {
                               ToolPolicy.auto => sem.success,
                               ToolPolicy.confirm => sem.warning,
@@ -220,6 +260,8 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                           Expanded(
                                             child: Text(
                                               s.label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .titleSmall
@@ -248,6 +290,8 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                       const SizedBox(height: 4),
                                       Text(
                                         s.url,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: NoklyrTheme.monoStyle(
                                           context,
                                           fontSize: 11,
@@ -337,6 +381,14 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                                   : 'Decouvrir les outils',
                                             ),
                                           ),
+                                          if (oauthState ==
+                                              McpOAuthState.refreshable)
+                                            FilledButton(
+                                              onPressed: _oauthServerId == s.id
+                                                  ? null
+                                                  : () => _refreshToken(s),
+                                              child: const Text('Rafraîchir'),
+                                            ),
                                           if (oauthState != null)
                                             OutlinedButton(
                                               onPressed: _oauthServerId == s.id

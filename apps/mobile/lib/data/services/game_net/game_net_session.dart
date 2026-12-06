@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'game_net_background_service.dart';
 import 'game_net_factory.dart';
 import 'game_net_mdns_binding.dart';
 import 'game_net_transport.dart';
@@ -47,11 +48,15 @@ class GameNetSession extends ChangeNotifier {
     GameNetWebBuilder? webPageBuilder,
     GameNetRelayPageBuilder? relayPageBuilder,
     Future<GameNetMdnsBinding> Function(int port, String token)? mdnsFactory,
+    String? gameTitle,
+    GameNetBackgroundService? backgroundService,
   }) => GameNetSession._(
     transportFactory,
     webPageBuilder,
     relayPageBuilder,
     mdnsFactory,
+    gameTitle,
+    backgroundService,
   );
 
   GameNetSession._(
@@ -59,12 +64,17 @@ class GameNetSession extends ChangeNotifier {
     this._webPageBuilder,
     this._relayPageBuilder,
     this._mdnsFactory,
+    this._gameTitle,
+    this._injectedBg,
   );
   final GameNetTransportFactory? _transportFactory;
   final GameNetWebBuilder? _webPageBuilder;
   final GameNetRelayPageBuilder? _relayPageBuilder;
   /// Doit rendre un binding DÉJÀ démarré (`start` appelé avec ces valeurs).
   final Future<GameNetMdnsBinding> Function(int port, String token)? _mdnsFactory;
+  final String? _gameTitle;
+  final GameNetBackgroundService? _injectedBg;
+  GameNetBackgroundService? _ownedBg;
   final StreamController<GameNetMessageReceived> _messages =
       StreamController<GameNetMessageReceived>.broadcast();
   GameNetTransport? _transport;
@@ -175,8 +185,43 @@ class GameNetSession extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_teardown(notify: false));
+    _ownedBg?.dispose();
+    _ownedBg = null;
     if (!_messages.isClosed) unawaited(_messages.close());
     super.dispose();
+  }
+
+  GameNetBackgroundService _ensureBg() {
+    final bg = _injectedBg ?? (_ownedBg ??= GameNetBackgroundService());
+    bg.onStopRequested = () {
+      if (!_disposed) unawaited(leave());
+    };
+    bg.onAppResumed = _onAppResumed;
+    return bg;
+  }
+
+  void _onAppResumed() {
+    if (_disposed || !isActive || _role != GameNetRole.host) return;
+    final transport = _transport;
+    if (transport is RelayGameTransport) {
+      transport.reconnectNow();
+    }
+  }
+
+  String _notificationTitle() {
+    final title = _gameTitle?.trim() ?? '';
+    return title.isEmpty ? 'Partie hébergée' : 'Partie hébergée · $title';
+  }
+
+  String _notificationStatus() {
+    final modeLabel = switch (_mode) {
+      GameNetMode.relay => 'Relais public',
+      GameNetMode.sharedWifi => 'Wi-Fi partagé',
+      GameNetMode.hotspot => 'Point d’accès',
+      GameNetMode.wifiDirect => 'Wi-Fi Direct',
+    };
+    final count = playerCount;
+    return '$modeLabel · $count ${count > 1 ? 'joueurs' : 'joueur'}';
   }
   // --------------------------------------------------------------- interne
 
@@ -215,6 +260,14 @@ class GameNetSession extends ChangeNotifier {
     _listen(transport);
     if (_mode != GameNetMode.relay) {
       await _startMdns(_invite);
+    }
+    if (isHost) {
+      unawaited(
+        _ensureBg().startHosting(
+          title: _notificationTitle(),
+          status: _notificationStatus(),
+        ),
+      );
     }
     _notify();
     return true;
@@ -265,6 +318,17 @@ class GameNetSession extends ChangeNotifier {
     switch (event) {
       case GameNetPeersChanged():
         _players = List<GameNetPeer>.unmodifiable(event.peers);
+        if (_role == GameNetRole.host) {
+          final bg = _injectedBg ?? _ownedBg;
+          if (bg != null) {
+            unawaited(
+              bg.updateHosting(
+                title: _notificationTitle(),
+                status: _notificationStatus(),
+              ),
+            );
+          }
+        }
         _notify();
       case GameNetMessageReceived():
         if (!_messages.isClosed) _messages.add(event);
@@ -309,6 +373,8 @@ class GameNetSession extends ChangeNotifier {
     if (sub != null) await _quiet('flux', sub.cancel);
     if (mdns != null) await _quiet('mDNS', mdns.stop);
     if (transport != null) await _quiet('sortie', transport.leave);
+    final bg = _injectedBg ?? _ownedBg;
+    if (bg != null) await _quiet('bg', bg.stopHosting);
     _tearingDown = false;
     if (notify) _notify();
   }

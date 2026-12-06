@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show Brightness;
+import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/harness/code_mode/code_mode_catalog.dart';
 import 'package:noklyr/data/minigames/mini_game_ai_bridge.dart';
 import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
@@ -18,6 +20,8 @@ import 'package:noklyr/data/services/game_net/game_web_host.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifact_editor_view.dart';
+import 'package:noklyr/ui/features/artifacts/views/artifacts_view.dart';
 
 void main() {
   group('AppArtifact model & normalization', () {
@@ -639,6 +643,212 @@ void main() {
       expect(docs, contains('noklyr_artifacts'));
       expect(docs, contains('noklyr_minigame_artifacts'));
       expect(docs, contains('NoklyrAssets'));
+    });
+  });
+
+  group('ArtifactsView & ArtifactEditorView widget regressions', () {
+    testWidgets(
+      'creating while filtered on Mini-Jeux opens full-screen editor without Dropdown assertion',
+      (tester) async {
+        final db = NoklyrDatabase.memory();
+        addTearDown(db.close);
+        final repo = ArtifactsRepository(db);
+
+        await tester.pumpWidget(
+          MaterialApp(home: ArtifactsView(repository: repo)),
+        );
+        await tester.pumpAndSettle();
+
+        // Filter on Mini-Jeux (ArtifactScope.game) — previously crashed when opening create!
+        await tester.tap(find.text('Mini-Jeux'));
+        await tester.pumpAndSettle();
+
+        // Open creator via AppBar + icon
+        await tester.tap(find.byIcon(Icons.add));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ArtifactEditorView), findsOneWidget);
+        expect(find.byKey(const Key('artifact-editor-name')), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('artifact-editor-name')),
+          'icons/shield.svg',
+        );
+        await tester.enterText(
+          find.byKey(const Key('artifact-editor-content')),
+          '<svg viewBox="0 0 10 10"/>',
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('artifact-editor-save')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ArtifactsView), findsOneWidget);
+        final all = await repo.listAll();
+        expect(all, hasLength(1));
+        expect(all.single.scope, ArtifactScope.global);
+        expect(all.single.name, 'icons/shield.svg');
+      },
+    );
+
+    testWidgets('ArtifactEditorView updates an existing artifact cleanly',
+        (tester) async {
+      final db = NoklyrDatabase.memory();
+      addTearDown(db.close);
+      final repo = ArtifactsRepository(db);
+      final initial = await repo.upsertArtifact(
+        scope: ArtifactScope.global,
+        name: 'notes/todo.md',
+        title: 'Ancien titre',
+        content: '# Avant',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ArtifactEditorView(repository: repo, existing: initial),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('artifact-editor-title')),
+        'Nouveau titre',
+      );
+      await tester.enterText(
+        find.byKey(const Key('artifact-editor-content')),
+        '# Après',
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('artifact-editor-save')));
+      await tester.pumpAndSettle();
+
+      final updated = await repo.getById(initial.id);
+      expect(updated, isNotNull);
+      expect(updated!.title, 'Nouveau titre');
+      expect(updated.content, '# Après');
+    });
+  });
+
+  group('File-backed binary Artifact storage & cleanup', () {
+    final png1x1 = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGA'
+      'hKmMIQAAAABJRU5ErkJggg==',
+    );
+
+    test('stores raw PNG bytes on disk without base64 bloat, bundles, serves & cleans up', () async {
+      final db = NoklyrDatabase.memory();
+      addTearDown(db.close);
+      final blobDir = Directory.systemTemp.createTempSync('noklyr_art_blobs');
+      addTearDown(() {
+        if (blobDir.existsSync()) blobDir.deleteSync(recursive: true);
+      });
+
+      final repo = ArtifactsRepository(db, blobDirectory: blobDir);
+      final saved = await repo.upsertBinaryArtifact(
+        scope: ArtifactScope.global,
+        name: 'sprites/pixel.png',
+        title: 'Pixel',
+        bytes: Uint8List.fromList(png1x1),
+      );
+
+      expect(saved.isFileBacked, isTrue);
+      expect(saved.content, isEmpty, reason: 'SQLite ne stocke plus le base64');
+      expect(saved.storagePath, isNotNull);
+      expect(saved.sizeBytes, png1x1.length);
+      expect(File(saved.storagePath!).existsSync(), isTrue);
+      expect(File(saved.storagePath!).readAsBytesSync(), png1x1);
+      expect(saved.toMetaMap()['storage_mode'], 'file');
+
+      // Bundling produces proper data URI from the raw disk file.
+      final bundle = MiniGameArtifactBundler.bundle(
+        '<html><head></head><body><img src="artifact:@global/sprites/pixel.png"></body></html>',
+        const [],
+        globalArtifacts: [saved],
+      );
+      expect(bundle.missingReferences, isEmpty);
+      expect(bundle.html, contains(base64Encode(png1x1)));
+
+      // GameWebHost serves exact raw bytes via /artifacts/.
+      final game = MiniGame(
+        id: 'bin-host-test',
+        title: 'Binary Test',
+        description: 'PNG host',
+        htmlCode: '<html><head></head><body></body></html>',
+        updatedAt: DateTime.utc(2026),
+        createdAt: DateTime.utc(2026),
+      );
+      final webHost = GameWebHost(
+        game: game,
+        token: 'tok',
+        brightness: Brightness.dark,
+        globalArtifacts: [saved],
+      );
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen(webHost.handle);
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = prevOverrides);
+      final resp = await http.get(
+        Uri.parse('http://127.0.0.1:${server.port}/artifacts/@global/sprites/pixel.png?t=tok'),
+      );
+      expect(resp.statusCode, 200);
+      expect(resp.bodyBytes, png1x1);
+
+      // Overwriting with text deletes the old disk blob cleanly.
+      final oldPath = saved.storagePath!;
+      final asText = await repo.upsertArtifact(
+        scope: ArtifactScope.global,
+        name: 'sprites/pixel.png',
+        mimeType: 'image/svg+xml',
+        isBase64: false,
+        content: '<svg/>',
+      );
+      expect(asText.id, saved.id);
+      expect(asText.isFileBacked, isFalse);
+      expect(File(oldPath).existsSync(), isFalse);
+
+      // Legacy inline base64 rows migrate cleanly to disk.
+      final now = DateTime.utc(2026);
+      await db.into(db.artifactsTable).insert(
+        ArtifactsTableCompanion.insert(
+          id: 'legacy-inline-png',
+          scope: const Value('global'),
+          name: 'legacy/icon.png',
+          mimeType: 'image/png',
+          content: base64Encode(png1x1),
+          isBase64: const Value(true),
+          sizeBytes: Value(png1x1.length),
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      expect(await repo.migrateInlineBinaryArtifacts(), 1);
+      final migrated = await repo.getById('legacy-inline-png');
+      expect(migrated, isNotNull);
+      expect(migrated!.isFileBacked, isTrue);
+      expect(migrated.content, isEmpty);
+      expect(File(migrated.storagePath!).readAsBytesSync(), png1x1);
+
+      // deleteById removes the disk file too.
+      final migratedPath = migrated.storagePath!;
+      expect(await repo.deleteById(migrated.id), isTrue);
+      expect(File(migratedPath).existsSync(), isFalse);
+
+      // Project cascade deletes disk files as well.
+      final cockpitRepo = CockpitRepository(database: db);
+      final proj = await cockpitRepo.createProject(name: 'Proj');
+      final projBin = await repo.upsertBinaryArtifact(
+        scope: ArtifactScope.project,
+        scopeId: proj.id,
+        name: 'shot.png',
+        bytes: Uint8List.fromList(png1x1),
+      );
+      expect(File(projBin.storagePath!).existsSync(), isTrue);
+      await cockpitRepo.deleteProject(proj.id);
+      expect(File(projBin.storagePath!).existsSync(), isFalse);
     });
   });
 }

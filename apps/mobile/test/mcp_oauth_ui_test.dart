@@ -14,14 +14,17 @@ import 'package:noklyr/ui/features/agent/views/add_external_mcp_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 import 'package:noklyr/ui/features/agent/views/mcp_oauth_status_card.dart';
 
-McpOAuthCredentials _credentials({required DateTime? expiresAt}) {
+McpOAuthCredentials _credentials({
+  required DateTime? expiresAt,
+  String? refreshToken = 'refresh-token',
+}) {
   return McpOAuthCredentials(
     clientId: 'client-1',
     tokenEndpoint: 'https://auth.example.com/oauth/token',
     resource: 'https://mcp.example.com/mcp',
     scopes: const ['mcp'],
     accessToken: 'access-token',
-    refreshToken: 'refresh-token',
+    refreshToken: refreshToken,
     expiresAt: expiresAt,
     connectedAt: DateTime.now(),
   );
@@ -87,7 +90,7 @@ void main() {
     await db.close();
   });
 
-  testWidgets('la carte OAuth rend les trois états', (tester) async {
+  testWidgets('la carte OAuth rend les quatre états', (tester) async {
     Future<void> pumpCard(ExternalMcpServer server) {
       return tester.pumpWidget(
         MaterialApp(
@@ -96,6 +99,7 @@ void main() {
             body: McpOAuthStatusCard(
               server: server,
               onConnect: () {},
+              onRefresh: () {},
               onReconnect: () {},
               onDisconnect: () {},
             ),
@@ -124,6 +128,20 @@ void main() {
       _server(
         oauth: _credentials(
           expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
+          refreshToken: 'refresh-token',
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('renouvelable automatiquement'), findsOneWidget);
+    expect(find.text('Rafraîchir'), findsOneWidget);
+    expect(find.text('Auto-refresh'), findsOneWidget);
+
+    await pumpCard(
+      _server(
+        oauth: _credentials(
+          expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
+          refreshToken: null,
         ),
       ),
     );
@@ -187,8 +205,8 @@ void main() {
     expect(rows.single.label, 'Serveur OAuth');
   });
 
-  testWidgets('la liste affiche les trois états OAuth', (tester) async {
-    useScreen(tester, height: 1400);
+  testWidgets('la liste affiche les quatre états OAuth', (tester) async {
+    useScreen(tester, height: 1800);
     await repo.createExternalMcpServer(
       label: 'MCP à connecter',
       url: 'https://mcp-a.example.com/mcp',
@@ -204,6 +222,17 @@ void main() {
       connected.id,
       _credentials(expiresAt: DateTime.now().add(const Duration(hours: 1))),
     );
+    final refreshable = await repo.createExternalMcpServer(
+      label: 'MCP auto-refresh',
+      url: 'https://mcp-r.example.com/mcp',
+    );
+    await repo.saveExternalMcpOAuth(
+      refreshable.id,
+      _credentials(
+        expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
+        refreshToken: 'refresh-token',
+      ),
+    );
     final expired = await repo.createExternalMcpServer(
       label: 'MCP expiré',
       url: 'https://mcp-c.example.com/mcp',
@@ -212,6 +241,7 @@ void main() {
       expired.id,
       _credentials(
         expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
+        refreshToken: null,
       ),
     );
     await vm.initialize();
@@ -226,10 +256,47 @@ void main() {
 
     expect(find.text('OAuth · non connecté'), findsOneWidget);
     expect(find.text('OAuth · connecté'), findsOneWidget);
+    expect(find.text('OAuth · auto-refresh'), findsOneWidget);
     expect(find.text('OAuth · expiré'), findsOneWidget);
-    expect(find.text('Déconnecter'), findsNWidgets(2));
+    expect(find.text('Rafraîchir'), findsOneWidget);
+    expect(find.text('Déconnecter'), findsNWidgets(3));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    "l'édition d'un serveur OAuth sélectionne OAuth et expose la configuration manuelle",
+    (tester) async {
+      useScreen(tester, height: 1200);
+      final existing = _server(
+        oauth: _credentials(
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: NoklyrTheme.dark(),
+          home: AddExternalMcpView(viewModel: vm, existing: existing),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Autorisation OAuth active'), findsOneWidget);
+      expect(
+        find.text('Configuration OAuth manuelle (sans DCR)'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.text('Configuration OAuth manuelle (sans DCR)'),
+      );
+      await tester.tap(find.text('Configuration OAuth manuelle (sans DCR)'));
+      await tester.pump();
+
+      expect(find.text('Client ID (optionnel)'), findsOneWidget);
+      expect(find.text('Client Secret (optionnel)'), findsOneWidget);
+      expect(find.text('Scopes (optionnel)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('la carte de sonde 401 expose le bouton OAuth', (tester) async {
     Widget card({String? metadataUrl}) {

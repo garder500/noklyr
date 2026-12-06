@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:noklyr/data/harness/compactor.dart';
+import 'package:noklyr/data/harness/file_driven_host.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/local_meta_router.dart';
 import 'package:noklyr/data/harness/loop_guard.dart';
@@ -10,6 +11,7 @@ import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/app_docs.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/tool_router.dart';
+import 'package:noklyr/data/vfs/vfs_models.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:uuid/uuid.dart';
 
@@ -54,6 +56,73 @@ class RunThinking extends RunEvent {
   final bool isStreaming;
 }
 
+/// Execution status of a tool call for Lot 3's chronological Timeline.
+enum ToolExecutionStatus {
+  running,
+  ok,
+  error,
+  denied,
+  awaitingApproval,
+  cancelled,
+  timeout,
+}
+
+/// Structured tool execution metadata ready for chronological Timeline rendering
+/// (diff previews, sandbox status, screenshot path, duration, typed error code).
+class ToolExecutionMetadata {
+  const ToolExecutionMetadata({
+    required this.toolCallId,
+    required this.toolName,
+    required this.status,
+    this.stepId,
+    this.target,
+    this.path,
+    this.diff,
+    this.screenshotPath,
+    this.runtime,
+    this.errorCode,
+    this.errorMessage,
+    this.durationMs,
+    this.truncated = false,
+  });
+
+  final String toolCallId;
+  final String toolName;
+  final ToolExecutionStatus status;
+  final String? stepId;
+  final String? target;
+  final String? path;
+  final String? diff;
+  final String? screenshotPath;
+  final String? runtime;
+  final String? errorCode;
+  final String? errorMessage;
+  final int? durationMs;
+  final bool truncated;
+
+  Map<String, dynamic> toJson() => {
+        'tool_call_id': toolCallId,
+        'tool_name': toolName,
+        'status': status.name,
+        if (stepId != null) 'step_id': stepId,
+        if (target != null) 'target': target,
+        if (path != null) 'path': path,
+        if (diff != null) 'diff': diff,
+        if (screenshotPath != null) 'screenshot_path': screenshotPath,
+        if (runtime != null) 'runtime': runtime,
+        if (errorCode != null) 'error_code': errorCode,
+        if (errorMessage != null) 'error_message': errorMessage,
+        if (durationMs != null) 'duration_ms': durationMs,
+        if (truncated) 'truncated': true,
+      };
+}
+
+/// Live tool lifecycle/result event carrying structured metadata for Timeline UI.
+class RunToolExecution extends RunEvent {
+  const RunToolExecution(this.metadata);
+  final ToolExecutionMetadata metadata;
+}
+
 enum RunOutcome {
   completed,
   awaitingApproval,
@@ -93,6 +162,8 @@ class HarnessEngine {
     this.stepInactivityTimeout = const Duration(seconds: 60),
     Uuid? uuid,
     Compactor? compactor,
+    this.soulContext,
+    this.skillsContext,
     this.runtimeContext,
   }) : _uuid = uuid ?? const Uuid(),
        compactor =
@@ -107,6 +178,12 @@ class HarnessEngine {
 
   /// Summarizes older turns when the context fills up (see [Compactor]).
   final Compactor compactor;
+
+  /// Optional 3-level SOUL cascade (global `/SOUL.md` + project SOUL).
+  final RuntimeContextProvider? soulContext;
+
+  /// Optional progressive Claude Code Skills index injected into system suffix.
+  final RuntimeContextProvider? skillsContext;
 
   /// Optional runtime context appended to non-local assistants' system prompt.
   final RuntimeContextProvider? runtimeContext;
@@ -124,6 +201,8 @@ class HarnessEngine {
   Completer<void>? _streamDone;
   void Function(RunEvent)? _activeEmit;
   final List<void Function()> _activeCancels = [];
+  final List<AgentAttachment> _pendingToolImages = [];
+  String? _activeTurnSystemSuffix;
   final Map<String, ({Completer<bool> completer, AgentMessage card})>
   _liveApprovals = {};
 
@@ -151,12 +230,18 @@ class HarnessEngine {
   }
 
   /// Saves the user prompt and runs the loop.
+  /// When [accessLock] is provided and `tools` is a [FileDrivenToolHost],
+  /// applies strict read-only / allowlisted-path locking for the run duration.
   Stream<RunEvent> start({
     required AgentEndpoint endpoint,
     required String conversationId,
     required String prompt,
     List<AgentAttachment> attachments = const [],
-  }) => _run((emit) async {
+    String? turnSystemSuffix,
+    VfsAccessLock? accessLock,
+  }) => _runWithOptionalLock(accessLock, (emit) async {
+    _pendingToolImages.clear();
+    _activeTurnSystemSuffix = turnSystemSuffix;
     await _abandonPendingApprovals(endpoint, conversationId, emit);
     final userMsg = await repository.saveMessage(
       endpointId: endpoint.id,
@@ -175,7 +260,8 @@ class HarnessEngine {
     required String conversationId,
     required String approvalMessageId,
     required bool approved,
-  }) => _run((emit) async {
+    VfsAccessLock? accessLock,
+  }) => _runWithOptionalLock(accessLock, (emit) async {
     final rows = await repository.listMessages(conversationId);
     final card = rows.where((m) => m.id == approvalMessageId).firstOrNull;
     if (card == null ||
@@ -326,6 +412,17 @@ class HarnessEngine {
 
   // ---------------------------------------------------------------------------
 
+  Stream<RunEvent> _runWithOptionalLock(
+    VfsAccessLock? accessLock,
+    Future<RunOutcome> Function(void Function(RunEvent) emit) body,
+  ) {
+    if (accessLock == null || tools is! FileDrivenToolHost) {
+      return _run(body);
+    }
+    final vfs = (tools as FileDrivenToolHost).vfs;
+    return _run((emit) => vfs.runWithAccessLock(accessLock, () => body(emit)));
+  }
+
   Stream<RunEvent> _run(
     Future<RunOutcome> Function(void Function(RunEvent) emit) body,
   ) {
@@ -357,6 +454,10 @@ class HarnessEngine {
         _activeEmit = null;
         _activeCancels.clear();
         _liveApprovals.clear();
+        if (outcome != RunOutcome.awaitingApproval) {
+          _pendingToolImages.clear();
+          _activeTurnSystemSuffix = null;
+        }
         emit(RunFinished(outcome));
         await ctl.close();
       }
@@ -412,23 +513,34 @@ class HarnessEngine {
     final toolSuffix = tools is ContextualToolHost
         ? await (tools as ContextualToolHost).systemPromptSuffix(endpoint)
         : null;
-    final runtimeSuffix =
-        (endpoint.kind != AgentBackendKind.localOnDevice &&
-            endpoint.kind != AgentBackendKind.remoteGateway &&
-            runtimeContext != null)
+    final isRemoteStructured =
+        endpoint.kind != AgentBackendKind.localOnDevice &&
+        endpoint.kind != AgentBackendKind.remoteGateway;
+    final soulSuffix = (isRemoteStructured && soulContext != null)
+        ? await soulContext!(endpoint)
+        : null;
+    final skillsSuffix = (isRemoteStructured && skillsContext != null)
+        ? await skillsContext!(endpoint)
+        : null;
+    final runtimeSuffix = (isRemoteStructured && runtimeContext != null)
         ? await runtimeContext!(endpoint)
         : null;
-    // Always carries the app's own vocabulary ("Game API", "panel", "node"),
-    // then whatever the tool host and the runtime add.
+    // Prompt-cache-friendly ordering: SOUL -> Skills -> AppDocs -> ToolHost -> Runtime -> Per-turn slash skill.
     final systemSuffix = AppDocs.composeSuffix(
+      soulSuffix: soulSuffix,
+      skillsSuffix: skillsSuffix,
       toolSuffix: toolSuffix,
       runtimeSuffix: runtimeSuffix,
+      turnSuffix: isRemoteStructured ? _activeTurnSystemSuffix : null,
     );
     final int? stepCap = endpoint.maxSteps > 0 ? endpoint.maxSteps : null;
     final guard = LoopGuard();
 
     var retriedOverflow = false;
     var pauseTurnRetries = 0;
+    var emptyMaxTokensRetries = 0;
+    int? nextMaxTokensOverride;
+    String? nextRetrySuffix;
     for (var step = 0; stepCap == null || step < stepCap; step++) {
       if (_cancelled) return RunOutcome.stopped;
       final stepId = _uuid.v4();
@@ -450,6 +562,29 @@ class HarnessEngine {
         ),
       );
 
+      final stepSuffix =
+          (nextRetrySuffix == null || nextRetrySuffix.isEmpty)
+          ? systemSuffix
+          : systemSuffix.isEmpty
+          ? nextRetrySuffix
+          : '$systemSuffix\n\n$nextRetrySuffix';
+      final maxTokensForStep = nextMaxTokensOverride;
+      nextMaxTokensOverride = null;
+      nextRetrySuffix = null;
+
+      final stepAttachments = switch ((
+        step == 0 && attachments.isNotEmpty,
+        _pendingToolImages.isNotEmpty,
+      )) {
+        (true, _) => [
+          ...attachments,
+          ..._pendingToolImages,
+        ],
+        (false, true) => List<AgentAttachment>.from(_pendingToolImages),
+        (false, false) => const <AgentAttachment>[],
+      };
+      _pendingToolImages.clear();
+
       final calls = <AgentToolCallEvent>[];
       String? error;
       var timedOut = false;
@@ -464,8 +599,9 @@ class HarnessEngine {
           endpoint: endpoint,
           history: history,
           tools: catalog,
-          attachments: step == 0 ? attachments : const [],
-          systemPromptSuffix: systemSuffix,
+          attachments: stepAttachments,
+          systemPromptSuffix: stepSuffix,
+          maxTokensOverride: maxTokensForStep,
         ),
         onToolCall: calls.add,
         onError: (e, {isTimeout = false}) {
@@ -501,6 +637,23 @@ class HarnessEngine {
         if (stepText.trim().isEmpty) {
           if (stopReason == 'pause_turn' && pauseTurnRetries < 2) {
             pauseTurnRetries++;
+            step--;
+            continue;
+          }
+          if ((stopReason == 'max_tokens' || stopReason == 'length') &&
+              emptyMaxTokensRetries < 1) {
+            emptyMaxTokensRetries++;
+            if (endpoint.kind == AgentBackendKind.anthropic) {
+              nextMaxTokensOverride =
+                  AgentClientService.maxAnthropicMaxTokens(endpoint);
+            }
+            nextRetrySuffix =
+                'IMPORTANT: Your previous attempt hit the output token limit ($stopReason) before emitting any visible text or tool call. Keep internal reasoning brief and immediately emit your answer or tool call (split large code across smaller steps if needed).';
+            emit(
+              const RunStatus(
+                'Plafond de sortie atteint — nouvelle tentative…',
+              ),
+            );
             step--;
             continue;
           }
@@ -796,7 +949,10 @@ class HarnessEngine {
   }) {
     final sr = stopReason?.trim() ?? '';
     if (sr == 'max_tokens' || sr == 'length') {
-      return 'Réponse vide : la limite de tokens ($sr) a été atteinte${hasThinking ? ' pendant la réflexion' : ''}. Réessayez ou réduisez le contexte.';
+      if (hasThinking) {
+        return 'Réponse vide : la réflexion du modèle a épuisé la limite de tokens de sortie ($sr), même après relance. Demandez une version découpée en étapes.';
+      }
+      return 'Réponse vide : la limite de tokens de sortie ($sr) a été atteinte avant toute réponse visible.';
     }
     if (sr == 'refusal') {
       return 'Le modèle a refusé de répondre (stop_reason=refusal).';
@@ -937,6 +1093,19 @@ class HarnessEngine {
             reasoningJson: reasoningJson,
           );
           emit(RunMessage(card));
+          emit(
+            RunToolExecution(
+              ToolExecutionMetadata(
+                toolCallId: callId,
+                toolName: call.name,
+                status: ToolExecutionStatus.awaitingApproval,
+                stepId: stepId,
+                target: target,
+                path: args['path']?.toString(),
+                runtime: args['runtime']?.toString(),
+              ),
+            ),
+          );
           awaiting = true;
         case EffectiveToolDecision.allow:
           emit(RunStatus('Running ${call.name}...'));
@@ -976,6 +1145,7 @@ class HarnessEngine {
     String? reasoningJson,
     bool alreadyApprovedByUser = false,
   }) async {
+    final decodedInputArgs = _decodeArgs(input);
     var row = await repository.saveMessage(
       reasoningJson: reasoningJson,
       endpointId: endpoint.id,
@@ -990,7 +1160,41 @@ class HarnessEngine {
       stepId: stepId,
     );
     emit(RunMessage(row));
-    if (presetOutput != null || tool == null) return presetOutput ?? '';
+    if (presetOutput != null || tool == null) {
+      final presetText = presetOutput ?? '';
+      emit(
+        RunToolExecution(
+          parseToolOutputMetadata(
+            toolCallId: callId,
+            toolName: name,
+            output: presetText,
+            args: decodedInputArgs,
+            stepId: stepId,
+            target: target,
+            isDeniedPreset:
+                presetText.contains('Permission denied') ||
+                presetText.startsWith('User denied'),
+          ),
+        ),
+      );
+      return presetText;
+    }
+
+    emit(
+      RunToolExecution(
+        ToolExecutionMetadata(
+          toolCallId: callId,
+          toolName: name,
+          status: ToolExecutionStatus.running,
+          stepId: stepId,
+          target: target,
+          path: decodedInputArgs['path']?.toString(),
+          runtime: decodedInputArgs['runtime']?.toString(),
+        ),
+      ),
+    );
+
+    final watch = Stopwatch()..start();
     String output;
     void Function()? registeredCancel;
     try {
@@ -999,10 +1203,11 @@ class HarnessEngine {
         output = await host.executeWithContext(
           endpoint,
           tool,
-          _decodeArgs(input),
+          decodedInputArgs,
           ToolExecutionContext(
             alreadyApprovedByUser: alreadyApprovedByUser,
             isCancelled: () => _cancelled,
+            onAttachImage: _pendingToolImages.add,
             onCancel: (fn) {
               registeredCancel = fn;
               _activeCancels.add(fn);
@@ -1049,14 +1254,15 @@ class HarnessEngine {
         output = await (tools as LocalToolsHost).executeForEndpoint(
           endpoint,
           tool,
-          _decodeArgs(input),
+          decodedInputArgs,
         );
       } else {
-        output = await tools.execute(tool, _decodeArgs(input));
+        output = await tools.execute(tool, decodedInputArgs);
       }
     } catch (e) {
       output = 'Tool execution error: $e';
     } finally {
+      watch.stop();
       if (registeredCancel != null) {
         _activeCancels.remove(registeredCancel);
       }
@@ -1065,7 +1271,126 @@ class HarnessEngine {
     row = row.copyWith(toolOutput: output);
     await repository.updateMessage(row);
     emit(RunMessage(row));
+    emit(
+      RunToolExecution(
+        parseToolOutputMetadata(
+          toolCallId: callId,
+          toolName: name,
+          output: output,
+          args: decodedInputArgs,
+          stepId: stepId,
+          target: target,
+          measuredDurationMs: watch.elapsedMilliseconds,
+        ),
+      ),
+    );
     return output;
+  }
+
+  /// Parses structured tool outputs (`fs_edit`, `fs_write`, `sandbox_exec`,
+  /// `sandbox_test_ui`, `noklyr_preview_render`, or VFS errors) into
+  /// typed Timeline metadata.
+  static ToolExecutionMetadata parseToolOutputMetadata({
+    required String toolCallId,
+    required String toolName,
+    required String output,
+    Map<String, dynamic> args = const {},
+    String? stepId,
+    String? target,
+    int? measuredDurationMs,
+    bool isDeniedPreset = false,
+  }) {
+    final trimmed = output.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map<String, dynamic>) {
+          final rawStatus = decoded['status']?.toString().trim().toLowerCase();
+          final errCode =
+              (decoded['error_code'] ?? decoded['code'])?.toString();
+          final timedOut = decoded['timedOut'] == true || decoded['timed_out'] == true;
+          final cancelled = decoded['cancelled'] == true;
+          final okFlag = decoded['ok'];
+
+          final ToolExecutionStatus status;
+          if (rawStatus == 'timeout' || timedOut) {
+            status = ToolExecutionStatus.timeout;
+          } else if (rawStatus == 'cancelled' || cancelled) {
+            status = ToolExecutionStatus.cancelled;
+          } else if (rawStatus == 'denied' ||
+              errCode == VfsErrorCode.policyBlocked.name ||
+              isDeniedPreset) {
+            status = ToolExecutionStatus.denied;
+          } else if (rawStatus == 'ok' ||
+              (rawStatus == null && okFlag != false && decoded['error'] == null)) {
+            status = ToolExecutionStatus.ok;
+          } else {
+            status = ToolExecutionStatus.error;
+          }
+
+          String? screenshotPath =
+              decoded['screenshot_path']?.toString() ??
+              decoded['screenshot_vfs_path']?.toString();
+          final savedShot = decoded['saved_screenshot_artifact'];
+          if ((screenshotPath == null || screenshotPath.isEmpty) &&
+              savedShot is Map) {
+            screenshotPath =
+                savedShot['ref_uri']?.toString() ?? savedShot['name']?.toString();
+          }
+
+          return ToolExecutionMetadata(
+            toolCallId: toolCallId,
+            toolName: toolName,
+            status: status,
+            stepId: stepId,
+            target: target,
+            path: decoded['path']?.toString() ?? args['path']?.toString(),
+            diff: decoded['diff']?.toString(),
+            screenshotPath: screenshotPath,
+            runtime: decoded['runtime']?.toString() ?? args['runtime']?.toString(),
+            errorCode: errCode,
+            errorMessage: decoded['error']?.toString(),
+            durationMs:
+                (decoded['duration_ms'] as num?)?.toInt() ?? measuredDurationMs,
+            truncated:
+                decoded['truncated'] == true || decoded['console_truncated'] == true,
+          );
+        }
+      } catch (_) {}
+    }
+
+    final ToolExecutionStatus fallbackStatus;
+    String? fallbackErrCode;
+    String? fallbackErrMsg;
+    if (isDeniedPreset ||
+        trimmed.startsWith('Permission denied') ||
+        trimmed.startsWith('User denied')) {
+      fallbackStatus = ToolExecutionStatus.denied;
+      fallbackErrCode = VfsErrorCode.policyBlocked.name;
+      fallbackErrMsg = trimmed;
+    } else if (trimmed == 'Cancelled by the user.') {
+      fallbackStatus = ToolExecutionStatus.cancelled;
+      fallbackErrMsg = trimmed;
+    } else if (trimmed.startsWith('Error:') ||
+        trimmed.startsWith('Tool execution error:')) {
+      fallbackStatus = ToolExecutionStatus.error;
+      fallbackErrMsg = trimmed;
+    } else {
+      fallbackStatus = ToolExecutionStatus.ok;
+    }
+
+    return ToolExecutionMetadata(
+      toolCallId: toolCallId,
+      toolName: toolName,
+      status: fallbackStatus,
+      stepId: stepId,
+      target: target,
+      path: args['path']?.toString(),
+      runtime: args['runtime']?.toString(),
+      errorCode: fallbackErrCode,
+      errorMessage: fallbackErrMsg,
+      durationMs: measuredDurationMs,
+    );
   }
 
   static Map<String, dynamic> _decodeArgs(String raw) {

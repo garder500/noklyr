@@ -47,12 +47,17 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
   final _urlCtrl = TextEditingController();
   final _bearerCtrl = TextEditingController();
   final _jsonImportCtrl = TextEditingController();
+  final _manualClientIdCtrl = TextEditingController();
+  final _manualClientSecretCtrl = TextEditingController();
+  final _manualScopesCtrl = TextEditingController();
   final List<_HeaderEntry> _headers = [];
 
   _McpAuthMode _authMode = _McpAuthMode.none;
   ToolPolicy _policy = ToolPolicy.confirm;
   bool _obscureBearer = true;
+  bool _obscureManualSecret = true;
   bool _showJsonImport = false;
+  bool _showManualOAuth = false;
   bool _probing = false;
   bool _saving = false;
   bool _oauthBusy = false;
@@ -79,7 +84,12 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
       _urlCtrl.text = existing.url;
       _policy = existing.defaultPolicy;
       final parsed = ExternalMcpClient.parseStoredHeaders(existing.authHeader);
-      if (parsed.isEmpty) {
+      if (existing.oauth != null || isOAuthChallenge(existing.authHeader)) {
+        _authMode = _McpAuthMode.oauth;
+        if (existing.oauth != null && existing.oauth!.scopes.isNotEmpty) {
+          _manualScopesCtrl.text = existing.oauth!.scopes.join(' ');
+        }
+      } else if (parsed.isEmpty) {
         _authMode = _McpAuthMode.none;
       } else if (parsed.length == 1 &&
           parsed.keys.first.toLowerCase() == 'authorization' &&
@@ -104,6 +114,9 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
     _urlCtrl.dispose();
     _bearerCtrl.dispose();
     _jsonImportCtrl.dispose();
+    _manualClientIdCtrl.dispose();
+    _manualClientSecretCtrl.dispose();
+    _manualScopesCtrl.dispose();
     for (final h in _headers) {
       h.dispose();
     }
@@ -366,7 +379,21 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
       final authorizeTarget = server.url == url
           ? server
           : server.copyWith(url: url);
-      final request = await widget.viewModel.beginMcpOAuth(authorizeTarget);
+      final manualClientId = _manualClientIdCtrl.text.trim();
+      final manualClientSecret = _manualClientSecretCtrl.text.trim();
+      final manualScopes = _manualScopesCtrl.text
+          .split(RegExp(r'[\s,]+'))
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      final request = await widget.viewModel.beginMcpOAuth(
+        authorizeTarget,
+        manualClientId: manualClientId.isEmpty ? null : manualClientId,
+        manualClientSecret: manualClientSecret.isEmpty
+            ? null
+            : manualClientSecret,
+        manualScopes: manualScopes.isEmpty ? null : manualScopes,
+      );
       if (!mounted) return;
       final redirect = await McpOAuthLoginView.show(
         context,
@@ -385,10 +412,42 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
       setState(() => _draftServer = updated ?? server);
     } on McpOAuthException catch (e) {
       await _discardDraft(createdHere);
-      if (mounted) setState(() => _error = 'OAuth ${e.code} : ${e.message}');
+      if (mounted) {
+        setState(() {
+          if (e.code == 'registration_not_supported') {
+            _showManualOAuth = true;
+            _error =
+                'Ce serveur ne supporte pas DCR (RFC 7591). Renseignez un Client ID ci-dessous puis réessayez.';
+          } else {
+            _error = 'OAuth ${e.code} : ${e.message}';
+          }
+        });
+      }
     } catch (e) {
       await _discardDraft(createdHere);
       if (mounted) setState(() => _error = 'Connexion OAuth impossible : $e');
+    } finally {
+      if (mounted) setState(() => _oauthBusy = false);
+    }
+  }
+
+  Future<void> _refreshOAuth() async {
+    final server = _currentServer;
+    if (server == null || _oauthBusy) return;
+    setState(() {
+      _oauthBusy = true;
+      _error = null;
+    });
+    try {
+      await widget.viewModel.refreshMcpOAuth(server);
+      final refreshed = widget.viewModel.mcpServers
+          .where((s) => s.id == server.id)
+          .firstOrNull;
+      if (mounted) setState(() => _draftServer = refreshed ?? _draftServer);
+    } on McpOAuthException catch (e) {
+      if (mounted) setState(() => _error = 'OAuth ${e.code} : ${e.message}');
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Refresh OAuth impossible : $e');
     } finally {
       if (mounted) setState(() => _oauthBusy = false);
     }
@@ -682,12 +741,102 @@ class _AddExternalMcpViewState extends State<AddExternalMcpView> {
                         style: NoklyrTheme.monoStyle(context, fontSize: 11),
                       )
                     else if (_authMode == _McpAuthMode.oauth)
-                      McpOAuthStatusCard(
-                        server: _currentServer,
-                        busy: _oauthBusy,
-                        onConnect: _connectOAuth,
-                        onReconnect: _connectOAuth,
-                        onDisconnect: _disconnectOAuth,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          McpOAuthStatusCard(
+                            server: _currentServer,
+                            busy: _oauthBusy,
+                            transientRefreshFailed: _currentServer != null &&
+                                widget.viewModel.isMcpOAuthTransientlyFailed(
+                                  _currentServer!.id,
+                                ),
+                            onConnect: _connectOAuth,
+                            onRefresh: _refreshOAuth,
+                            onReconnect: _connectOAuth,
+                            onDisconnect: _disconnectOAuth,
+                          ),
+                          const SizedBox(height: 10),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => setState(
+                              () => _showManualOAuth = !_showManualOAuth,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Configuration OAuth manuelle (sans DCR)',
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ).copyWith(color: cs.onSurfaceVariant),
+                                    ),
+                                  ),
+                                  Icon(
+                                    _showManualOAuth
+                                        ? Icons.keyboard_arrow_up
+                                        : Icons.keyboard_arrow_down,
+                                    size: 18,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (_showManualOAuth) ...[
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _manualClientIdCtrl,
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 12,
+                              ).copyWith(color: cs.onSurface),
+                              decoration: const InputDecoration(
+                                labelText: 'Client ID (optionnel)',
+                                hintText: 'Laisser vide pour DCR automatique',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _manualClientSecretCtrl,
+                              obscureText: _obscureManualSecret,
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 12,
+                              ).copyWith(color: cs.onSurface),
+                              decoration: InputDecoration(
+                                labelText: 'Client Secret (optionnel)',
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    _obscureManualSecret
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                    size: 18,
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _obscureManualSecret =
+                                        !_obscureManualSecret,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _manualScopesCtrl,
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 12,
+                              ).copyWith(color: cs.onSurface),
+                              decoration: const InputDecoration(
+                                labelText: 'Scopes (optionnel)',
+                                hintText: 'mcp:tools offline_access',
+                              ),
+                            ),
+                          ],
+                        ],
                       )
                     else if (_authMode == _McpAuthMode.bearer)
                       TextField(

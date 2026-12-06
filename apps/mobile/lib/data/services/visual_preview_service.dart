@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:noklyr/data/harness/code_mode/code_sandbox.dart';
 import 'package:noklyr/data/minigames/mini_game_ai_bridge.dart';
 import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
+import 'package:noklyr/data/vfs/context_truncation.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:uuid/uuid.dart';
 
 /// Viewport presets for headless WebView visual preview captures.
 enum PreviewViewportPreset {
@@ -41,8 +45,13 @@ class WebViewCaptureResult {
     required this.cssWidth,
     required this.cssHeight,
     required this.nonBlankPercent,
+    this.consoleLogs = const [],
     this.consoleErrors = const [],
     this.consoleWarnings = const [],
+    this.omittedConsoleLogs = 0,
+    this.omittedConsoleErrors = 0,
+    this.omittedConsoleWarnings = 0,
+    this.assertions = const [],
     this.domMetrics = const {},
     this.evalResult,
   });
@@ -53,8 +62,13 @@ class WebViewCaptureResult {
   final int cssWidth;
   final int cssHeight;
   final int nonBlankPercent;
+  final List<String> consoleLogs;
   final List<String> consoleErrors;
   final List<String> consoleWarnings;
+  final int omittedConsoleLogs;
+  final int omittedConsoleErrors;
+  final int omittedConsoleWarnings;
+  final List<Map<String, dynamic>> assertions;
   final Map<String, dynamic> domMetrics;
   final String? evalResult;
 
@@ -72,6 +86,13 @@ class WebViewCaptureResult {
         ? [for (final item in value) if (item != null) item.toString()]
         : const [];
 
+    List<Map<String, dynamic>> mapList(Object? value) => value is List
+        ? [
+            for (final item in value)
+              if (item is Map) Map<String, dynamic>.from(item),
+          ]
+        : const [];
+
     return WebViewCaptureResult(
       pngBase64: raw['pngBase64']?.toString() ?? '',
       width: (raw['width'] as num?)?.toInt() ?? 0,
@@ -79,8 +100,14 @@ class WebViewCaptureResult {
       cssWidth: (raw['cssWidth'] as num?)?.toInt() ?? 390,
       cssHeight: (raw['cssHeight'] as num?)?.toInt() ?? 844,
       nonBlankPercent: (raw['nonBlankPercent'] as num?)?.toInt() ?? 0,
+      consoleLogs: stringList(raw['consoleLogs']),
       consoleErrors: stringList(raw['consoleErrors']),
       consoleWarnings: stringList(raw['consoleWarnings']),
+      omittedConsoleLogs: (raw['omittedConsoleLogs'] as num?)?.toInt() ?? 0,
+      omittedConsoleErrors: (raw['omittedConsoleErrors'] as num?)?.toInt() ?? 0,
+      omittedConsoleWarnings:
+          (raw['omittedConsoleWarnings'] as num?)?.toInt() ?? 0,
+      assertions: mapList(raw['assertions']),
       domMetrics: domMap,
       evalResult: raw['evalResult']?.toString(),
     );
@@ -142,49 +169,121 @@ class VisualPreviewReport {
   final AppArtifact? savedArtifact;
   final int durationMs;
 
-  Map<String, dynamic> toJson() => {
-        'ok': ok,
-        'target': target,
-        'theme': theme,
-        'viewport': {
-          'preset': viewport.wireName,
-          'css_width': capture.cssWidth,
-          'css_height': capture.cssHeight,
-          'image_width': capture.width,
-          'image_height': capture.height,
-        },
-        'render_telemetry': {
-          'non_blank_percent': capture.nonBlankPercent,
-          'horizontal_overflow_px':
-              capture.domMetrics['horizontalOverflowPx'] ?? 0,
-          'scroll_width': capture.domMetrics['scrollWidth'],
-          'client_width': capture.domMetrics['clientWidth'],
-          'scroll_height': capture.domMetrics['scrollHeight'],
-          'client_height': capture.domMetrics['clientHeight'],
-          'canvas_count': capture.domMetrics['canvasCount'] ?? 0,
-          'svg_count': capture.domMetrics['svgCount'] ?? 0,
-          'img_count': capture.domMetrics['imgCount'] ?? 0,
-          'broken_images': capture.domMetrics['brokenImages'] ?? 0,
-          'console_errors': capture.consoleErrors,
-          'console_warnings': capture.consoleWarnings,
-          if (capture.domMetrics['bootErrors'] is List &&
-              (capture.domMetrics['bootErrors'] as List).isNotEmpty)
-            'boot_errors': capture.domMetrics['bootErrors'],
-          if (capture.domMetrics['visibleTextExcerpt'] != null)
-            'visible_text_excerpt': capture.domMetrics['visibleTextExcerpt'],
-          'eval_result': ?capture.evalResult,
-        },
-        'vision_status': visionStatus,
-        if (visionReviewer != null) 'vision_reviewer': visionReviewer!.toJson(),
-        'visual_review': ?visualReview,
-        'vision_error': ?visionError,
-        'bundle_hash': ?bundleHash,
-        if (missingArtifactRefs.isNotEmpty)
-          'missing_artifact_refs': missingArtifactRefs,
-        if (savedArtifact != null)
-          'saved_screenshot_artifact': savedArtifact!.toMetaMap(),
-        'duration_ms': durationMs,
-      };
+  static const int maxConsoleLineChars = 500;
+  static const int maxConsoleBudgetChars = 12000;
+
+  Map<String, dynamic> toJson() {
+    var budget = maxConsoleBudgetChars;
+    var extraOmittedErrors = 0;
+    var extraOmittedWarnings = 0;
+    var extraOmittedLogs = 0;
+    var omittedBytes = 0;
+    var lineClipped = false;
+
+    List<String> capBucket(List<String> items, void Function(int bytes) onDrop) {
+      final out = <String>[];
+      for (final raw in items) {
+        final clipped = ContextTruncation.truncateSingleLine(
+          raw,
+          maxChars: maxConsoleLineChars,
+        );
+        if (clipped != raw) {
+          lineClipped = true;
+          omittedBytes +=
+              utf8.encode(raw).length - utf8.encode(raw.substring(0, maxConsoleLineChars)).length;
+        }
+        if (budget - clipped.length < 0 && out.isNotEmpty) {
+          final b = utf8.encode(raw).length;
+          omittedBytes += b;
+          onDrop(b);
+          continue;
+        }
+        budget -= clipped.length;
+        out.add(clipped);
+      }
+      return out;
+    }
+
+    final boundedErrors = capBucket(
+      capture.consoleErrors,
+      (_) => extraOmittedErrors++,
+    );
+    final boundedWarnings = capBucket(
+      capture.consoleWarnings,
+      (_) => extraOmittedWarnings++,
+    );
+    final boundedLogs = capBucket(
+      capture.consoleLogs,
+      (_) => extraOmittedLogs++,
+    );
+
+    final totalOmittedErrors = capture.omittedConsoleErrors + extraOmittedErrors;
+    final totalOmittedWarnings =
+        capture.omittedConsoleWarnings + extraOmittedWarnings;
+    final totalOmittedLogs = capture.omittedConsoleLogs + extraOmittedLogs;
+    final anyOmitted = totalOmittedErrors > 0 ||
+        totalOmittedWarnings > 0 ||
+        totalOmittedLogs > 0 ||
+        lineClipped;
+
+    return {
+      'ok': ok,
+      'status': ok ? 'ok' : 'error',
+      'target': target,
+      'theme': theme,
+      'viewport': {
+        'preset': viewport.wireName,
+        'css_width': capture.cssWidth,
+        'css_height': capture.cssHeight,
+        'image_width': capture.width,
+        'image_height': capture.height,
+      },
+      'render_telemetry': {
+        'non_blank_percent': capture.nonBlankPercent,
+        'horizontal_overflow_px':
+            capture.domMetrics['horizontalOverflowPx'] ?? 0,
+        'scroll_width': capture.domMetrics['scrollWidth'],
+        'client_width': capture.domMetrics['clientWidth'],
+        'scroll_height': capture.domMetrics['scrollHeight'],
+        'client_height': capture.domMetrics['clientHeight'],
+        'canvas_count': capture.domMetrics['canvasCount'] ?? 0,
+        'svg_count': capture.domMetrics['svgCount'] ?? 0,
+        'img_count': capture.domMetrics['imgCount'] ?? 0,
+        'broken_images': capture.domMetrics['brokenImages'] ?? 0,
+        'console_logs': boundedLogs,
+        'console_errors': boundedErrors,
+        'console_warnings': boundedWarnings,
+        if (anyOmitted) 'console_truncated': true,
+        if (totalOmittedLogs > 0) 'omitted_console_logs': totalOmittedLogs,
+        if (totalOmittedErrors > 0)
+          'omitted_console_errors': totalOmittedErrors,
+        if (totalOmittedWarnings > 0)
+          'omitted_console_warnings': totalOmittedWarnings,
+        if (anyOmitted)
+          'console_truncation_notice':
+              '... [console truncated: ${totalOmittedLogs + totalOmittedWarnings + totalOmittedErrors} lines, $omittedBytes bytes omitted]',
+        if (capture.assertions.isNotEmpty) 'assertions': capture.assertions,
+        if (capture.domMetrics['bootErrors'] is List &&
+            (capture.domMetrics['bootErrors'] as List).isNotEmpty)
+          'boot_errors': capture.domMetrics['bootErrors'],
+        if (capture.domMetrics['visibleTextExcerpt'] != null)
+          'visible_text_excerpt': capture.domMetrics['visibleTextExcerpt'],
+        'eval_result': ?capture.evalResult,
+      },
+      'vision_status': visionStatus,
+      if (visionReviewer != null) 'vision_reviewer': visionReviewer!.toJson(),
+      'visual_review': ?visualReview,
+      'vision_error': ?visionError,
+      'bundle_hash': ?bundleHash,
+      if (missingArtifactRefs.isNotEmpty)
+        'missing_artifact_refs': missingArtifactRefs,
+      if (savedArtifact != null) ...{
+        'saved_screenshot_artifact': savedArtifact!.toMetaMap(),
+        'screenshot_path': savedArtifact!.refUri,
+      },
+      'duration_ms': durationMs,
+    };
+  }
 }
 
 typedef PreviewCaptureInvoker = Future<WebViewCaptureResult> Function({
@@ -193,6 +292,9 @@ typedef PreviewCaptureInvoker = Future<WebViewCaptureResult> Function({
   required int cssHeight,
   required int waitMs,
   String? evalJs,
+  String? workspaceDir,
+  String? allowedSubfolder,
+  String? basePath,
   required int backgroundColor,
 });
 
@@ -212,14 +314,17 @@ class VisualPreviewService {
     AgentClientService? agentClient,
     this.captureOverride,
     this.visionCompleteOverride,
+    Uuid? uuid,
   }) : _webViewChannel =
            webViewChannel ?? const MethodChannel('com.noklyr.app/webview'),
-       _agentClient = agentClient ?? AgentClientService();
+       _agentClient = agentClient ?? AgentClientService(),
+       _uuid = uuid ?? const Uuid();
 
   final MethodChannel _webViewChannel;
   final AgentClientService _agentClient;
   final PreviewCaptureInvoker? captureOverride;
   final VisionCompleteInvoker? visionCompleteOverride;
+  final Uuid _uuid;
 
   static const String kVisionReviewerSystemPrompt =
       'You are an objective UI & visual QA reviewer inspecting a real WebView screenshot rendered on a phone.\n'
@@ -413,6 +518,44 @@ $themeVars
         '$snippet</head><body>$html</body></html>';
   }
 
+  /// Compiles declarative UI test steps (`click`, `type`, `wait`, `wait_for`,
+  /// `assert_exists`, `assert_text`, `eval`) into async JS for `window.__test`.
+  static String compileUiStepsToJs(List<Map<String, dynamic>> steps) {
+    final buf = StringBuffer();
+    for (final step in steps) {
+      final action = step['action']?.toString().trim().toLowerCase() ?? '';
+      final sel = jsonEncode(step['selector']?.toString() ?? '');
+      switch (action) {
+        case 'wait':
+          final ms = (step['ms'] as num?)?.toInt() ?? 300;
+          buf.writeln('await window.__test.wait(${ms.clamp(0, 10000)});');
+        case 'wait_for':
+          final ms = (step['ms'] as num?)?.toInt() ?? 4000;
+          buf.writeln('await window.__test.waitFor($sel, ${ms.clamp(50, 10000)});');
+        case 'click':
+          buf.writeln('window.__test.click($sel);');
+        case 'type':
+          final val = jsonEncode(step['value']?.toString() ?? '');
+          buf.writeln('window.__test.type($sel, $val);');
+        case 'assert_exists':
+          final msg = jsonEncode(
+            step['message']?.toString() ?? 'Element exists: ${step['selector']}',
+          );
+          buf.writeln('window.__test.assert(document.querySelector($sel) !== null, $msg);');
+        case 'assert_text':
+          final expected = jsonEncode(step['contains']?.toString() ?? step['value']?.toString() ?? '');
+          final msg = jsonEncode(
+            step['message']?.toString() ?? 'Text mismatch on ${step['selector']}',
+          );
+          buf.writeln('window.__test.assert((window.__test.text($sel) || "").includes($expected), $msg);');
+        case 'eval':
+          final code = step['code']?.toString() ?? '';
+          if (code.trim().isNotEmpty) buf.writeln(code);
+      }
+    }
+    return buf.toString();
+  }
+
   /// Captures a WebView screenshot + DOM metrics and runs an ephemeral Vision
   /// sub-conversation using [callerEndpoint]'s configured Vision reviewer.
   Future<VisualPreviewReport> inspect({
@@ -426,11 +569,16 @@ $themeVars
     Brightness brightness = Brightness.dark,
     int waitMs = 700,
     String? evalJs,
+    String? workspaceDir,
+    String? allowedSubfolder,
+    String? basePath,
     String? focus,
+    bool skipVisionReview = false,
     bool saveScreenshotArtifact = false,
     Future<AppArtifact> Function(String pngBase64)? onSaveScreenshot,
     AgentEndpoint? callerEndpoint,
     List<AgentEndpoint> allEndpoints = const [],
+    CodeSandboxCancellationToken? cancellationToken,
   }) async {
     final watch = Stopwatch()..start();
     final clampedWait = waitMs.clamp(100, 5000);
@@ -449,7 +597,11 @@ $themeVars
       cssHeight: viewport.cssHeight,
       waitMs: clampedWait,
       evalJs: evalJs,
+      workspaceDir: workspaceDir,
+      allowedSubfolder: allowedSubfolder,
+      basePath: basePath,
       backgroundColor: prepared.backgroundColor,
+      cancellationToken: cancellationToken,
     );
 
     AppArtifact? savedArtifact;
@@ -459,16 +611,20 @@ $themeVars
       savedArtifact = await onSaveScreenshot(capture.pngBase64);
     }
 
-    final reviewer = resolveVisionReviewer(
-      callerEndpoint: callerEndpoint,
-      allEndpoints: allEndpoints,
-    );
+    final reviewer = skipVisionReview
+        ? null
+        : resolveVisionReviewer(
+            callerEndpoint: callerEndpoint,
+            allEndpoints: allEndpoints,
+          );
 
     String visionStatus;
     String? visualReview;
     String? visionError;
 
-    if (reviewer == null) {
+    if (skipVisionReview) {
+      visionStatus = 'skipped_direct_image';
+    } else if (reviewer == null) {
       visionStatus = 'not_configured';
       visionError =
           'No Vision assistant configured (on-device/gateway models cannot inspect images directly). Set a dedicated Vision Assistant/Model in Assistant Settings.';
@@ -544,8 +700,15 @@ $themeVars
     required int cssHeight,
     required int waitMs,
     String? evalJs,
+    String? workspaceDir,
+    String? allowedSubfolder,
+    String? basePath,
     required int backgroundColor,
+    CodeSandboxCancellationToken? cancellationToken,
   }) async {
+    if (cancellationToken?.isCancelled == true) {
+      throw StateError('WebView capture cancelled by the user.');
+    }
     if (captureOverride != null) {
       return captureOverride!(
         html: html,
@@ -553,24 +716,52 @@ $themeVars
         cssHeight: cssHeight,
         waitMs: waitMs,
         evalJs: evalJs,
+        workspaceDir: workspaceDir,
+        allowedSubfolder: allowedSubfolder,
+        basePath: basePath,
         backgroundColor: backgroundColor,
       );
     }
-    final raw = await _webViewChannel.invokeMethod<Map<Object?, Object?>>(
-      'captureRender',
-      <String, dynamic>{
-        'html': html,
-        'cssWidth': cssWidth,
-        'cssHeight': cssHeight,
-        'waitMs': waitMs,
-        if (evalJs != null && evalJs.trim().isNotEmpty) 'evalJs': evalJs,
-        'backgroundColor': backgroundColor,
-      },
-    );
-    if (raw == null) {
-      throw StateError('WebView captureRender returned null');
+    final sessionId = _uuid.v4();
+    void onCancel() {
+      _webViewChannel
+          .invokeMethod<bool>('cancelSandboxSession', {'sessionId': sessionId})
+          .catchError((_) => false);
     }
-    return WebViewCaptureResult.fromChannelMap(raw);
+
+    cancellationToken?.addListener(onCancel);
+    try {
+      final raw = await _webViewChannel
+          .invokeMethod<Map<Object?, Object?>>(
+            'captureRender',
+            <String, dynamic>{
+              'sessionId': sessionId,
+              'html': html,
+              'cssWidth': cssWidth,
+              'cssHeight': cssHeight,
+              'waitMs': waitMs,
+              if (evalJs != null && evalJs.trim().isNotEmpty) 'evalJs': evalJs,
+              if (workspaceDir != null && workspaceDir.trim().isNotEmpty)
+                'workspaceDir': workspaceDir,
+              if (allowedSubfolder != null &&
+                  allowedSubfolder.trim().isNotEmpty)
+                'allowedSubfolder': allowedSubfolder,
+              if (basePath != null && basePath.trim().isNotEmpty)
+                'basePath': basePath,
+              'backgroundColor': backgroundColor,
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+      if (raw == null) {
+        throw StateError('WebView captureRender returned null');
+      }
+      return WebViewCaptureResult.fromChannelMap(raw);
+    } on TimeoutException {
+      onCancel();
+      rethrow;
+    } finally {
+      cancellationToken?.removeListener(onCancel);
+    }
   }
 
   static String _buildVisionUserPrompt({

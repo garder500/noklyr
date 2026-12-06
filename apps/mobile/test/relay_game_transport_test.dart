@@ -168,6 +168,7 @@ class _Room {
   final String guestToken;
   String? pageHtml;
   WebSocket? host;
+  bool keepRoomOnHostDrop = false;
   final Map<String, ({String name, WebSocket socket})> guests = {};
   int nextGuest = 1;
 
@@ -177,8 +178,20 @@ class _Room {
     _broadcastPlayers();
     socket.listen(
       (dynamic data) => _onFrame('host', data),
-      onDone: closeAll,
-      onError: (_) => closeAll(),
+      onDone: () {
+        if (keepRoomOnHostDrop) {
+          if (identical(host, socket)) host = null;
+          return;
+        }
+        unawaited(closeAll());
+      },
+      onError: (_) {
+        if (keepRoomOnHostDrop) {
+          if (identical(host, socket)) host = null;
+          return;
+        }
+        unawaited(closeAll());
+      },
     );
   }
 
@@ -484,5 +497,103 @@ void main() {
 
     expect(GameNetInvite.tryParse('https://relay.example/r/ABC123'), isNull);
     expect(GameNetInvite.tryParse('https://relay.example/autre?t=abc'), isNull);
+  });
+
+  test('(e) hôte se reconnecte automatiquement après coupure transitoire sans fermer la partie',
+      () async {
+    final server = await _FakeRelayServer.start();
+    final transport = RelayGameTransport(
+      baseUrl: server.baseUrl,
+      reconnectDelays: const [
+        Duration(milliseconds: 20),
+        Duration(milliseconds: 40),
+        Duration(milliseconds: 80),
+      ],
+    );
+    final closedEvents = <GameNetClosed>[];
+    final msgs = <GameNetMessageReceived>[];
+    final sub = transport.events.listen((e) {
+      if (e is GameNetClosed) closedEvents.add(e);
+      if (e is GameNetMessageReceived) msgs.add(e);
+    });
+    addTearDown(sub.cancel);
+    addTearDown(transport.leave);
+
+    final invite = await transport.host(gameId: 'duel', playerName: 'Ana');
+    final room = server.rooms['ROOM1']!..keepRoomOnHostDrop = true;
+    final bob = _Peer(RelayGameTransport());
+    await bob.t.join(invite, playerName: 'Bob');
+
+    // Simule une perte de socket côté Android pendant que la salle reste ouverte.
+    final initialSocket = room.host!;
+    await initialSocket.close(1001, 'going_away');
+
+    // Attend la reconnexion automatique sur une NOUVELLE socket.
+    final deadline = DateTime.now().add(_t);
+    while ((identical(room.host, initialSocket) ||
+            room.host == null ||
+            !transport.isConnected) &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
+    expect(identical(room.host, initialSocket), isFalse);
+    expect(transport.isConnected, isTrue);
+    expect(closedEvents, isEmpty);
+
+    await bob.t.send({'t': 'ping', 'ok': 1});
+    final pollEnd = DateTime.now().add(_t);
+    while (msgs.isEmpty && DateTime.now().isBefore(pollEnd)) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
+    expect(msgs.any((m) => m.payload['ok'] == 1), isTrue);
+  });
+
+  test('(f) leave() annule immédiatement une reconnexion en cours', () async {
+    final server = await _FakeRelayServer.start();
+    final transport = RelayGameTransport(
+      baseUrl: server.baseUrl,
+      reconnectDelays: const [Duration(seconds: 5)],
+    );
+    final closed = <GameNetClosed>[];
+    final sub = transport.events.listen((e) {
+      if (e is GameNetClosed) closed.add(e);
+    });
+    addTearDown(sub.cancel);
+
+    await transport.host(gameId: 'duel', playerName: 'Ana');
+    final room = server.rooms['ROOM1']!..keepRoomOnHostDrop = true;
+    await room.host!.close(4000, 'network_drop');
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    await transport.leave();
+    await pumpEventQueue();
+    expect(closed.map((e) => e.reason).toList(), ['left']);
+    expect(transport.isConnected, isFalse);
+  });
+
+  test('(g) fermeture 1008 peer_refused côté hôte ne boucle pas en reconnexion',
+      () async {
+    final server = await _FakeRelayServer.start();
+    final transport = RelayGameTransport(
+      baseUrl: server.baseUrl,
+      reconnectDelays: const [Duration(milliseconds: 20)],
+    );
+    final closed = <GameNetClosed>[];
+    final sub = transport.events.listen((e) {
+      if (e is GameNetClosed) closed.add(e);
+    });
+    addTearDown(sub.cancel);
+    addTearDown(transport.leave);
+
+    await transport.host(gameId: 'duel', playerName: 'Ana');
+    final room = server.rooms['ROOM1']!..keepRoomOnHostDrop = true;
+    await room.host!.close(1008, 'peer_refused');
+
+    final deadline = DateTime.now().add(_t);
+    while (closed.isEmpty && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    }
+    expect(closed.single.reason, 'peer_refused');
+    expect(transport.isConnected, isFalse);
   });
 }

@@ -3,7 +3,7 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// OAuth state of one external MCP server, as the UI presents it.
-enum McpOAuthState { disconnected, connected, expired }
+enum McpOAuthState { disconnected, connected, refreshable, expired }
 
 /// True when [authHeader] is a stored `WWW-Authenticate` challenge naming the
 /// protected-resource metadata: the server speaks OAuth but is not connected.
@@ -14,11 +14,22 @@ bool isOAuthChallenge(String? authHeader) {
 
 /// Null when [server] is not an OAuth server (neither connected nor carrying
 /// an OAuth challenge), so callers can fall back to the header summary.
-McpOAuthState? mcpOAuthStateOf(ExternalMcpServer? server) {
+/// When [transientRefreshFailed] is true and a `refresh_token` exists, the UI
+/// transitions cleanly to [McpOAuthState.refreshable] without invalidating the session.
+McpOAuthState? mcpOAuthStateOf(
+  ExternalMcpServer? server, {
+  bool transientRefreshFailed = false,
+}) {
   if (server == null) return McpOAuthState.disconnected;
   final oauth = server.oauth;
   if (oauth != null) {
-    return oauth.isExpired ? McpOAuthState.expired : McpOAuthState.connected;
+    if (transientRefreshFailed && oauth.canAutoRefresh) {
+      return McpOAuthState.refreshable;
+    }
+    if (!oauth.isExpired) return McpOAuthState.connected;
+    return oauth.canAutoRefresh
+        ? McpOAuthState.refreshable
+        : McpOAuthState.expired;
   }
   return isOAuthChallenge(server.authHeader)
       ? McpOAuthState.disconnected
@@ -27,31 +38,40 @@ McpOAuthState? mcpOAuthStateOf(ExternalMcpServer? server) {
 
 String mcpOAuthStateLabel(McpOAuthState state) => switch (state) {
   McpOAuthState.connected => 'OAuth · connecté',
+  McpOAuthState.refreshable => 'OAuth · auto-refresh',
   McpOAuthState.expired => 'OAuth · expiré',
   McpOAuthState.disconnected => 'OAuth · non connecté',
 };
 
 /// Reusable OAuth status card: no network, only injected callbacks. It renders
-/// the three states of a server connection and the actions allowed in each.
+/// the states of a server connection and the actions allowed in each.
 class McpOAuthStatusCard extends StatelessWidget {
   const McpOAuthStatusCard({
     super.key,
     required this.server,
     this.onConnect,
+    this.onRefresh,
     this.onReconnect,
     this.onDisconnect,
     this.busy = false,
+    this.transientRefreshFailed = false,
   });
 
   /// The persisted row the card describes; null before the first save.
   final ExternalMcpServer? server;
   final VoidCallback? onConnect;
+  final VoidCallback? onRefresh;
   final VoidCallback? onReconnect;
   final VoidCallback? onDisconnect;
   final bool busy;
+  final bool transientRefreshFailed;
 
   McpOAuthState get _state =>
-      mcpOAuthStateOf(server) ?? McpOAuthState.disconnected;
+      mcpOAuthStateOf(
+        server,
+        transientRefreshFailed: transientRefreshFailed,
+      ) ??
+      McpOAuthState.disconnected;
 
   @override
   Widget build(BuildContext context) {
@@ -60,11 +80,13 @@ class McpOAuthStatusCard extends StatelessWidget {
     final state = _state;
     final accent = switch (state) {
       McpOAuthState.connected => sem.success,
+      McpOAuthState.refreshable => sem.warning,
       McpOAuthState.expired => sem.danger,
       McpOAuthState.disconnected => cs.onSurfaceVariant,
     };
     final background = switch (state) {
       McpOAuthState.connected => sem.successBg,
+      McpOAuthState.refreshable => sem.warningBg,
       McpOAuthState.expired => sem.dangerBg,
       McpOAuthState.disconnected => cs.surfaceContainerHighest,
     };
@@ -107,6 +129,12 @@ class McpOAuthStatusCard extends StatelessWidget {
                   label: 'Connecté',
                   color: sem.success,
                   background: sem.successBg,
+                )
+              else if (state == McpOAuthState.refreshable)
+                _StateBadge(
+                  label: 'Auto-refresh',
+                  color: sem.warning,
+                  background: sem.warningBg,
                 ),
             ],
           ),
@@ -141,6 +169,21 @@ class McpOAuthStatusCard extends StatelessWidget {
         child: const Text('Déconnecter'),
       ),
     ],
+    McpOAuthState.refreshable => [
+      FilledButton.icon(
+        onPressed: busy ? null : onRefresh,
+        icon: const Icon(Icons.refresh, size: 16),
+        label: const Text('Rafraîchir'),
+      ),
+      OutlinedButton(
+        onPressed: busy ? null : onReconnect,
+        child: const Text('Se reconnecter'),
+      ),
+      TextButton(
+        onPressed: busy ? null : onDisconnect,
+        child: const Text('Déconnecter'),
+      ),
+    ],
     McpOAuthState.expired => [
       FilledButton(
         onPressed: busy ? null : onReconnect,
@@ -162,6 +205,7 @@ class McpOAuthStatusCard extends StatelessWidget {
 
   String _titleFor(McpOAuthState state) => switch (state) {
     McpOAuthState.connected => 'Autorisation OAuth active',
+    McpOAuthState.refreshable => 'Jeton renouvelable automatiquement',
     McpOAuthState.expired => 'Connexion expirée — reconnecte-toi',
     McpOAuthState.disconnected => 'Autorisation OAuth 2.1',
   };
@@ -175,10 +219,16 @@ class McpOAuthStatusCard extends StatelessWidget {
           return 'Jeton d’accès actif, sans date d’expiration annoncée.';
         }
         return 'Jeton valable jusqu’au ${formatOAuthDate(expiresAt)}.';
+      case McpOAuthState.refreshable:
+        final expiresAt = oauth?.expiresAt;
+        if (expiresAt == null) {
+          return 'Le jeton d’accès sera renouvelé automatiquement au prochain appel.';
+        }
+        return 'Jeton expiré le ${formatOAuthDate(expiresAt)} · un jeton de renouvellement est prêt.';
       case McpOAuthState.expired:
         final expiresAt = oauth?.expiresAt;
         if (expiresAt == null) return 'Le jeton d’accès n’est plus valide.';
-        return 'Jeton expiré le ${formatOAuthDate(expiresAt)}.';
+        return 'Jeton expiré le ${formatOAuthDate(expiresAt)} (aucun refresh token).';
       case McpOAuthState.disconnected:
         return 'Ce serveur exige une autorisation OAuth 2.1 : connecte-toi '
             'pour que Noklyr obtienne un jeton d’accès.';
@@ -187,6 +237,7 @@ class McpOAuthStatusCard extends StatelessWidget {
 
   IconData _iconFor(McpOAuthState state) => switch (state) {
     McpOAuthState.connected => Icons.verified_user_outlined,
+    McpOAuthState.refreshable => Icons.autorenew,
     McpOAuthState.expired => Icons.error_outline,
     McpOAuthState.disconnected => Icons.key_outlined,
   };
@@ -203,6 +254,7 @@ class McpOAuthStateChip extends StatelessWidget {
     final sem = NoklyrTheme.semantic(context);
     final color = switch (state) {
       McpOAuthState.connected => sem.success,
+      McpOAuthState.refreshable => sem.warning,
       McpOAuthState.expired => sem.danger,
       McpOAuthState.disconnected => Theme.of(
         context,

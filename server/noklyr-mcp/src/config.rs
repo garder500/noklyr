@@ -86,6 +86,7 @@ pub struct SyncedS3Profile {
     pub label: String,
     pub endpoint: String,
     pub region: String,
+    #[serde(default)]
     pub bucket: String,
     pub access_key_id: String,
     pub secret_access_key: String,

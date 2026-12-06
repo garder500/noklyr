@@ -9,9 +9,11 @@ import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/storage/views/add_s3_profile_view.dart';
 import 'package:noklyr/ui/features/storage/views/s3_object_editor_view.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
-/// S3 / R2 / MinIO Object Storage browser, uploader, presigned URL sharer & inline editor.
-class StorageView extends StatelessWidget {
+/// S3 / R2 / MinIO Account & Object Storage browser, uploader, presigned URL sharer & inline editor.
+class StorageView extends StatefulWidget {
   const StorageView({
     super.key,
     required this.viewModel,
@@ -19,14 +21,128 @@ class StorageView extends StatelessWidget {
 
   final StorageViewModel viewModel;
 
-  Future<void> _openAddProfile(BuildContext context) async {
-    final created = await Navigator.of(context).push<S3Profile>(
+  @override
+  State<StorageView> createState() => _StorageViewState();
+}
+
+class _StorageViewState extends State<StorageView> {
+  StorageViewModel get viewModel => widget.viewModel;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (viewModel.selectedProfile != null &&
+          !viewModel.isLoadingBuckets &&
+          !viewModel.isLoadingObjects &&
+          viewModel.discoveredBuckets.isEmpty &&
+          viewModel.filteredEntries.isEmpty &&
+          viewModel.error == null) {
+        viewModel.refresh();
+      }
+    });
+  }
+
+  Future<void> _openAddProfile(
+    BuildContext context, {
+    S3Profile? initialProfile,
+  }) async {
+    final saved = await Navigator.of(context).push<S3Profile>(
       MaterialPageRoute<S3Profile>(
-        builder: (_) => AddS3ProfileView(viewModel: viewModel),
+        builder: (_) => AddS3ProfileView(
+          viewModel: viewModel,
+          initialProfile: initialProfile,
+        ),
       ),
     );
-    if (created != null) {
-      await viewModel.refreshObjects();
+    if (saved != null) {
+      await viewModel.refresh();
+    }
+  }
+
+  Future<void> _createBucket(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    final bucketName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nouveau bucket S3'),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          style: NoklyrTheme.monoStyle(ctx, fontSize: 13),
+          decoration: const InputDecoration(
+            labelText: 'Nom du bucket',
+            hintText: 'noklyr-assets',
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
+            child: const Text('Créer'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (bucketName == null || bucketName.isEmpty || !context.mounted) return;
+    try {
+      await viewModel.createBucket(bucketName);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bucket $bucketName créé')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Création impossible : $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _createFolder(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    final folderName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nouveau dossier'),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          style: NoklyrTheme.monoStyle(ctx, fontSize: 13),
+          decoration: const InputDecoration(
+            labelText: 'Nom du dossier',
+            hintText: 'backups',
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
+            child: const Text('Créer'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    if (folderName == null || folderName.isEmpty || !context.mounted) return;
+    try {
+      await viewModel.createFolder(folderName);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Création dossier échouée : $e')),
+        );
+      }
     }
   }
 
@@ -50,6 +166,26 @@ class StorageView extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Upload failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _downloadObject(BuildContext context, S3ObjectEntry entry) async {
+    try {
+      final bytes = await viewModel.getObjectBytes(entry.key);
+      final dir = await getApplicationDocumentsDirectory();
+      final outPath = p.join(dir.path, entry.name);
+      await File(outPath).writeAsBytes(bytes);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Téléchargé : $outPath')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Téléchargement impossible : $e')),
         );
       }
     }
@@ -81,6 +217,7 @@ class StorageView extends StatelessWidget {
         ],
       ),
     );
+    nameCtrl.dispose();
 
     if (fileName == null || fileName.isEmpty || !context.mounted) return;
     final key = '${viewModel.currentPrefix}$fileName';
@@ -120,11 +257,20 @@ class StorageView extends StatelessWidget {
                       Expanded(
                         child: Text(
                           current.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: Theme.of(ctx)
                               .textTheme
                               .titleMedium
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _openAddProfile(context, initialProfile: current);
+                        },
+                        child: const Text('Modifier'),
                       ),
                       TextButton(
                         onPressed: () async {
@@ -141,7 +287,7 @@ class StorageView extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    '${current.endpoint} · ${current.bucket} (${current.region})',
+                    '${current.endpoint} · ${current.hasPinnedBucket ? current.bucket : 'discovery'} (${current.region})',
                     style: NoklyrTheme.monoStyle(ctx, fontSize: 11),
                   ),
                   const SizedBox(height: 12),
@@ -212,7 +358,10 @@ class StorageView extends StatelessWidget {
       listenable: viewModel,
       builder: (context, _) {
         final profile = viewModel.selectedProfile;
+        final browsingBuckets = viewModel.isBrowsingBuckets;
+        final buckets = viewModel.filteredBuckets;
         final entries = viewModel.filteredEntries;
+        final busy = viewModel.isLoadingBuckets || viewModel.isLoadingObjects;
 
         return Scaffold(
           appBar: AppBar(
@@ -220,14 +369,13 @@ class StorageView extends StatelessWidget {
             actions: [
               if (profile != null) ...[
                 IconButton(
-                  tooltip: 'Bucket & MCP settings',
+                  tooltip: 'Compte & MCP settings',
                   onPressed: () => _showProfileSettings(context, profile),
                   icon: const Icon(Icons.tune, size: 20),
                 ),
                 IconButton(
-                  tooltip: 'Refresh objects',
-                  onPressed:
-                      viewModel.isLoadingObjects ? null : viewModel.refreshObjects,
+                  tooltip: 'Refresh',
+                  onPressed: busy ? null : viewModel.refresh,
                   icon: const Icon(Icons.refresh, size: 20),
                 ),
               ],
@@ -242,7 +390,7 @@ class StorageView extends StatelessWidget {
                     ),
                     minimumSize: Size.zero,
                   ),
-                  child: const Text('+ Bucket'),
+                  child: const Text('+ S3'),
                 ),
               ),
             ],
@@ -252,19 +400,19 @@ class StorageView extends StatelessWidget {
               : profile == null
                   ? NoklyrEmptyState(
                       icon: Icons.dns_outlined,
-                      badge: 'S3 SigV4 · v0.1',
-                      title: 'No storage buckets configured',
+                      badge: 'S3 SigV4 · Discovery',
+                      title: 'Aucun compte S3 configuré',
                       subtitle:
-                          'Browse AWS S3, Cloudflare R2, MinIO, OVH, or Scaleway buckets, preview files, share presigned URLs, and edit text/YAML configs inline.',
-                      actionLabel: '+ Add S3 Bucket',
+                          'Connectez un compte AWS S3, Cloudflare R2, MinIO, OVH ou Scaleway (bucket optionnel avec discovery automatique).',
+                      actionLabel: '+ Ajouter un compte S3',
                       onAction: () => _openAddProfile(context),
                     )
                   : RefreshIndicator(
-                      onRefresh: viewModel.refreshObjects,
+                      onRefresh: viewModel.refresh,
                       child: ListView(
                         padding: const EdgeInsets.all(16),
                         children: [
-                          // Bucket profile selector pills
+                          // Account / Profile selector pills
                           SizedBox(
                             height: 36,
                             child: ListView.separated(
@@ -297,66 +445,130 @@ class StorageView extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
 
-                          // Breadcrumb & action bar
-                          Row(
-                            children: [
-                              if (viewModel.currentPrefix.isNotEmpty)
-                                IconButton(
-                                  tooltip: 'Up one folder',
-                                  onPressed: viewModel.navigateUp,
-                                  icon: const Icon(
-                                    Icons.arrow_upward,
-                                    size: 18,
+                          if (browsingBuckets) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Buckets · ${profile.label}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 12,
+                                    ).copyWith(
+                                      color: cs.onSurface,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
-                              Expanded(
-                                child: Text(
-                                  '${profile.bucket}/${viewModel.currentPrefix}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 11,
-                                  ).copyWith(color: cs.onSurface),
-                                ),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => _createNewTextFile(context),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
+                                OutlinedButton(
+                                  onPressed: () => _createBucket(context),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
                                   ),
-                                  minimumSize: Size.zero,
-                                ),
-                                child: Text(
-                                  '+ File',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 11,
-                                  ).copyWith(color: cs.onSurface),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              OutlinedButton(
-                                onPressed: () => _uploadFile(context),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
+                                  child: Text(
+                                    '+ Bucket',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 11,
+                                    ).copyWith(color: cs.onSurface),
                                   ),
-                                  minimumSize: Size.zero,
                                 ),
-                                child: Text(
-                                  'Upload',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 11,
-                                  ).copyWith(color: cs.onSurface),
+                              ],
+                            ),
+                          ] else ...[
+                            // Breadcrumb row
+                            Row(
+                              children: [
+                                if (viewModel.canNavigateUp)
+                                  IconButton(
+                                    tooltip: viewModel.currentPrefix.isEmpty
+                                        ? 'Retour aux buckets'
+                                        : 'Dossier parent',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: viewModel.navigateUp,
+                                    icon: const Icon(
+                                      Icons.arrow_upward,
+                                      size: 18,
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    '${viewModel.activeBucket ?? ''}/${viewModel.currentPrefix}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 11,
+                                    ).copyWith(color: cs.onSurface),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () => _createFolder(context),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
+                                  ),
+                                  child: Text(
+                                    '+ Dossier',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 11,
+                                    ).copyWith(color: cs.onSurface),
+                                  ),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => _createNewTextFile(context),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
+                                  ),
+                                  child: Text(
+                                    '+ Fichier',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 11,
+                                    ).copyWith(color: cs.onSurface),
+                                  ),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () => _uploadFile(context),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    minimumSize: Size.zero,
+                                  ),
+                                  child: Text(
+                                    'Upload',
+                                    style: NoklyrTheme.monoStyle(
+                                      context,
+                                      fontSize: 11,
+                                    ).copyWith(color: cs.onSurface),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: 10),
 
                           // Filter input
@@ -365,7 +577,9 @@ class StorageView extends StatelessWidget {
                             style: NoklyrTheme.monoStyle(context, fontSize: 12)
                                 .copyWith(color: cs.onSurface),
                             decoration: InputDecoration(
-                              hintText: 'Filter objects...',
+                              hintText: browsingBuckets
+                                  ? 'Filtrer les buckets...'
+                                  : 'Filtrer les objets...',
                               hintStyle:
                                   NoklyrTheme.monoStyle(context, fontSize: 12),
                               prefixIcon: const Icon(Icons.search, size: 18),
@@ -377,7 +591,7 @@ class StorageView extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
 
-                          if (viewModel.isLoadingObjects)
+                          if (busy)
                             const Padding(
                               padding: EdgeInsets.all(24),
                               child: Center(
@@ -399,21 +613,67 @@ class StorageView extends StatelessWidget {
                                       ).copyWith(color: cs.error),
                                     ),
                                     const SizedBox(height: 8),
-                                    OutlinedButton(
-                                      onPressed: viewModel.refreshObjects,
-                                      child: const Text('Retry'),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: [
+                                        OutlinedButton(
+                                          onPressed: viewModel.refresh,
+                                          child: const Text('Retry'),
+                                        ),
+                                        OutlinedButton(
+                                          onPressed: () => _openAddProfile(
+                                            context,
+                                            initialProfile: profile,
+                                          ),
+                                          child: const Text('Modifier'),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
                               ),
                             )
-                          else if (entries.isEmpty)
+                          else if (browsingBuckets) ...[
+                            if (buckets.isEmpty)
+                              Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Center(
+                                    child: Text(
+                                      'Aucun bucket trouvé (tirez pour rafraîchir ou créez un bucket)',
+                                      textAlign: TextAlign.center,
+                                      style: NoklyrTheme.monoStyle(
+                                        context,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Card(
+                                child: Column(
+                                  children: [
+                                    for (var i = 0; i < buckets.length; i++) ...[
+                                      if (i > 0) const Divider(),
+                                      _BucketRow(
+                                        bucket: buckets[i],
+                                        onTap: () => viewModel
+                                            .openBucket(buckets[i].name),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                          ] else if (entries.isEmpty)
                             Card(
                               child: Padding(
                                 padding: const EdgeInsets.all(20),
                                 child: Center(
                                   child: Text(
-                                    'Empty prefix (pull to refresh or tap + File / Upload)',
+                                    'Empty prefix (pull to refresh or tap + Fichier / Upload)',
+                                    textAlign: TextAlign.center,
                                     style: NoklyrTheme.monoStyle(
                                       context,
                                       fontSize: 11,
@@ -422,7 +682,7 @@ class StorageView extends StatelessWidget {
                                 ),
                               ),
                             )
-                          else
+                          else ...[
                             Card(
                               child: Column(
                                 children: [
@@ -446,6 +706,12 @@ class StorageView extends StatelessWidget {
                                           );
                                         }
                                       },
+                                      onDownload: entries[i].isPrefix
+                                          ? null
+                                          : () => _downloadObject(
+                                                context,
+                                                entries[i],
+                                              ),
                                       onCopyUrl: entries[i].isPrefix
                                           ? null
                                           : () async {
@@ -478,6 +744,20 @@ class StorageView extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            if (viewModel.hasMoreObjects) ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton(
+                                onPressed: viewModel.isLoadingMore
+                                    ? null
+                                    : viewModel.loadMoreObjects,
+                                child: Text(
+                                  viewModel.isLoadingMore
+                                      ? 'Chargement...'
+                                      : 'Charger plus d\'objets…',
+                                ),
+                              ),
+                            ],
+                          ],
                         ],
                       ),
                     ),
@@ -487,16 +767,54 @@ class StorageView extends StatelessWidget {
   }
 }
 
+class _BucketRow extends StatelessWidget {
+  const _BucketRow({
+    required this.bucket,
+    required this.onTap,
+  });
+
+  final S3BucketInfo bucket;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final date = bucket.creationDate?.toLocal();
+    final dateStr = date == null
+        ? 'bucket'
+        : 'créé le ${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+    return ListTile(
+      dense: true,
+      leading: Icon(Icons.storage_outlined, size: 20, color: cs.onSurfaceVariant),
+      title: Text(
+        bucket.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: NoklyrTheme.monoStyle(context, fontSize: 12)
+            .copyWith(color: cs.onSurface),
+      ),
+      subtitle: Text(
+        dateStr,
+        style: NoklyrTheme.monoStyle(context, fontSize: 10),
+      ),
+      trailing: const Icon(Icons.chevron_right, size: 18),
+      onTap: onTap,
+    );
+  }
+}
+
 class _ObjectRow extends StatelessWidget {
   const _ObjectRow({
     required this.entry,
     required this.onTap,
+    this.onDownload,
     this.onCopyUrl,
     this.onDelete,
   });
 
   final S3ObjectEntry entry;
   final VoidCallback onTap;
+  final VoidCallback? onDownload;
   final VoidCallback? onCopyUrl;
   final VoidCallback? onDelete;
 
@@ -533,15 +851,46 @@ class _ObjectRow extends StatelessWidget {
                 if (onCopyUrl != null)
                   IconButton(
                     tooltip: 'Copy Presigned URL',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    padding: EdgeInsets.zero,
                     icon: const Icon(Icons.link, size: 18),
                     onPressed: onCopyUrl,
                   ),
-                if (onDelete != null)
-                  IconButton(
-                    tooltip: 'Delete object',
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    onPressed: onDelete,
-                  ),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 18),
+                  padding: EdgeInsets.zero,
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'download':
+                        onDownload?.call();
+                      case 'copy':
+                        onCopyUrl?.call();
+                      case 'delete':
+                        onDelete?.call();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (onDownload != null)
+                      const PopupMenuItem(
+                        value: 'download',
+                        child: Text('Télécharger'),
+                      ),
+                    if (onCopyUrl != null)
+                      const PopupMenuItem(
+                        value: 'copy',
+                        child: Text('Copier lien présigné (15m)'),
+                      ),
+                    if (onDelete != null)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Supprimer'),
+                      ),
+                  ],
+                ),
               ],
             ),
       onTap: onTap,

@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/data/services/noklyr_database.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:uuid/uuid.dart';
@@ -71,6 +72,13 @@ class CockpitRepository {
     await (_db.update(_db.agentEndpointsTable)
           ..where((t) => t.projectId.equals(id)))
         .write(const AgentEndpointsTableCompanion(projectId: Value(null)));
+    final projectArtifactRows = await (_db.select(_db.artifactsTable)
+          ..where(
+            (t) =>
+                t.scope.equals(ArtifactScope.project.name) &
+                t.scopeId.equals(id),
+          ))
+        .get();
     await (_db.delete(
       _db.artifactsTable,
     )..where(
@@ -79,6 +87,9 @@ class CockpitRepository {
               t.scopeId.equals(id),
         ))
         .go();
+    for (final row in projectArtifactRows) {
+      await deleteArtifactBlobQuietly(row.storagePath);
+    }
     await (_db.delete(
       _db.dashboardPanelsTable,
     )..where((t) => t.projectId.equals(id))).go();

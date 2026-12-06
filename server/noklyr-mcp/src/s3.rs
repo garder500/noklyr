@@ -122,11 +122,49 @@ fn parse_endpoint(raw: &str) -> Result<(&'static str, String, Option<u16>), Stri
     Ok((scheme, authority.to_string(), None))
 }
 
-pub fn build_object_uri(
+pub fn build_service_uri(
     profile: &SyncedS3Profile,
+    query_params: &[(&str, &str)],
+) -> Result<BuiltS3Uri, String> {
+    let (scheme, base_host, port) = parse_endpoint(&profile.endpoint)?;
+    let host_header = match port {
+        Some(p) if !((scheme == "https" && p == 443) || (scheme == "http" && p == 80)) => {
+            format!("{base_host}:{p}")
+        }
+        _ => base_host,
+    };
+    let canonical_query = build_canonical_query_string(query_params);
+    let canonical_uri = "/".to_string();
+    let full_url = if canonical_query.is_empty() {
+        format!("{scheme}://{host_header}/")
+    } else {
+        format!("{scheme}://{host_header}/?{canonical_query}")
+    };
+    Ok(BuiltS3Uri {
+        full_url,
+        host_header,
+        canonical_uri,
+        canonical_query,
+    })
+}
+
+pub fn build_object_uri_for(
+    profile: &SyncedS3Profile,
+    bucket_override: Option<&str>,
     object_key: Option<&str>,
     query_params: &[(&str, &str)],
 ) -> Result<BuiltS3Uri, String> {
+    let effective_bucket = bucket_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| profile.bucket.trim());
+    if effective_bucket.is_empty() {
+        return Err(
+            "S3 bucket name is required (profile is in discovery mode; specify 'bucket')."
+                .to_string(),
+        );
+    }
+
     let (scheme, base_host, port) = parse_endpoint(&profile.endpoint)?;
     let encoded_key = match object_key {
         Some(k) if !k.is_empty() => k
@@ -138,7 +176,7 @@ pub fn build_object_uri(
     };
 
     let (req_host, path) = if profile.path_style {
-        let bucket_seg = aws_uri_encode(profile.bucket.trim());
+        let bucket_seg = aws_uri_encode(effective_bucket);
         let p = if encoded_key.is_empty() {
             format!("/{bucket_seg}")
         } else {
@@ -146,7 +184,7 @@ pub fn build_object_uri(
         };
         (base_host, p)
     } else {
-        let h = format!("{}.{}", profile.bucket.trim(), base_host);
+        let h = format!("{effective_bucket}.{base_host}");
         let p = if encoded_key.is_empty() {
             "/".to_string()
         } else {
@@ -180,6 +218,14 @@ pub fn build_object_uri(
         canonical_uri,
         canonical_query,
     })
+}
+
+pub fn build_object_uri(
+    profile: &SyncedS3Profile,
+    object_key: Option<&str>,
+    query_params: &[(&str, &str)],
+) -> Result<BuiltS3Uri, String> {
+    build_object_uri_for(profile, None, object_key, query_params)
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
@@ -272,11 +318,48 @@ pub fn sign_headers(
     headers
 }
 
-pub fn s3_list(
+pub fn s3_list_buckets(profile: &SyncedS3Profile) -> Result<Value, String> {
+    let uri = build_service_uri(profile, &[])?;
+    let amz_date = now_amz_date();
+    let headers = sign_headers(profile, "GET", &uri, &[], None, &amz_date);
+
+    let agent = s3_agent();
+    let mut req = agent.get(&uri.full_url);
+    for (k, v) in headers {
+        req = req.header(&k, &v);
+    }
+
+    let mut resp = req
+        .call()
+        .map_err(|e| format!("S3 list_buckets failed: {e}"))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("Failed reading S3 list_buckets body: {e}"))?;
+
+    if !(200..300).contains(&status) {
+        return Err(format!("S3 HTTP {status}: {}", extract_xml_error(&body)));
+    }
+
+    let buckets = parse_list_buckets_xml(&body)?;
+    Ok(json!({
+        "profile": profile.label,
+        "buckets": buckets,
+    }))
+}
+
+pub fn s3_list_with(
     profile: &SyncedS3Profile,
+    bucket_override: Option<&str>,
     prefix: &str,
+    continuation_token: Option<&str>,
     max_keys: Option<u32>,
 ) -> Result<Value, String> {
+    let resolved_bucket = bucket_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| profile.bucket.trim());
     let max_str = max_keys.map(|m| m.clamp(1, 1000).to_string());
     let mut params: Vec<(&str, &str)> = vec![("delimiter", "/"), ("list-type", "2")];
     if !prefix.is_empty() {
@@ -285,8 +368,11 @@ pub fn s3_list(
     if let Some(ref ms) = max_str {
         params.push(("max-keys", ms.as_str()));
     }
+    if let Some(tok) = continuation_token.filter(|s| !s.trim().is_empty()) {
+        params.push(("continuation-token", tok));
+    }
 
-    let uri = build_object_uri(profile, None, &params)?;
+    let uri = build_object_uri_for(profile, bucket_override, None, &params)?;
     let amz_date = now_amz_date();
     let headers = sign_headers(profile, "GET", &uri, &[], None, &amz_date);
 
@@ -307,20 +393,34 @@ pub fn s3_list(
         return Err(format!("S3 HTTP {status}: {}", extract_xml_error(&body)));
     }
 
-    let (prefixes, objects) = parse_list_objects_v2_xml(&body, prefix)?;
+    let page = parse_list_objects_v2_page_xml(&body, prefix)?;
     Ok(json!({
-        "bucket": profile.bucket,
+        "bucket": resolved_bucket,
         "prefix": prefix,
-        "prefixes": prefixes,
-        "objects": objects,
+        "prefixes": page.prefixes,
+        "objects": page.objects,
+        "is_truncated": page.is_truncated,
+        "next_continuation_token": page.next_continuation_token,
     }))
 }
 
-pub fn s3_get(profile: &SyncedS3Profile, key: &str) -> Result<String, String> {
+pub fn s3_list(
+    profile: &SyncedS3Profile,
+    prefix: &str,
+    max_keys: Option<u32>,
+) -> Result<Value, String> {
+    s3_list_with(profile, None, prefix, None, max_keys)
+}
+
+pub fn s3_get_with(
+    profile: &SyncedS3Profile,
+    bucket_override: Option<&str>,
+    key: &str,
+) -> Result<String, String> {
     if key.trim().is_empty() {
         return Err("key is required".to_string());
     }
-    let uri = build_object_uri(profile, Some(key), &[])?;
+    let uri = build_object_uri_for(profile, bucket_override, Some(key), &[])?;
     let amz_date = now_amz_date();
     let headers = sign_headers(profile, "GET", &uri, &[], None, &amz_date);
 
@@ -361,8 +461,13 @@ pub fn s3_get(profile: &SyncedS3Profile, key: &str) -> Result<String, String> {
     }
 }
 
-pub fn s3_put(
+pub fn s3_get(profile: &SyncedS3Profile, key: &str) -> Result<String, String> {
+    s3_get_with(profile, None, key)
+}
+
+pub fn s3_put_with(
     profile: &SyncedS3Profile,
+    bucket_override: Option<&str>,
     key: &str,
     content: &str,
     content_type: Option<&str>,
@@ -370,11 +475,15 @@ pub fn s3_put(
     if key.trim().is_empty() {
         return Err("key is required".to_string());
     }
+    let resolved_bucket = bucket_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| profile.bucket.trim());
     let ct = content_type
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("text/plain; charset=utf-8");
     let bytes = content.as_bytes();
-    let uri = build_object_uri(profile, Some(key), &[])?;
+    let uri = build_object_uri_for(profile, bucket_override, Some(key), &[])?;
     let amz_date = now_amz_date();
     let headers = sign_headers(profile, "PUT", &uri, bytes, Some(ct), &amz_date);
 
@@ -395,17 +504,34 @@ pub fn s3_put(
 
     Ok(json!({
         "ok": true,
-        "bucket": profile.bucket,
+        "bucket": resolved_bucket,
         "key": key,
         "bytes": bytes.len(),
     }))
 }
 
-pub fn s3_delete(profile: &SyncedS3Profile, key: &str) -> Result<Value, String> {
+pub fn s3_put(
+    profile: &SyncedS3Profile,
+    key: &str,
+    content: &str,
+    content_type: Option<&str>,
+) -> Result<Value, String> {
+    s3_put_with(profile, None, key, content, content_type)
+}
+
+pub fn s3_delete_with(
+    profile: &SyncedS3Profile,
+    bucket_override: Option<&str>,
+    key: &str,
+) -> Result<Value, String> {
     if key.trim().is_empty() {
         return Err("key is required".to_string());
     }
-    let uri = build_object_uri(profile, Some(key), &[])?;
+    let resolved_bucket = bucket_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| profile.bucket.trim());
+    let uri = build_object_uri_for(profile, bucket_override, Some(key), &[])?;
     let amz_date = now_amz_date();
     let headers = sign_headers(profile, "DELETE", &uri, &[], None, &amz_date);
 
@@ -424,20 +550,89 @@ pub fn s3_delete(profile: &SyncedS3Profile, key: &str) -> Result<Value, String> 
 
     Ok(json!({
         "ok": true,
-        "bucket": profile.bucket,
+        "bucket": resolved_bucket,
         "key": key,
     }))
 }
 
-pub fn parse_list_objects_v2_xml(
+pub fn s3_delete(profile: &SyncedS3Profile, key: &str) -> Result<Value, String> {
+    s3_delete_with(profile, None, key)
+}
+
+pub struct ParsedS3ListPage {
+    pub prefixes: Vec<String>,
+    pub objects: Vec<Value>,
+    pub is_truncated: bool,
+    pub next_continuation_token: Option<String>,
+}
+
+pub fn parse_list_buckets_xml(xml: &str) -> Result<Vec<Value>, String> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut buckets = Vec::new();
+    let mut in_bucket = false;
+    let mut current_tag = String::new();
+    let mut name = String::new();
+    let mut creation_date = String::new();
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let tag = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
+                if tag == "Bucket" {
+                    in_bucket = true;
+                    name.clear();
+                    creation_date.clear();
+                } else {
+                    current_tag = tag;
+                }
+            }
+            Ok(Event::Text(e)) => {
+                if in_bucket {
+                    let text = e
+                        .unescape()
+                        .map_err(|err| format!("XML text error: {err}"))?
+                        .to_string();
+                    match current_tag.as_str() {
+                        "Name" => name = text,
+                        "CreationDate" => creation_date = text,
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::End(e)) => {
+                let tag = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
+                if tag == "Bucket" {
+                    in_bucket = false;
+                    if !name.is_empty() {
+                        buckets.push(json!({
+                            "name": name,
+                            "creation_date": if creation_date.is_empty() { Value::Null } else { Value::String(creation_date.clone()) },
+                        }));
+                    }
+                }
+                current_tag.clear();
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(format!("Failed parsing ListAllMyBuckets XML: {e}")),
+            _ => {}
+        }
+    }
+
+    Ok(buckets)
+}
+
+pub fn parse_list_objects_v2_page_xml(
     xml: &str,
     current_prefix: &str,
-) -> Result<(Vec<String>, Vec<Value>), String> {
+) -> Result<ParsedS3ListPage, String> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
 
     let mut prefixes = Vec::new();
     let mut objects = Vec::new();
+    let mut is_truncated = false;
+    let mut next_token: Option<String> = None;
 
     let mut in_common_prefixes = false;
     let mut in_contents = false;
@@ -481,6 +676,16 @@ pub fn parse_list_objects_v2_xml(
                         "ETag" => obj_etag = text.trim_matches('"').to_string(),
                         _ => {}
                     }
+                } else {
+                    match current_tag.as_str() {
+                        "IsTruncated" => {
+                            is_truncated = text.trim().eq_ignore_ascii_case("true");
+                        }
+                        "NextContinuationToken" if !text.trim().is_empty() => {
+                            next_token = Some(text);
+                        }
+                        _ => {}
+                    }
                 }
             }
             Ok(Event::End(e)) => {
@@ -508,7 +713,21 @@ pub fn parse_list_objects_v2_xml(
         }
     }
 
-    Ok((prefixes, objects))
+    Ok(ParsedS3ListPage {
+        prefixes,
+        objects,
+        is_truncated,
+        next_continuation_token: if is_truncated { next_token } else { None },
+    })
+}
+
+#[allow(dead_code)]
+pub fn parse_list_objects_v2_xml(
+    xml: &str,
+    current_prefix: &str,
+) -> Result<(Vec<String>, Vec<Value>), String> {
+    let page = parse_list_objects_v2_page_xml(xml, current_prefix)?;
+    Ok((page.prefixes, page.objects))
 }
 
 fn extract_xml_error(body: &str) -> String {
@@ -666,6 +885,39 @@ mod tests {
         let del_res = s3_delete(&profile, "hello.txt").unwrap();
         assert_eq!(del_res["ok"], true);
 
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn builds_service_uri_and_discovers_buckets() {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let endpoint = format!("http://{addr}");
+
+        let mut discovery_profile = sample_profile(&endpoint, true);
+        discovery_profile.bucket = String::new();
+
+        let service_uri = build_service_uri(&discovery_profile, &[]).unwrap();
+        assert_eq!(service_uri.full_url, format!("{endpoint}/"));
+        assert!(build_object_uri_for(&discovery_profile, None, None, &[]).is_err());
+
+        let handle = thread::spawn(move || {
+            let req = server.recv().unwrap();
+            assert_eq!(req.method().as_str(), "GET");
+            assert_eq!(req.url(), "/");
+            let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<ListAllMyBucketsResult>
+  <Buckets>
+    <Bucket><Name>alpha</Name><CreationDate>2026-12-01T00:00:00Z</CreationDate></Bucket>
+    <Bucket><Name>beta</Name></Bucket>
+  </Buckets>
+</ListAllMyBucketsResult>"#;
+            let _ = req.respond(Response::from_string(xml).with_status_code(StatusCode(200)));
+        });
+
+        let res = s3_list_buckets(&discovery_profile).unwrap();
+        assert_eq!(res["buckets"][0]["name"], "alpha");
+        assert_eq!(res["buckets"][1]["name"], "beta");
         handle.join().unwrap();
     }
 }

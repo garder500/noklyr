@@ -109,27 +109,37 @@ enum AgentExecutionMode {
       );
 }
 
-/// Tool-calling architecture for remote assistants (`Code` = search_tools + execute_code JS sandbox,
-/// `Classic` = direct per-tool schemas).
+/// Tool-calling architecture for remote assistants (`File` = file-driven VFS,
+/// `Code` = search_tools + execute_code JS sandbox, `Classic` = direct per-tool schemas).
 enum ToolCallingMode {
+  fileDriven,
   code,
   classic;
 
   String get label => switch (this) {
+    ToolCallingMode.fileDriven => 'File',
     ToolCallingMode.code => 'Code',
     ToolCallingMode.classic => 'Classic',
   };
 
   ToolCallingMode get toggled => switch (this) {
+    ToolCallingMode.fileDriven => ToolCallingMode.code,
     ToolCallingMode.code => ToolCallingMode.classic,
-    ToolCallingMode.classic => ToolCallingMode.code,
+    ToolCallingMode.classic => ToolCallingMode.fileDriven,
   };
 
-  static ToolCallingMode fromName(String raw) =>
-      ToolCallingMode.values.firstWhere(
-        (v) => v.name == raw.toLowerCase(),
-        orElse: () => ToolCallingMode.code,
-      );
+  static ToolCallingMode fromName(String raw) {
+    final normalized = raw.trim().toLowerCase();
+    if (normalized == 'filedriven' ||
+        normalized == 'file_driven' ||
+        normalized == 'file') {
+      return ToolCallingMode.fileDriven;
+    }
+    return ToolCallingMode.values.firstWhere(
+      (v) => v.name.toLowerCase() == normalized,
+      orElse: () => ToolCallingMode.code,
+    );
+  }
 }
 
 /// Output verbosity directive injected into remote assistants' cached system prompt.
@@ -470,6 +480,8 @@ enum S3ProviderPreset {
 }
 
 /// Immutable domain model for an S3-compatible object storage profile.
+/// When [bucket] is empty, the profile acts as an account-level connection
+/// supporting dynamic `ListAllMyBuckets` discovery.
 class S3Profile {
   const S3Profile({
     required this.id,
@@ -477,7 +489,7 @@ class S3Profile {
     this.provider = S3ProviderPreset.r2,
     required this.endpoint,
     required this.region,
-    required this.bucket,
+    this.bucket = '',
     required this.accessKeyId,
     required this.secretAccessKey,
     this.pathStyle = true,
@@ -504,6 +516,12 @@ class S3Profile {
   final ToolPolicy mcpPutPolicy;
   final ToolPolicy mcpDeletePolicy;
   final DateTime createdAt;
+
+  bool get hasPinnedBucket => bucket.trim().isNotEmpty;
+  bool get isDiscoveryMode => !hasPinnedBucket;
+
+  S3Profile forBucket(String bucketName) =>
+      copyWith(bucket: bucketName.trim());
 
   S3Profile copyWith({
     String? label,
@@ -538,6 +556,30 @@ class S3Profile {
       createdAt: createdAt,
     );
   }
+}
+
+/// Bucket discovered via S3 `ListAllMyBuckets`.
+class S3BucketInfo {
+  const S3BucketInfo({
+    required this.name,
+    this.creationDate,
+  });
+
+  final String name;
+  final DateTime? creationDate;
+}
+
+/// Paginated `ListObjectsV2` result including continuation cursor.
+class S3ListObjectsPage {
+  const S3ListObjectsPage({
+    required this.entries,
+    this.nextContinuationToken,
+    this.isTruncated = false,
+  });
+
+  final List<S3ObjectEntry> entries;
+  final String? nextContinuationToken;
+  final bool isTruncated;
 }
 
 /// Entry returned by S3 `ListObjectsV2` (either a folder prefix or an object).
@@ -681,6 +723,11 @@ class AgentEndpoint {
   final bool enableVisualPreview;
 
   final DateTime createdAt;
+
+  bool get usesFileDrivenMode =>
+      toolCallingMode == ToolCallingMode.fileDriven &&
+      (kind == AgentBackendKind.anthropic ||
+          kind == AgentBackendKind.openAiCompatible);
 
   bool get usesCodeMode =>
       toolCallingMode == ToolCallingMode.code &&
@@ -920,6 +967,14 @@ class McpOAuthCredentials {
 
   bool get isExpired => expiresAt != null && !expiresAt!.isAfter(DateTime.now());
 
+  /// True when a non-empty refresh token is available.
+  bool get hasRefreshToken =>
+      refreshToken != null && refreshToken!.trim().isNotEmpty;
+
+  /// True when the token can be renewed silently without prompting the user.
+  bool get canAutoRefresh =>
+      hasRefreshToken && tokenEndpoint.trim().isNotEmpty;
+
   /// True when the token expires within [skew], i.e. it is not worth using.
   bool isExpiredWithSkew(Duration skew) =>
       expiresAt != null && !expiresAt!.isAfter(DateTime.now().add(skew));
@@ -1021,6 +1076,7 @@ class AgentMemoryEntry {
 
 /// Source of a tool exposed to the LLM by the Noklyr mobile harness.
 enum HarnessToolSource {
+  localVfs,
   localSsh,
   localS3,
   localMemory,
@@ -1400,20 +1456,27 @@ class McpPeer {
 /// Supported runtimes for `invoke_script` & persisted `DynamicTool` entries.
 enum DynamicToolRuntime {
   js,
+  python,
   sh,
   ssh;
 
   String get label => switch (this) {
     DynamicToolRuntime.js => 'JS',
+    DynamicToolRuntime.python => 'PY',
     DynamicToolRuntime.sh => 'SH',
     DynamicToolRuntime.ssh => 'SSH',
   };
 
-  static DynamicToolRuntime fromName(String raw) =>
-      DynamicToolRuntime.values.firstWhere(
-        (v) => v.name.toLowerCase() == raw.trim().toLowerCase(),
-        orElse: () => DynamicToolRuntime.js,
-      );
+  static DynamicToolRuntime fromName(String raw) {
+    final normalized = raw.trim().toLowerCase();
+    if (normalized == 'py' || normalized == 'python') {
+      return DynamicToolRuntime.python;
+    }
+    return DynamicToolRuntime.values.firstWhere(
+      (v) => v.name.toLowerCase() == normalized,
+      orElse: () => DynamicToolRuntime.js,
+    );
+  }
 }
 
 /// Dynamic tool created by the AI Agent or user and persisted in the Vault.
@@ -1852,6 +1915,7 @@ class AppArtifact {
     required this.mimeType,
     required this.content,
     this.isBase64 = false,
+    this.storagePath,
     this.sizeBytes = 0,
     this.sha256 = '',
     required this.createdAt,
@@ -1867,12 +1931,14 @@ class AppArtifact {
   final String mimeType;
   final String content;
   final bool isBase64;
+  final String? storagePath;
   final int sizeBytes;
   final String sha256;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   bool get isGlobal => scope == ArtifactScope.global;
+  bool get isFileBacked => storagePath != null && storagePath!.trim().isNotEmpty;
   String get gameId => scope == ArtifactScope.game ? scopeId : '';
   String get displayTitle => title.trim().isNotEmpty ? title.trim() : name;
   String get refUri => isGlobal ? 'artifact:@global/$name' : 'artifact:$name';
@@ -1956,6 +2022,9 @@ class AppArtifact {
     if (description.isNotEmpty) 'description': description,
     'mime_type': mimeType,
     'is_base64': isBase64,
+    'storage_mode': isFileBacked
+        ? 'file'
+        : (isBase64 ? 'inline_base64' : 'inline_text'),
     'size_bytes': sizeBytes,
     'sha256': sha256,
     'ref': refUri,
