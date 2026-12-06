@@ -1,7 +1,7 @@
 workflows:
   android-playstore-internal:
     name: Noklyr Android (AAB + APK -> Play Store Internal)
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     max_build_duration: 60
     working_directory: apps/mobile
     environment:
@@ -33,9 +33,10 @@ workflows:
       - name: Configure Android SDK and CI Gradle memory
         script: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
-          # `linux_x2` dispose de 8 Go de RAM au total : on borne la heap Gradle
+          # `mac_mini_m2` dispose d'une RAM bornée : on réduit la heap Gradle
           # (localement réglée à 8 Go) pour éviter tout OOM pendant R8 / CMake.
-          sed -i 's/-Xmx8G/-Xmx4G/; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1536m/' android/gradle.properties
+          sed -i.bak 's/-Xmx8G/-Xmx4G/; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1536m/' android/gradle.properties
+          rm -f android/gradle.properties.bak
       - name: Fetch Flutter packages
         script: |
           flutter pub get
