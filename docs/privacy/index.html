@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Politique de confidentialité — Noklyr</title>
+<meta name="description" content="Politique de confidentialité de l'application Noklyr (com.noklyr.app).">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 48px 20px 80px;
+    background: #0B0D10; color: #E8EBF0;
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  header { border-bottom: 1px solid #1D222B; padding-bottom: 20px; margin-bottom: 32px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 600; letter-spacing: .02em; }
+  .mark { width: 34px; height: 34px; }
+  h1 { font-size: 1.75rem; line-height: 1.25; margin: 18px 0 6px; }
+  h2 { font-size: 1.12rem; margin: 36px 0 10px; color: #F3F5F7; }
+  p, li { color: #C9D1DC; }
+  strong { color: #F3F5F7; }
+  a { color: #7FB4FF; }
+  ul { padding-left: 20px; }
+  li { margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: .95rem; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #1D222B; vertical-align: top; }
+  th { color: #F3F5F7; font-weight: 600; }
+  code { background: #14181F; padding: 1px 6px; border-radius: 4px; font-size: .9em; }
+  .meta { color: #8A94A3; font-size: .9rem; }
+  .lang { float: right; font-size: .9rem; }
+  .box { background: #12161C; border: 1px solid #1D222B; border-radius: 10px; padding: 16px 18px; margin: 18px 0; }
+  footer { margin-top: 48px; border-top: 1px solid #1D222B; padding-top: 18px; color: #8A94A3; font-size: .88rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="lang" href="en.html">English version</a>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 108 108" aria-hidden="true">
+        <rect width="108" height="108" rx="18" fill="#0B0D10"/>
+        <path d="M34,74 L34,34 L74,74 L74,34" fill="none" stroke="#F3F5F7" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M34,74 L74,34" stroke="#5D6675" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="34" cy="34" r="5.5" fill="#F3F5F7"/>
+        <circle cx="34" cy="74" r="4.5" fill="#F3F5F7"/>
+        <circle cx="74" cy="74" r="5.5" fill="#F3F5F7"/>
+        <circle cx="74" cy="34" r="4.8" fill="#4ADE80"/>
+      </svg>
+      <span>Noklyr</span>
+    </div>
+    <h1>Politique de confidentialité</h1>
+    <p class="meta">Application : Noklyr (<code>com.noklyr.app</code>) · Dernière mise à jour : 6 décembre 2026</p>
+  </header>
+
+  <p>Noklyr est une application mobile « local-first » de gestion d'infrastructure : serveurs en SSH,
+  stockage objet (S3 / R2 / MinIO), nœuds, assistants IA et outils associés. Cette politique explique
+  quelles données l'application traite, où elles sont stockées et ce qui est transmis sur le réseau.</p>
+
+  <div class="box">
+    <strong>L'essentiel :</strong> Noklyr ne crée aucun compte et n'envoie aucune donnée à l'éditeur.
+    Il n'existe <strong>aucun serveur Noklyr</strong> qui reçoive vos données. Tout est stocké chiffré sur
+    votre appareil, et l'application ne contacte que les serveurs que <strong>vous</strong> configurez
+    (vos machines, vos stockages, vos fournisseurs d'IA). Aucune publicité, aucun traceur, aucune analyse
+    d'audience, aucune revente de données.
+  </div>
+
+  <h2>1. Responsable du traitement et contact</h2>
+  <p>L'application est éditée par <strong>Jérémy Soler</strong>, développeur indépendant, France.<br>
+  Contact pour toute question relative à la confidentialité : <a href="mailto:jeremy27.clara22@gmail.com">jeremy27.clara22@gmail.com</a>.</p>
+  <p>L'éditeur n'héberge pas vos données et n'y a pas accès. Il agit comme fournisseur de l'application,
+  pas comme exploitant d'un service central.</p>
+
+  <h2>2. Données stockées sur votre appareil</h2>
+  <p>Les informations que vous saisissez restent sur l'appareil :</p>
+  <ul>
+    <li>hôtes et identifiants de connexion SSH, clés, tunnels, extraits de commandes ;</li>
+    <li>buckets et clés d'accès au stockage objet (S3, R2, MinIO) ;</li>
+    <li>assistants IA, URL, modèles, clés d'API, prompts, en-têtes personnalisés ;</li>
+    <li>conversations avec les assistants, projets, panneaux de tableau de bord, artefacts générés.</li>
+  </ul>
+  <p>La base de données locale est chiffrée (SQLCipher). Les secrets (mots de passe, clés d'API) sont
+  enregistrés dans le magasin de secrets chiffré du système Android (Android Keystore), séparément de la
+  base. Aucune de ces données n'est copiée vers un serveur de l'éditeur.</p>
+  <p><strong>Suppression :</strong> désinstaller l'application, ou vider ses données depuis Android,
+  supprime définitivement ces informations. L'éditeur ne peut pas les restaurer, car il n'en possède
+  aucune copie.</p>
+
+  <h2>3. Données transmises par le réseau — et à qui</h2>
+  <p>Noklyr n'émet de requête réseau que pour exécuter une action que vous demandez, vers une destination
+  que vous avez configurée. Selon votre usage, les destinataires peuvent être :</p>
+  <table>
+    <tr><th>Fonction</th><th>Destination</th><th>Données transmises</th></tr>
+    <tr><td>Terminal SSH, commandes, fichiers</td><td>Les serveurs que vous ajoutez</td><td>Ce que vous tapez ou transférez</td></tr>
+    <tr><td>Stockage objet (S3 / R2 / MinIO)</td><td>Votre fournisseur de stockage</td><td>Fichiers et métadonnées que vous manipulez</td></tr>
+    <tr><td>Assistant IA / agents</td><td>Le fournisseur d'IA que vous choisissez (API compatible OpenAI, Anthropic, Gemini, Cloudflare, OpenRouter, passerelle personnalisée, modèle embarqué)</td><td>Vos messages, les extraits de contexte et les résultats d'outils que le modèle doit voir</td></tr>
+    <tr><td>Serveurs MCP externes</td><td>L'URL que vous enregistrez</td><td>Les appels d'outils que vous déclenchez</td></tr>
+    <tr><td>Companion PC / mini-jeux multijoueurs</td><td>Votre ordinateur ou les appareils du réseau local ; relais public uniquement si vous l'activez</td><td>Le trafic de la session concernée</td></tr>
+    <tr><td>Résolution de noms, récupération de pages web</td><td>Sites que vous ouvrez ou citez</td><td>La requête correspondante</td></tr>
+  </table>
+  <p>Ces transmissions vont à des tiers que <strong>vous</strong> choisissez, selon leurs propres
+  politiques de confidentialité. L'éditeur de Noklyr n'y a pas accès et ne les reçoit pas.</p>
+
+  <h2>4. Autorisations Android et raisons</h2>
+  <p>Chaque autorisation n'est utilisée que lorsqu'une fonction correspondante est appelée :</p>
+  <ul>
+    <li><strong>Internet / état du réseau / Wi-Fi</strong> : connexions aux serveurs et stockages que vous configurez, appairage en réseau local.</li>
+    <li><strong>Wi-Fi Direct / multicast / appareils à proximité</strong> : sessions multijoueurs locales entre appareils du même réseau.</li>
+    <li><strong>Caméra</strong> : lecture des QR codes d'appairage (companion PC, partage de session).</li>
+    <li><strong>Microphone</strong> : dictée vocale vers l'assistant, uniquement pendant l'enregistrement que vous lancez.</li>
+    <li><strong>Contacts</strong> : lecture ou modification d'un contact seulement si vous demandez explicitement à l'assistant d'effectuer cette action.</li>
+    <li><strong>Calendrier</strong> : lecture ou création d'événements seulement sur demande explicite.</li>
+    <li><strong>Localisation</strong> : utilisée pour les cartes hors ligne et l'affichage de votre position, pas pour du suivi en arrière-plan.</li>
+    <li><strong>Notifications, alarmes, démarrage</strong> : alertes des tâches et automatisations que vous programmez.</li>
+    <li><strong>Services en arrière-plan</strong> : maintien d'une connexion ou d'une génération en cours lorsque vous quittez l'écran.</li>
+  </ul>
+  <p>Aucune de ces données n'est collectée par l'éditeur : elles servent sur l'appareil ou sont envoyées
+  au service que vous avez désigné, dans le cadre de l'action demandée.</p>
+
+  <h2>5. Ce que Noklyr ne fait pas</h2>
+  <ul>
+    <li>Pas de compte, pas d'inscription, pas d'identifiant publicitaire.</li>
+    <li>Pas de SDK d'analyse, de publicité, de rapport de plantage ou de suivi comportemental.</li>
+    <li>Pas de vente, location ou partage de données avec des tiers à des fins commerciales.</li>
+    <li>Pas de collecte en arrière-plan à votre insu : rien ne part sans une action de votre part.</li>
+  </ul>
+
+  <h2>6. Enfants</h2>
+  <p>Noklyr est un outil professionnel destiné à un public adulte. L'application ne cible pas les
+  enfants et ne collecte sciemment aucune donnée les concernant.</p>
+
+  <h2>7. Sécurité</h2>
+  <p>Les secrets sont conservés dans le magasin chiffré du système. Les connexions SSH utilisent
+  l'empreinte de l'hôte (la première empreinte est affichée et doit être confirmée) et les échanges
+  HTTP se font en TLS lorsque le serveur le permet. Vous restez responsable de la sécurité des serveurs
+  et des fournisseurs que vous connectez.</p>
+
+  <h2>8. Vos droits (RGPD)</h2>
+  <p>L'éditeur ne détenant aucune donnée vous concernant, il ne peut ni les consulter, ni les
+  communiquer, ni les supprimer. Vous exercez directement vos droits depuis l'application (consultation,
+  modification, suppression) ou en désinstallant celle-ci. Pour les données envoyées à un fournisseur
+  d'IA ou à votre hébergeur, adressez-vous à ce fournisseur. Vous pouvez néanmoins écrire à l'adresse de
+  contact ci-dessus pour toute question.</p>
+
+  <h2>9. Modifications de cette politique</h2>
+  <p>Cette politique peut évoluer avec l'application. La date de mise à jour figure en haut de la page.
+  Un changement substantiel sera signalé dans les notes de version publiées sur Google Play.</p>
+
+  <footer>
+    <p>Noklyr — <code>com.noklyr.app</code> · Cette page est une page web statique, sans cookie ni script de mesure.</p>
+    <p>Version anglaise : <a href="en.html">Privacy Policy (English)</a></p>
+  </footer>
+</main>
+</body>
+</html>
