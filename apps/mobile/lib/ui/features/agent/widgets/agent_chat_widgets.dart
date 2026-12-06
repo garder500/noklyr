@@ -1040,7 +1040,7 @@ class DockedAgentComposer extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
         child: Container(
           decoration: BoxDecoration(
             color: cs.surface,
@@ -1096,138 +1096,44 @@ class DockedAgentComposer extends StatelessWidget {
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                  contentPadding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
                 ),
               ),
 
-              // Bottom toolbar inside composer
+              // Bottom toolbar : deux lignes quand la largeur manque
+              // (téléphones 360 dp), sinon une seule — sinon le libellé du
+              // modèle se réduit à « dee… ».
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
-                child: Row(
-                  children: [
-                    // Model selector pill
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: onTapModel,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: cs.outline),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    modelLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style:
-                                        NoklyrTheme.monoStyle(
-                                          context,
-                                          fontSize: 11,
-                                        ).copyWith(
-                                          color: cs.onSurface,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                  ),
-                                ),
-                                if (onTapModel != null) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.keyboard_arrow_down,
-                                    size: 14,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final pills = <Widget>[
+                      Flexible(
+                        child: _modelPill(context, cs, key: const Key('composer-model')),
                       ),
-                    ),
-                    if (onCycleMode != null) ...[
-                      const SizedBox(width: 5),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: onCycleMode,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: cs.outline),
-                          ),
-                          child: Text(
-                            executionModeLabel,
-                            style: NoklyrTheme.monoStyle(
-                              context,
-                              fontSize: 10,
-                            ).copyWith(color: cs.onSurfaceVariant),
-                          ),
+                      if (onCycleMode != null)
+                        _ComposerChip(
+                          label: executionModeLabel,
+                          onTap: onCycleMode!,
                         ),
-                      ),
-                    ],
-                    if (toolModeLabel != null && onToggleToolMode != null) ...[
-                      const SizedBox(width: 5),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(7),
-                        onTap: onToggleToolMode,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: toolModeLabel == 'Code'
-                                ? sem.accentMuted
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: toolModeLabel == 'Code'
-                                  ? sem.accent.withValues(alpha: 0.45)
-                                  : cs.outline,
-                            ),
-                          ),
-                          child: Text(
-                            toolModeLabel!,
-                            style: NoklyrTheme.monoStyle(
-                              context,
-                              fontSize: 10,
-                            ).copyWith(
-                              color: toolModeLabel == 'Code'
-                                  ? sem.accent
-                                  : cs.onSurfaceVariant,
-                              fontWeight: toolModeLabel == 'Code'
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                          ),
+                      if (toolModeLabel != null && onToggleToolMode != null)
+                        _ComposerChip(
+                          label: toolModeLabel!,
+                          onTap: onToggleToolMode!,
+                          highlighted: toolModeLabel == 'Code',
                         ),
-                      ),
-                    ],
-                    const SizedBox(width: 5),
-
-                    // Context % micro badge (tap to compact)
-                    Tooltip(
+                    ];
+                    final ctxBadge = Tooltip(
+                      key: const Key('composer-context'),
                       message:
-                          'Context usage ($clampedPct%) · Auto-compact ${autoCompactThresholdPercent != null ? 'at $autoCompactThresholdPercent%' : 'off'}',
+                          'Usage du contexte ($clampedPct%) · compactage auto '
+                          '${autoCompactThresholdPercent != null ? 'à $autoCompactThresholdPercent%' : 'désactivé'}',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(7),
                         onTap: onTapContext,
                         child: Container(
-                          width: 36,
-                          height: 30,
+                          width: 38,
+                          height: 32,
                           decoration: BoxDecoration(
                             color: cs.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(7),
@@ -1249,7 +1155,7 @@ class DockedAgentComposer extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Container(
-                                width: 22,
+                                width: 24,
                                 height: 2,
                                 decoration: BoxDecoration(
                                   color: cs.outline,
@@ -1274,43 +1180,125 @@ class DockedAgentComposer extends StatelessWidget {
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-
-                    // Attach image/file button
-                    _ComposerIconButton(
-                      tooltip: 'Attach image or file',
-                      icon: Icons.add_photo_alternate_outlined,
-                      onPressed: onPickAttachment,
-                    ),
-                    const SizedBox(width: 6),
-
-                    if (onToggleVoice != null) ...[
+                    );
+                    final actions = <Widget>[
                       _ComposerIconButton(
-                        tooltip: isListening
-                            ? 'Arrêter la dictée'
-                            : 'Dictée vocale',
-                        icon: isListening
-                            ? Icons.mic_rounded
-                            : Icons.mic_none_rounded,
-                        highlighted: isListening,
-                        onPressed: onToggleVoice!,
+                        key: const Key('composer-attach'),
+                        tooltip: 'Joindre une image ou un fichier',
+                        icon: Icons.add_photo_alternate_outlined,
+                        onPressed: onPickAttachment,
                       ),
-                      const SizedBox(width: 6),
-                    ],
+                      if (onToggleVoice != null)
+                        _ComposerIconButton(
+                          key: const Key('composer-voice'),
+                          tooltip: isListening
+                              ? 'Arrêter la dictée'
+                              : 'Dictée vocale',
+                          icon: isListening
+                              ? Icons.mic_rounded
+                              : Icons.mic_none_rounded,
+                          highlighted: isListening,
+                          onPressed: onToggleVoice!,
+                        ),
+                      _ComposerIconButton(
+                        key: const Key('composer-send'),
+                        tooltip: isStreaming ? 'Arrêter' : 'Envoyer',
+                        icon: isStreaming
+                            ? Icons.stop_rounded
+                            : Icons.send_outlined,
+                        highlighted: !isStreaming,
+                        onPressed: isStreaming ? onStop : onSend,
+                      ),
+                    ];
 
-                    // Send or Stop button
-                    _ComposerIconButton(
-                      tooltip: isStreaming ? 'Stop' : 'Send',
-                      icon: isStreaming
-                          ? Icons.stop_rounded
-                          : Icons.send_outlined,
-                      highlighted: !isStreaming,
-                      onPressed: isStreaming ? onStop : onSend,
-                    ),
-                  ],
+                    if (constraints.maxWidth >= 340) {
+                      return Row(
+                        children: [
+                          ..._withGaps(pills),
+                          const SizedBox(width: 8),
+                          ..._withGaps([ctxBadge, ...actions]),
+                        ],
+                      );
+                    }
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: _withGaps(pills)),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            ctxBadge,
+                            const Spacer(),
+                            ..._withGaps(actions, gap: 8),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _withGaps(List<Widget> items, {double gap = 6}) {
+    final spaced = <Widget>[];
+    for (final item in items) {
+      if (spaced.isNotEmpty) spaced.add(SizedBox(width: gap));
+      spaced.add(item);
+    }
+    return spaced;
+  }
+
+  /// Pastille du modèle : prend la place restante et tronque proprement.
+  Widget _modelPill(
+    BuildContext context,
+    ColorScheme cs, {
+    Key? key,
+  }) {
+    return Align(
+      key: key,
+      alignment: Alignment.centerLeft,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTapModel,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: cs.outline),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  modelLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 11,
+                      ).copyWith(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
                 ),
               ),
+              if (onTapModel != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
             ],
           ),
         ),
@@ -1319,8 +1307,53 @@ class DockedAgentComposer extends StatelessWidget {
   }
 }
 
+class _ComposerChip extends StatelessWidget {
+  const _ComposerChip({
+    required this.label,
+    required this.onTap,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(7),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: highlighted ? sem.accentMuted : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: highlighted
+                ? sem.accent.withValues(alpha: 0.45)
+                : cs.outline,
+          ),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style:
+              NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
+                color: highlighted ? sem.accent : cs.onSurfaceVariant,
+                fontWeight: highlighted ? FontWeight.w600 : FontWeight.w400,
+              ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ComposerIconButton extends StatelessWidget {
   const _ComposerIconButton({
+    super.key,
     required this.tooltip,
     required this.icon,
     required this.onPressed,
@@ -1341,8 +1374,8 @@ class _ComposerIconButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         onTap: onPressed,
         child: Container(
-          width: 32,
-          height: 30,
+          width: 34,
+          height: 32,
           decoration: BoxDecoration(
             color: highlighted ? cs.primary : cs.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(6),

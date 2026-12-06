@@ -116,7 +116,7 @@ void main() {
       }
 
       // Composer send button sits strictly above the 48px Android nav inset.
-      final sendRect = tester.getRect(find.byTooltip('Send'));
+      final sendRect = tester.getRect(find.byKey(const Key('composer-send')));
       expect(sendRect.bottom, lessThanOrEqualTo(844 - 48));
 
       // Open Conversations sheet & check SafeArea clearance.
