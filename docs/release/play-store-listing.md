@@ -261,3 +261,19 @@ reconnaissance utilise le moteur embarqué de l'appareil, sinon le service de re
 Ne pas retirer ces autorisations pour faire disparaître la question : cela casse l'agent en
 arrière-plan et les parties multijoueurs, et Play relit l'AAB uploadé (donc un changement de manifest
 impose un nouveau build + une nouvelle piste).
+
+## 11. Vidéos de démonstration FGS (obligatoires)
+
+Play exige une vidéo pour **chaque** autorisation de service de premier plan déclarée, quel que soit
+le choix de tâche (y compris « Traitement en réseau »). Capturées sur l'appareil réel (Galaxy S24),
+`adb shell screenrecord`, sans données sensibles.
+
+| Fichier | Autorisation | Ce que la vidéo montre | Durée |
+| --- | --- | --- | --- |
+| `assets/videos/01-data-sync-agent-ia.mp4` | `FOREGROUND_SERVICE_DATA_SYNC` | message envoyé à l'assistant → « Thinking… » → retour à l'accueil → notification persistante « Noklyr · Anthropic » avec le texte en cours → retour dans l'app, réponse arrivée | 31 s |
+| `assets/videos/02-data-sync-multijoueur-lan.mp4` | `FOREGROUND_SERVICE_DATA_SYNC` | « Héberger une partie » (Wi-Fi partagé) → QR + URL LAN affichés → notification persistante « Partie hébergée · Wi-Fi partagé · 1 joueur » | 38 s |
+| `assets/videos/03-micro-wake-word.mp4` | `FOREGROUND_SERVICE_MICROPHONE` | pastille Wake Word passée à « Actif » → notification persistante « Écoute ‹ Hey Jarvis › act… » + icône micro dans la barre d'état | 29 s |
+
+Hébergement : YouTube en **non répertoriée** (recommandé par Play, le lien doit rester accessible
+au relecteur). Ne pas publier ces fichiers dans un hosting public : ils montrent des noms d'hôtes
+internes, une IP LAN et le fournisseur d'IA utilisé.
