@@ -4,10 +4,12 @@
 
 .DESCRIPTION
     One-liner :
-        irm https://github.com/garder500/noklyr/releases/latest/download/install.ps1 | iex
+        irm https://github.com/garder500/noklyr/releases/download/companion-latest/install.ps1 | iex
 
     Télécharge noklyr-companion-windows-x86_64.exe et SHA256SUMS depuis la
-    release GitHub « latest » (jamais l'API), vérifie la somme SHA-256, installe
+    release flottante `companion-latest` (jamais l'API, et jamais
+    `releases/latest` : le dépôt publie aussi les releases du relais, GitHub
+    n'ayant qu'une seule « Latest »), vérifie la somme SHA-256, installe
     dans %LOCALAPPDATA%\Noklyr, ajoute ce dossier au PATH utilisateur (sans
     admin) et crée un raccourci de démarrage dans shell:startup.
 
@@ -23,7 +25,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest est très lent avec la barre de progression en 5.1
 
 $Repo        = 'garder500/noklyr'
-$ReleaseBase = "https://github.com/$Repo/releases/latest/download"
+$ReleaseTag  = if ($env:NO_KLYR_RELEASE_TAG) { $env:NO_KLYR_RELEASE_TAG } else { 'companion-latest' }
+$ReleaseBase = "https://github.com/$Repo/releases/download/$ReleaseTag"
 $Asset       = 'noklyr-companion-windows-x86_64.exe'
 $BinName     = 'noklyr-companion.exe'
 

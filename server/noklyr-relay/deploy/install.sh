@@ -5,13 +5,13 @@
 #   sudo ./server/noklyr-relay/deploy/install.sh
 #
 # Usage (distant via release GitHub / SSH depuis l'app) :
-#   curl -fsSL https://github.com/garder500/noklyr/releases/latest/download/install-relay.sh \
+#   curl -fsSL https://github.com/garder500/noklyr/releases/download/relay-latest/install-relay.sh \
 #     | sudo bash -s -- --from-release --bind 0.0.0.0:8099 --public-url http://1.2.3.4:8099
 #
 # Options :
 #   --dry-run           affiche le plan sans rien compiler, télécharger ni écrire
 #   --from-release      télécharge le binaire Linux précompilé + vérifie RELAY_SHA256SUMS
-#   --tag TAG           tag de release GitHub (ex. relay-v0.1.0 ; défaut : latest)
+#   --tag TAG           tag de release GitHub (ex. relay-v0.2.0 ; défaut : relay-latest)
 #   --binary PATH       installe un binaire déjà compilé
 #   --no-build          réutilise server/target/release/noklyr-relay sans recompiler
 #   --bind ADDR         écrit RELAY_BIND=ADDR dans relay.env (défaut initial : 127.0.0.1:8099)
@@ -26,6 +26,10 @@
 set -euo pipefail
 
 REPO="garder500/noklyr"
+# Canal flottant du relais. Ne PAS revenir à `releases/latest` : le dépôt publie
+# aussi les releases du compagnon, et GitHub n'a qu'une seule « Latest » — le
+# dernier canal publié casserait l'autre installateur.
+RELEASE_CHANNEL="relay-latest"
 BIN_NAME="noklyr-relay"
 UNIT_NAME="noklyr-relay.service"
 
@@ -46,7 +50,7 @@ UNIT_DIR="/etc/systemd/system"
 CUSTOM_DIRS=0
 USER_MODE=0
 FROM_RELEASE=0
-RELEASE_TAG=""
+RELEASE_TAG="$RELEASE_CHANNEL"
 BINARY_PATH=""
 NO_BUILD=0
 NO_SYSTEMD=0
@@ -328,11 +332,7 @@ elif [ "$FROM_RELEASE" -eq 1 ] || [ "$HAS_REPO" -eq 0 ]; then
   if ! ASSET="$(asset_for "$OS" "$ARCH")"; then
     die "aucun binaire release pour ${OS}/${ARCH} (attendu linux/x86_64 ou linux/aarch64)"
   fi
-  if [ -n "$RELEASE_TAG" ]; then
-    RELEASE_BASE="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
-  else
-    RELEASE_BASE="https://github.com/${REPO}/releases/latest/download"
-  fi
+  RELEASE_BASE="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
   BUILD_MODE="release GitHub (${RELEASE_BASE}/${ASSET})"
 elif [ "$NO_BUILD" -eq 1 ]; then
   BINARY_PATH="${SERVER_DIR}/target/release/${BIN_NAME}"

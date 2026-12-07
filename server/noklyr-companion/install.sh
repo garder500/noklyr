@@ -2,7 +2,7 @@
 # Noklyr Companion — installateur Linux / macOS
 #
 # One-liner :
-#   curl -fsSL https://github.com/garder500/noklyr/releases/latest/download/install.sh | bash
+#   curl -fsSL https://github.com/garder500/noklyr/releases/download/companion-latest/install.sh | bash
 #
 # Options :
 #   --dry-run           affiche le plan (OS, arch, asset, cible) sans rien télécharger
@@ -12,12 +12,16 @@
 #
 # Variables d'environnement :
 #   NO_KLYR_INSTALL_DIR  équivalent de --install-dir
+#   NO_KLYR_RELEASE_TAG  release source (défaut : companion-latest ; épingler
+#                        pour une version précise, ex. companion-v0.1.0)
 #   NO_COLOR             désactive les couleurs
 #
-# Le binaire et SHA256SUMS sont téléchargés depuis la release GitHub « latest »
-# (https://github.com/garder500/noklyr/releases/latest/download/), jamais via
-# l'API GitHub : 60 requêtes/heure non authentifiées, insuffisant pour un
-# installateur public.
+# Le binaire et SHA256SUMS sont téléchargés depuis la release flottante
+# `companion-latest` (https://github.com/garder500/noklyr/releases/download/
+# companion-latest/), jamais via l'API GitHub : 60 requêtes/heure non
+# authentifiées, insuffisant pour un installateur public. Surtout pas
+# `releases/latest` : ce dépôt publie aussi les releases du relais, et GitHub
+# n'a qu'une seule « Latest » — le dernier canal publié casserait celui-ci.
 #
 # Le script est idempotent : relancer l'installateur met à jour le binaire et
 # redémarre le service.
@@ -32,7 +36,8 @@ else
 fi
 
 REPO="garder500/noklyr"
-RELEASE_BASE="https://github.com/${REPO}/releases/latest/download"
+RELEASE_TAG="${NO_KLYR_RELEASE_TAG:-companion-latest}"
+RELEASE_BASE="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
 BIN_NAME="noklyr-companion"
 SERVICE_LABEL="app.noklyr.companion"
 SYSTEMD_UNIT="noklyr-companion.service"
@@ -300,7 +305,7 @@ ARCH="$(detect_arch)"
 if ! ASSET="$(asset_for "$OS" "$ARCH")"; then
   if [ "$OS" = "windows" ]; then
     die "Windows n'est pas géré par install.sh. Utilisez install.ps1 :
-  irm https://github.com/${REPO}/releases/latest/download/install.ps1 | iex"
+  irm https://github.com/${REPO}/releases/download/companion-latest/install.ps1 | iex"
   fi
   die "aucun binaire précompilé pour ${OS}/${ARCH} (uname -s=$(uname -s), uname -m=$(uname -m)).
 Plateformes publiées : linux/x86_64, linux/aarch64, macos/x86_64, macos/arm64.

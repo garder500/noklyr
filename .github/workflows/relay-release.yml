@@ -185,8 +185,10 @@ jobs:
             Mode port direct 8099 (installé automatiquement par l'app Noklyr via SSH) :
 
             ```sh
-            curl -fsSL https://github.com/garder500/noklyr/releases/latest/download/install-relay.sh | sudo bash -s -- --from-release --bind 0.0.0.0:8099 --public-url http://MON_SERVEUR:8099
+            curl -fsSL https://github.com/garder500/noklyr/releases/download/relay-latest/install-relay.sh | sudo bash -s -- --from-release --bind 0.0.0.0:8099 --public-url http://MON_SERVEUR:8099
             ```
+
+            Épingler une version précise : `--tag relay-v0.2.0`.
 
             Sommes de contrôle : `RELAY_SHA256SUMS`.
         run: |
@@ -208,5 +210,56 @@ jobs:
               --verify-tag \
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES" \
-              --generate-notes
+              --generate-notes \
+              --latest=false
           fi
+
+      - name: Publier le canal flottant relay-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL_TAG: relay-latest
+          VERSION_TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          # Release flottante du canal relais : mêmes assets que la version
+          # publiée, toujours écrasés. Son tag est stable, donc l'URL
+          # releases/download/relay-latest/ ne casse JAMAIS quand une release du
+          # compagnon reprend le badge « Latest » du dépôt (l'app mobile tape
+          # cette URL pour installer le relais en 1 tap).
+          # `--latest=false` : le badge reste sur la release `installers`.
+          notes="Canal flottant du relais : toujours les derniers binaires publiés (actuellement ${VERSION_TAG})."
+          notes="${notes}"$'\n\n'"Installation : releases/download/relay-latest/install-relay.sh"
+          if ! gh release view "$CHANNEL_TAG" >/dev/null 2>&1; then
+            gh release create "$CHANNEL_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "Noklyr Relay (canal stable)" \
+              --notes "$notes" \
+              --latest=false
+          else
+            gh release edit "$CHANNEL_TAG" --notes "$notes" >/dev/null
+          fi
+          gh release upload "$CHANNEL_TAG" dist/* --clobber
+
+      - name: Rafraîchir la release `installers` (Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLERS_TAG: installers
+        run: |
+          set -euo pipefail
+          # Compatibilité ascendante : l'ancienne URL
+          # releases/latest/download/install-relay.sh doit rester valide pour
+          # les builds de l'app déjà installés. GitHub n'a qu'une seule
+          # « Latest » par dépôt : elle est épinglée sur cette release, qui ne
+          # porte QUE les installateurs — chacun pointant vers son canal.
+          if ! gh release view "$INSTALLERS_TAG" >/dev/null 2>&1; then
+            gh release create "$INSTALLERS_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "Installateurs Noklyr (liens stables)" \
+              --notes "Release technique : ne porte que les installateurs (install.sh, install.ps1, install-relay.sh) sous l'URL stable releases/latest/download/. Chaque script télécharge ensuite les binaires depuis son canal (companion-latest ou relay-latest)." \
+              --latest
+          fi
+          files=()
+          for f in dist/install.sh dist/install.ps1 dist/install-relay.sh; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          gh release upload "$INSTALLERS_TAG" "${files[@]}" --clobber

@@ -18,8 +18,10 @@ import 'relay_preferences.dart';
 
 const int defaultRelayPort = 8099;
 const String targetRelayVersion = '0.2.0';
+/// Canal flottant dédié au relais : jamais `releases/latest`, qui est partagé
+/// avec les releases du compagnon (une seule « Latest » par dépôt).
 const String defaultRelayInstallerUrl =
-    'https://github.com/garder500/noklyr/releases/latest/download/install-relay.sh';
+    'https://github.com/garder500/noklyr/releases/download/relay-latest/install-relay.sh';
 
 /// Réponse structurée de `GET /health` d'un relais Noklyr.
 class RelayHealthInfo {

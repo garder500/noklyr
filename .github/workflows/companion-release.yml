@@ -199,14 +199,17 @@ jobs:
             Linux / macOS :
 
             ```sh
-            curl -fsSL https://github.com/garder500/noklyr/releases/latest/download/install.sh | bash
+            curl -fsSL https://github.com/garder500/noklyr/releases/download/companion-latest/install.sh | bash
             ```
 
             Windows (PowerShell) :
 
             ```powershell
-            irm https://github.com/garder500/noklyr/releases/latest/download/install.ps1 | iex
+            irm https://github.com/garder500/noklyr/releases/download/companion-latest/install.ps1 | iex
             ```
+
+            Épingler une version précise : `NO_KLYR_RELEASE_TAG=companion-v0.1.0` (ou
+            `$env:NO_KLYR_RELEASE_TAG`).
 
             Sommes de contrôle : `SHA256SUMS`.
 
@@ -235,5 +238,56 @@ jobs:
               --verify-tag \
               --title "$RELEASE_TITLE" \
               --notes "$RELEASE_NOTES" \
-              --generate-notes
+              --generate-notes \
+              --latest=false
           fi
+
+      - name: Publier le canal flottant companion-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL_TAG: companion-latest
+          VERSION_TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          # Release flottante du canal compagnon : mêmes assets que la version
+          # publiée, toujours écrasés. Son tag est stable, donc l'URL
+          # releases/download/companion-latest/ ne casse JAMAIS quand une
+          # release du relais change le badge « Latest » du dépôt.
+          # `--latest=false` : le badge reste sur la release `installers`.
+          notes="Canal flottant du compagnon : toujours les derniers binaires publiés (actuellement ${VERSION_TAG})."
+          notes="${notes}"$'\n\n'"Installation : releases/download/companion-latest/install.sh (Linux/macOS) ou install.ps1 (Windows)."
+          if ! gh release view "$CHANNEL_TAG" >/dev/null 2>&1; then
+            gh release create "$CHANNEL_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "Noklyr Companion (canal stable)" \
+              --notes "$notes" \
+              --latest=false
+          else
+            gh release edit "$CHANNEL_TAG" --notes "$notes" >/dev/null
+          fi
+          gh release upload "$CHANNEL_TAG" dist/* --clobber
+
+      - name: Rafraîchir la release `installers` (Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLERS_TAG: installers
+        run: |
+          set -euo pipefail
+          # Compatibilité ascendante : les anciennes URL
+          # releases/latest/download/install.sh et install.ps1 (et
+          # install-relay.sh, publié par l'autre workflow) doivent rester
+          # valides. GitHub n'a qu'une seule « Latest » par dépôt : elle est
+          # épinglée sur cette release, qui ne porte QUE les installateurs —
+          # chacun d'eux pointant vers son canal explicite.
+          if ! gh release view "$INSTALLERS_TAG" >/dev/null 2>&1; then
+            gh release create "$INSTALLERS_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "Installateurs Noklyr (liens stables)" \
+              --notes "Release technique : ne porte que les installateurs (install.sh, install.ps1, install-relay.sh) sous l'URL stable releases/latest/download/. Chaque script télécharge ensuite les binaires depuis son canal (companion-latest ou relay-latest)." \
+              --latest
+          fi
+          files=()
+          for f in dist/install.sh dist/install.ps1 dist/install-relay.sh; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          gh release upload "$INSTALLERS_TAG" "${files[@]}" --clobber

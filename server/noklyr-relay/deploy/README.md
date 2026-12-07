@@ -23,7 +23,7 @@
 Dans l'onglet **Multijoueur → À distance (relais)**, l'app propose les **Nodes SSH publics** configurés (en excluant les nœuds VPN/Mesh et locaux) et installe automatiquement `noklyr-relay` en 1 tap via SSH :
 
 ```bash
-curl -fsSL https://github.com/garder500/noklyr/releases/latest/download/install-relay.sh \
+curl -fsSL https://github.com/garder500/noklyr/releases/download/relay-latest/install-relay.sh \
   | sudo bash -s -- --from-release --bind 0.0.0.0:8099 --public-url http://MON_SERVEUR:8099
 ```
 
