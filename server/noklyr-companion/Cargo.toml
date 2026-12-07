@@ -1,6 +1,6 @@
 [package]
 name = "noklyr-companion"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 description = "Expose dossiers and allow-listed commands from a PC to the Noklyr app"
