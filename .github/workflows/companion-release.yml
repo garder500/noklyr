@@ -286,8 +286,14 @@ jobs:
               --notes "Release technique : ne porte que les installateurs (install.sh, install.ps1, install-relay.sh) sous l'URL stable releases/latest/download/. Chaque script télécharge ensuite les binaires depuis son canal (companion-latest ou relay-latest)." \
               --latest
           fi
+          # `[ -f ] && ...` en dernière boucle rendrait la boucle non-zéro et,
+          # avec `set -e`, ferait échouer l'étape : un `if` explicite.
           files=()
           for f in dist/install.sh dist/install.ps1 dist/install-relay.sh; do
-            [ -f "$f" ] && files+=("$f")
+            if [ -f "$f" ]; then files+=("$f"); fi
           done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::aucun installateur dans dist/"
+            exit 1
+          fi
           gh release upload "$INSTALLERS_TAG" "${files[@]}" --clobber
