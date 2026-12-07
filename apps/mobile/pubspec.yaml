@@ -78,6 +78,17 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Monospace réel de l'éditeur et des blocs de code (l'utilisateur a demandé
+  # JetBrains Mono ; « monospace » ne garantit rien sous Android).
+  fonts:
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

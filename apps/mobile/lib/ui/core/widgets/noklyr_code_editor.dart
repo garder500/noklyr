@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/workspace/code_formatter.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
+import 'package:noklyr/ui/features/editor/code_editor_view.dart';
 
 /// Éditeur de code partagé du VFS.
 ///
@@ -98,6 +99,32 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
         widget.onChanged?.call(formatted);
       }
     });
+  }
+
+  Future<void> _openFullscreen() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => CodeEditorView(
+          path: widget.path,
+          initialText: _controller.text,
+          readOnly: widget.readOnly,
+          onSave: (text) async {
+            await widget.onSave(text);
+            if (!mounted) return;
+            setState(() {
+              _saved = text;
+              _normalized = true;
+              _error = null;
+              _report = lint(path: widget.path, content: text);
+              _language = detectLanguage(widget.path, text);
+            });
+            _applyText(text);
+            widget.onChanged?.call(text);
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -315,6 +342,15 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
               onPressed: _lintAndFormat,
               icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
               label: const Text('Lint / Formater'),
+            ),
+            Tooltip(
+              message: 'Ouvrir l’éditeur plein écran',
+              child: OutlinedButton.icon(
+                key: const ValueKey('editor-expand'),
+                onPressed: _openFullscreen,
+                icon: const Icon(Icons.open_in_full, size: 16),
+                label: const Text('Plein écran'),
+              ),
             ),
             FilledButton.icon(
               key: const ValueKey('code-editor-save'),

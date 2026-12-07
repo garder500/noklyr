@@ -28,6 +28,7 @@ enum VfsErrorCode {
   mountDisconnected,
   fileTooLarge,
   policyBlocked,
+  unsupported,
 }
 
 /// Centralized safety budgets & timeouts shared across local and remote VFS mounts.

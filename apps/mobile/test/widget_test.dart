@@ -164,7 +164,13 @@ void main() {
       await tester.tap(find.text('Réglages'));
       await tester.pumpAndSettle();
       expect(find.text('Assistants'), findsOneWidget);
-      await tester.ensureVisible(find.text('Thème / Apparence'));
+      // L'index des réglages dépasse l'écran (Projets, MCP, Projets…) : on le
+      // déroule au lieu de supposer l'entrée déjà construite.
+      await tester.scrollUntilVisible(
+        find.text('Thème / Apparence'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Thème / Apparence'));
       await tester.pumpAndSettle();

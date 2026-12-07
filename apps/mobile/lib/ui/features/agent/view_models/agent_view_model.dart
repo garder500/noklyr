@@ -138,6 +138,20 @@ class AgentViewModel extends ChangeNotifier {
   final AgentClientService _client;
   final McpOAuthSession _mcpOAuth;
 
+  /// Registre d'outils exposé à l'UI (catégories d'accès, projet actif).
+  LocalToolsRegistry get toolsRegistry => _toolsRegistry;
+
+  /// Recharge le projet actif puis reconstruit le catalogue d'outils : le
+  /// périmètre (accès, MCP, politiques) dépend du projet.
+  Future<void> refreshActiveProjectScope() async {
+    await _toolsRegistry.refreshActiveProject();
+    final endpoint = selectedEndpoint;
+    if (endpoint != null) {
+      _activeTools = await _toolsRegistry.buildToolCatalog(endpoint);
+    }
+    if (!_disposed) notifyListeners();
+  }
+
   /// Built in the constructor body so the client shares the exact session the
   /// OAuth UI drives (one credential cache, one refresh path).
   late final ExternalMcpClient _mcpClient;

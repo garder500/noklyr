@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/ssh_proxy_socket.dart';
+import 'package:noklyr/data/ssh/ssh_connection_pool.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:xterm/xterm.dart';
 
@@ -370,6 +371,36 @@ List<String> answerKeyboardInteractive(
 /// reverse tunnels.
 class SshService {
   const SshService();
+
+  /// Pool partagé de l'application : une seule connexion vivante par
+  /// `(nœud, clé, bastion)`, commandes sérialisées, fermeture après inactivité.
+  static SshConnectionPool get sharedPool =>
+      _sharedPool ??= SshConnectionPool(service: const SshService());
+
+  static SshConnectionPool? _sharedPool;
+
+  /// Exécute [command] via [sharedPool] : pas de TCP + handshake + auth par
+  /// appel, contrairement à [execOneShot] qui reste le transport one-shot.
+  Future<SnippetExecutionResult> execPooled(
+    SshNode node,
+    String command, {
+    SshKeyRecord? key,
+    String? trustFingerprint,
+    SshNode? jumpNode,
+    SshKeyRecord? jumpKey,
+    String? jumpTrustFingerprint,
+  }) => sharedPool.exec(
+    node,
+    command,
+    key: key,
+    trustFingerprint: trustFingerprint,
+    jumpNode: jumpNode,
+    jumpKey: jumpKey,
+    jumpTrustFingerprint: jumpTrustFingerprint,
+  );
+
+  /// Ferme toutes les connexions du [sharedPool].
+  Future<void> closePooledConnections() => sharedPool.closeAll();
 
   /// Returns true for RFC1918, Tailscale/CGNAT (`100.64.0.0/10`), loopback,
   /// IPv6 ULA, or internal DNS names.

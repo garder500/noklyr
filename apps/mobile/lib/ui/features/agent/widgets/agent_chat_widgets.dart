@@ -1078,12 +1078,12 @@ class DockedAgentComposer extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
         child: Container(
           decoration: BoxDecoration(
             color: cs.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: cs.outline),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: cs.outline.withValues(alpha: 0.8)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1118,71 +1118,19 @@ class DockedAgentComposer extends StatelessWidget {
                   ),
                 ),
 
-              // Une seule rangée au repos : + · champ · micro · envoyer/stop.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _ComposerIconButton(
-                      key: const Key('composer-plus'),
-                      tooltip: 'Pièces jointes, modes et MCP',
-                      icon: Icons.add,
-                      onPressed: () => _openToolsSheet(context),
-                    ),
-                    const SizedBox(width: 2),
-                    Expanded(
-                      child: TextField(
-                        controller: controller,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.newline,
-                        style: TextStyle(fontSize: 14, color: cs.onSurface),
-                        decoration: InputDecoration(
-                          hintText: 'Votre message',
-                          hintStyle: TextStyle(
-                            fontSize: 14,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.fromLTRB(
-                            8,
-                            9,
-                            8,
-                            9,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (onToggleVoice != null) ...[
-                      const SizedBox(width: 4),
-                      _ComposerIconButton(
-                        key: const Key('composer-voice'),
-                        tooltip: isListening
-                            ? 'Arrêter la dictée'
-                            : 'Dictée vocale',
-                        icon: isListening
-                            ? Icons.mic_rounded
-                            : Icons.mic_none_rounded,
-                        highlighted: isListening,
-                        onPressed: onToggleVoice!,
-                      ),
-                    ],
-                    const SizedBox(width: 4),
-                    _ComposerIconButton(
-                      key: const Key('composer-send'),
-                      tooltip: isStreaming ? 'Arrêter' : 'Envoyer',
-                      icon: isStreaming
-                          ? Icons.stop_rounded
-                          : Icons.send_outlined,
-                      highlighted: !isStreaming,
-                      onPressed: isStreaming ? onStop : onSend,
-                    ),
-                  ],
-                ),
+              // Au repos : + · champ · micro · envoyer. À la frappe : le champ passe sur
+// sa propre ligne et les contrôles (+ · modèle · micro · envoyer) glissent en
+// dessous, dans la même carte arrondie, comme une barre de saisie moderne.
+              _ComposerInputBar(
+                controller: controller,
+                isStreaming: isStreaming,
+                isListening: isListening,
+                modelLabel: modelLabel,
+                onOpenTools: () => _openToolsSheet(context),
+                onTapModel: onTapModel,
+                onToggleVoice: onToggleVoice,
+                onSend: onSend,
+                onStop: onStop,
               ),
             ],
           ),
@@ -1402,6 +1350,205 @@ class _ComposerIconButton extends StatelessWidget {
             color: highlighted ? cs.onPrimary : cs.onSurfaceVariant,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Zone de saisie du composer.
+///
+/// Deux états, même carte :
+/// - **repos** (champ vide, non focalisé) : une rangée `+ · champ · micro · ➤` ;
+/// - **frappe** (focalisé ou texte non vide) : le champ prend sa ligne, les
+///   contrôles passent en dessous (`+`, pastille modèle, micro, envoyer) — le
+///   composer ne rétrécit jamais la timeline à la frappe.
+class _ComposerInputBar extends StatefulWidget {
+  const _ComposerInputBar({
+    required this.controller,
+    required this.isStreaming,
+    required this.isListening,
+    required this.modelLabel,
+    required this.onOpenTools,
+    required this.onTapModel,
+    required this.onToggleVoice,
+    required this.onSend,
+    required this.onStop,
+  });
+
+  final TextEditingController controller;
+  final bool isStreaming;
+  final bool isListening;
+  final String? modelLabel;
+  final VoidCallback onOpenTools;
+  final VoidCallback? onTapModel;
+  final VoidCallback? onToggleVoice;
+  final VoidCallback onSend;
+  final VoidCallback onStop;
+
+  @override
+  State<_ComposerInputBar> createState() => _ComposerInputBarState();
+}
+
+class _ComposerInputBarState extends State<_ComposerInputBar> {
+  final FocusNode _focus = FocusNode();
+  bool _writing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_sync);
+    widget.controller.addListener(_sync);
+  }
+
+  @override
+  void didUpdateWidget(_ComposerInputBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_sync);
+      widget.controller.addListener(_sync);
+    }
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_sync);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    final writing =
+        _focus.hasFocus || widget.controller.text.trim().isNotEmpty;
+    if (writing != _writing && mounted) setState(() => _writing = writing);
+  }
+
+  Widget _field(ColorScheme cs) {
+    return TextField(
+      controller: widget.controller,
+      focusNode: _focus,
+      minLines: 1,
+      maxLines: 6,
+      textInputAction: TextInputAction.newline,
+      textCapitalization: TextCapitalization.sentences,
+      style: TextStyle(fontSize: 14, color: cs.onSurface),
+      decoration: InputDecoration(
+        hintText: 'Votre message',
+        hintStyle: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        isDense: true,
+        contentPadding: const EdgeInsets.fromLTRB(8, 9, 8, 9),
+      ),
+    );
+  }
+
+  Widget _sendButton() => _ComposerIconButton(
+    key: const Key('composer-send'),
+    tooltip: widget.isStreaming ? 'Arrêter' : 'Envoyer',
+    icon: widget.isStreaming ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+    highlighted: !widget.isStreaming,
+    onPressed: widget.isStreaming ? widget.onStop : widget.onSend,
+  );
+
+  Widget? _voiceButton() {
+    final voice = widget.onToggleVoice;
+    if (voice == null) return null;
+    return _ComposerIconButton(
+      key: const Key('composer-voice'),
+      tooltip: widget.isListening ? 'Arrêter la dictée' : 'Dictée vocale',
+      icon: widget.isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+      highlighted: widget.isListening,
+      onPressed: voice,
+    );
+  }
+
+  Widget _modelPill(ColorScheme cs) {
+    final label = widget.modelLabel;
+    if (label == null || label.isEmpty) return const SizedBox.shrink();
+    return Flexible(
+      child: Tooltip(
+        message: 'Modèle et assistant',
+        child: InkWell(
+          key: const Key('composer-model'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: widget.onTapModel ?? widget.onOpenTools,
+          child: Container(
+            margin: const EdgeInsets.only(left: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cs.outline.withValues(alpha: 0.6)),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final voice = _voiceButton();
+
+    if (!_writing) {
+      // Repos : une seule rangée, le champ occupe l'espace libre.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            _ComposerIconButton(
+              key: const Key('composer-plus'),
+              tooltip: 'Pièces jointes, modes et MCP',
+              icon: Icons.add_rounded,
+              onPressed: widget.onOpenTools,
+            ),
+            const SizedBox(width: 2),
+            Expanded(child: _field(cs)),
+            if (voice != null) ...[const SizedBox(width: 4), voice],
+            const SizedBox(width: 4),
+            _sendButton(),
+          ],
+        ),
+      );
+    }
+
+    // Frappe : champ sur sa ligne, contrôles en dessous.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),
+            child: _field(cs),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              _ComposerIconButton(
+                key: const Key('composer-plus'),
+                tooltip: 'Pièces jointes, modes et MCP',
+                icon: Icons.add_rounded,
+                onPressed: widget.onOpenTools,
+              ),
+              _modelPill(cs),
+              const Spacer(),
+              if (voice != null) ...[voice, const SizedBox(width: 6)],
+              _sendButton(),
+            ],
+          ),
+        ],
       ),
     );
   }

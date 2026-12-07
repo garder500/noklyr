@@ -1,6 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -75,8 +76,25 @@ abstract interface class SftpBackend {
   Future<void> close();
 }
 
+/// Taille de bloc utilisée pour les transferts SFTP du VFS.
+const int sftpTransferChunkSize = 64 * 1024;
+
+/// Capacité optionnelle : lecture bornée d'un fichier distant, en flux.
+///
+/// Les doublures de test qui n'implémentent que [SftpBackend] restent valides :
+/// le VFS retombe alors sur `stat` + [SftpBackend.readFile].
+abstract interface class SftpLimitedReader implements SftpBackend {
+  /// Lit au plus [maxBytes] + 1 octets (le +1 signale un dépassement) par
+  /// blocs de [chunkSize].
+  Future<List<int>> readFileUpTo(
+    String remotePath,
+    int maxBytes, {
+    int chunkSize = sftpTransferChunkSize,
+  });
+}
+
 /// Implémentation de [SftpBackend] au-dessus d'un [SftpClient] dartssh2.
-class DartSshSftpBackend implements SftpBackend {
+class DartSshSftpBackend implements SftpBackend, SftpLimitedReader {
   DartSshSftpBackend(this.client);
 
   final SftpClient client;
@@ -136,7 +154,13 @@ class DartSshSftpBackend implements SftpBackend {
           SftpFileOpenMode.truncate,
     );
     try {
-      await file.writeBytes(Uint8List.fromList(bytes));
+      for (var offset = 0; offset < bytes.length; offset += sftpTransferChunkSize) {
+        final end = math.min(offset + sftpTransferChunkSize, bytes.length);
+        await file.writeBytes(
+          Uint8List.fromList(bytes.sublist(offset, end)),
+          offset: offset,
+        );
+      }
     } finally {
       await file.close();
     }
@@ -148,6 +172,27 @@ class DartSshSftpBackend implements SftpBackend {
     try {
       final bytes = await file.readBytes();
       return bytes;
+    } finally {
+      await file.close();
+    }
+  }
+
+  @override
+  Future<List<int>> readFileUpTo(
+    String remotePath,
+    int maxBytes, {
+    int chunkSize = sftpTransferChunkSize,
+  }) async {
+    final file = await client.open(remotePath);
+    try {
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in file.read(
+        length: maxBytes + 1,
+        chunkSize: chunkSize,
+      )) {
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
     } finally {
       await file.close();
     }

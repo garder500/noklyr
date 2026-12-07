@@ -206,6 +206,31 @@ class S3VfsMount {
     );
   }
 
+  /// Upload binaire (device → S3) : mêmes garde-fous que [write], aucune
+  /// conversion texte — les octets partent tels quels.
+  Future<VfsEntry> writeBytes(VfsPath path, List<int> rawBytes) async {
+    final target = await _requireObjectTarget(path);
+    final bytes = Uint8List.fromList(rawBytes);
+    await _wrapS3(
+      path.normalized,
+      () => _s3.putObjectBytes(
+        target.profile,
+        target.key,
+        bytes,
+        bucket: target.bucket,
+        contentType: _inferContentType(target.key),
+      ),
+    );
+    return VfsEntry(
+      path: path.normalized,
+      name: path.segments.last,
+      isDir: false,
+      sizeBytes: bytes.length,
+      modifiedAt: DateTime.now().toUtc(),
+      mountKind: VfsMountKind.s3,
+    );
+  }
+
   Future<VfsEntry> write(VfsPath path, String content) async {
     final target = await _requireObjectTarget(path);
     final bytes = Uint8List.fromList(utf8.encode(content));

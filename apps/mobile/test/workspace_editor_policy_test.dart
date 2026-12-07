@@ -108,7 +108,7 @@ void main() {
 
     expect(find.text('Lecture seule'), findsOneWidget);
     final save = tester.widget<FilledButton>(
-      find.byKey(const ValueKey('code-editor-save')),
+      find.byKey(const ValueKey('editor-save')),
     );
     expect(save.onPressed, isNull);
     expect(find.text('Normalisé'), findsNothing);

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/projects/project_store.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
@@ -22,12 +23,15 @@ import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/agent_conversation_sheet.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 import 'package:noklyr/ui/features/artifacts/views/artifacts_view.dart';
+import 'package:noklyr/ui/features/projects/views/projects_view.dart';
+import 'package:noklyr/ui/features/projects/widgets/active_project_pill.dart';
 import 'package:noklyr/ui/features/sandbox/views/sandbox_runtimes_view.dart';
 import 'package:noklyr/ui/features/skills/views/skills_view.dart';
 import 'package:noklyr/ui/features/soul/views/soul_editor_view.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 import 'package:noklyr/ui/features/agent/widgets/app_memory_badge.dart';
 import 'package:noklyr/ui/features/agent/widgets/plan_question_card.dart';
+import 'package:noklyr/ui/features/agent/widgets/project_approval_card.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_activity_card.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_timeline_grouper.dart';
 
@@ -67,6 +71,44 @@ class _AgentViewState extends State<AgentView> {
   bool _loadingOlder = false;
   List<SkillDocument> _slashSkills = const [];
   bool _slashLoaded = false;
+
+  /// Store dérivé du registre d'outils (même base Drift, mêmes dépôts).
+  late final ProjectStore? _projectStore = _resolveProjectStore();
+  final GlobalKey<ActiveProjectPillState> _projectPillKey =
+      GlobalKey<ActiveProjectPillState>();
+
+  ProjectStore? _resolveProjectStore() {
+    final registry = widget.viewModel.toolsRegistry;
+    final cockpit = registry.cockpitRepository;
+    if (cockpit == null) return null;
+    return ProjectStore(
+      agentRepository: registry.agentRepository,
+      cockpitRepository: cockpit,
+    );
+  }
+
+  Future<void> _openProjects() async {
+    final store = _projectStore;
+    if (store == null) return;
+    final registry = widget.viewModel.toolsRegistry;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProjectsView(
+          store: store,
+          nodesRepository: registry.nodesRepository,
+          storageRepository: registry.storageRepository,
+          agentRepository: registry.agentRepository,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _projectPillKey.currentState?.refresh();
+    await widget.viewModel.refreshActiveProjectScope();
+  }
+
+  /// Le catalogue d'outils dépend du projet actif : on le reconstruit.
+  Future<void> _onProjectChanged() =>
+      widget.viewModel.refreshActiveProjectScope();
 
   @override
   void initState() {
@@ -1172,11 +1214,15 @@ class _AgentViewState extends State<AgentView> {
   /// Pastille « assistant · modèle » de l'en-tête, tap → sélecteur.
   Widget _assistantPill(BuildContext context, AgentEndpoint endpoint) {
     final cs = Theme.of(context).colorScheme;
-    final label = '${endpoint.label} · ${endpoint.model ?? endpoint.kind.shortTag}';
+    // Le modèle reste dans le tooltip et la feuille `+` : avec la pastille de
+    // projet, l'en-tête n'a pas la largeur pour les deux libellés.
+    final label = endpoint.label;
     return Align(
       alignment: Alignment.centerLeft,
       child: Tooltip(
-        message: 'Changer d’assistant ou de modèle',
+        message:
+            '${endpoint.label} · ${endpoint.model ?? endpoint.kind.shortTag}'
+            ' — changer d’assistant ou de modèle',
         child: InkWell(
           key: const Key('composer-model'),
           borderRadius: BorderRadius.circular(7),
@@ -1314,6 +1360,15 @@ class _AgentViewState extends State<AgentView> {
                           ),
                         ),
                         const SizedBox(width: 6),
+                        if (_projectStore != null) ...[
+                          ActiveProjectPill(
+                            key: _projectPillKey,
+                            store: _projectStore,
+                            onManage: _openProjects,
+                            onChanged: _onProjectChanged,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         _contextGauge(context, convEndpoint ?? endpoint, conv),
                       ],
                     ),
@@ -1558,6 +1613,39 @@ class _AgentViewState extends State<AgentView> {
                                                       app,
                                                       approved: ok,
                                                     ),
+                                            approvalCardBuilder: (app) {
+                                              final registry = widget
+                                                  .viewModel
+                                                  .toolsRegistry;
+                                              final category = registry
+                                                  .categoryForName(
+                                                    app.toolName ?? '',
+                                                  );
+                                              return ProjectApprovalCard(
+                                                key: ValueKey(app.id),
+                                                message: app,
+                                                category: category,
+                                                projectName:
+                                                    registry.activeProjectName,
+                                                onDecide: (ok) =>
+                                                    widget.viewModel
+                                                        .respondToApproval(
+                                                          app,
+                                                          approved: ok,
+                                                        ),
+                                                onAlwaysAllow: () async {
+                                                  await registry
+                                                      .alwaysAllowCategory(
+                                                        category,
+                                                      );
+                                                  await widget.viewModel
+                                                      .respondToApproval(
+                                                        app,
+                                                        approved: true,
+                                                      );
+                                                },
+                                              );
+                                            },
                                             onAcceptHostKey: (node, fingerprint) {
                                               widget.viewModel.sendPrompt(
                                                 "Accepte la clé d'hôte de $node "

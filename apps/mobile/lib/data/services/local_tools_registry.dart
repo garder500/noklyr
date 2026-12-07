@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show Brightness;
 import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/minigames/mini_game_validator.dart';
+import 'package:noklyr/data/projects/project_config.dart';
+import 'package:noklyr/data/projects/project_store.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/artifact_blob_store.dart';
@@ -27,6 +29,8 @@ import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/data/services/visual_preview_service.dart';
 import 'package:noklyr/data/services/web_tools_service.dart';
+import 'package:noklyr/data/tools/tool_access.dart';
+import 'package:noklyr/data/tools/tool_rules.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
 
@@ -44,6 +48,7 @@ class LocalToolsRegistry {
     required this.agentRepository,
     this.automationsRepository,
     this.cockpitRepository,
+    this.projectStore,
     this.apiConnectorsRepository,
     this.dynamicToolsRepository,
     this.miniGamesRepository,
@@ -79,6 +84,9 @@ class LocalToolsRegistry {
   final AutomationsRepository? automationsRepository;
   final CockpitRepository? cockpitRepository;
 
+  /// Persistance des projets ; dérivée de [cockpitRepository] quand absente.
+  final ProjectStore? projectStore;
+
   /// Pulls live panel payloads for Cockpit tools.
   final PanelSourceService _panelSources = PanelSourceService();
   final ApiConnectorsRepository? apiConnectorsRepository;
@@ -104,12 +112,122 @@ class LocalToolsRegistry {
   /// ("Label: reason"). Lets the router/UI explain WHY nothing is reachable.
   final List<String> mcpIssues = [];
 
+  ProjectStore? _resolvedProjectStore;
+  ProjectConfig? _activeProject;
+  bool _activeProjectLoaded = false;
+  final List<ToolRule> _sessionGlobalRules = <ToolRule>[];
+
+  ProjectStore? get _store {
+    if (projectStore != null) return projectStore;
+    final cockpit = cockpitRepository;
+    if (cockpit == null) return null;
+    return _resolvedProjectStore ??= ProjectStore(
+      agentRepository: agentRepository,
+      cockpitRepository: cockpit,
+    );
+  }
+
+  /// Projet actif mis en cache (rafraîchi par [refreshActiveProject]).
+  ProjectConfig? get activeProject => _activeProject;
+
+  /// Nom lisible du projet actif, ou null (badge d'approbation).
+  String? get activeProjectName => _activeProject?.name;
+
+  /// Recharge le projet actif ; sans store, aucun projet n'est actif.
+  Future<void> refreshActiveProject() async {
+    final store = _store;
+    if (store == null) {
+      _activeProject = null;
+      _activeProjectLoaded = true;
+      return;
+    }
+    try {
+      _activeProject = await store.activeProject();
+    } catch (_) {
+      _activeProject = null;
+    }
+    _activeProjectLoaded = true;
+  }
+
+  Future<ProjectConfig?> _ensureActiveProject() async {
+    if (!_activeProjectLoaded) await refreshActiveProject();
+    return _activeProject;
+  }
+
+  /// Règles du projet actif d'abord, puis les règles globales.
+  List<ToolRule> get _rules => <ToolRule>[
+    ...?_activeProject?.rules,
+    ..._sessionGlobalRules,
+  ];
+
+  /// Catégorie d'accès de [tool] selon le projet actif et ses règles.
+  ToolAccessCategory categoryFor(HarnessToolDefinition tool) => classifyTool(
+    tool,
+    rules: _rules,
+    projectId: _activeProject?.projectId,
+  );
+
+  /// Catégorie d'accès d'un outil connu seulement par son nom (UI).
+  ToolAccessCategory categoryForName(String toolName) {
+    final parsed = McpNameParser.parse(toolName);
+    return categoryFor(
+      HarnessToolDefinition(
+        name: toolName,
+        description: '',
+        inputSchema: const <String, dynamic>{},
+        source: parsed == null
+            ? HarnessToolSource.localVfs
+            : HarnessToolSource.externalMcp,
+        remoteToolName: parsed?.tool,
+      ),
+    );
+  }
+
+  /// « Toujours autoriser [category] » : règle du projet actif, sinon règle
+  /// globale de session (aucun store global n'existe encore).
+  Future<bool> alwaysAllowCategory(ToolAccessCategory category) async {
+    await refreshActiveProject();
+    final project = _activeProject;
+    final store = _store;
+    if (project != null && store != null) {
+      final rule = ToolRule.alwaysAllowCategory(
+        category,
+        projectId: project.projectId,
+      );
+      final rules = <ToolRule>[
+        ...project.rules.where((existing) => existing.id != rule.id),
+        rule,
+      ];
+      final updated = project.copyWith(rules: rules, updatedAt: DateTime.now());
+      await store.saveProject(updated);
+      _activeProject = updated;
+      return true;
+    }
+    final rule = ToolRule.alwaysAllowCategory(category);
+    if (!_sessionGlobalRules.any((existing) => existing.id == rule.id)) {
+      _sessionGlobalRules.add(rule);
+    }
+    return true;
+  }
+
+  /// Message FR actionnable quand le projet borne l'accès, sinon null.
+  Future<String?> describeDenial({
+    required HarnessToolDefinition tool,
+    required Map<String, dynamic> arguments,
+  }) async {
+    final project = await _ensureActiveProject();
+    if (project == null) return null;
+    return _boundedDenial(project, tool, arguments);
+  }
+
   /// Returns an alphabetically sorted, deterministic tool list for [endpoint].
   Future<List<HarnessToolDefinition>> buildToolCatalog(
     AgentEndpoint endpoint,
   ) async {
     final tools = <HarnessToolDefinition>[];
     mcpIssues.clear();
+    await refreshActiveProject();
+    final project = _activeProject;
 
     if (endpoint.enableLocalSshTools) {
       tools.addAll(_sshToolDefinitions);
@@ -186,6 +304,10 @@ class LocalToolsRegistry {
       }
       for (var server in allServers) {
         if (!server.enabled) continue;
+        // Un projet actif borne les serveurs MCP : aucun listé ⇒ aucun outil.
+        if (project != null && !project.mcpServerIds.contains(server.id)) {
+          continue;
+        }
         // Empty cache (e.g. server was offline when added): refresh live once.
         var cachedCount = 0;
         try {
@@ -220,6 +342,10 @@ class LocalToolsRegistry {
             for (final item in rawList.whereType<Map<String, dynamic>>()) {
               final remoteName = item['name']?.toString() ?? '';
               if (remoteName.isEmpty) continue;
+              if (project != null &&
+                  !project.allowsMcpTool(server.id, remoteName)) {
+                continue;
+              }
               final schema = item['inputSchema'];
               tools.add(
                 HarnessToolDefinition(
@@ -254,21 +380,115 @@ class LocalToolsRegistry {
     required HarnessToolDefinition tool,
     required Map<String, dynamic> arguments,
   }) async {
-    // Resolve underlying granular policy first (so explicit DENY is always respected).
-    final granular = await _resolveGranularPolicy(tool, arguments);
-    if (granular == ToolPolicy.deny) {
+    final project = await _ensureActiveProject();
+    final rules = _rules;
+    final category = classifyTool(
+      tool,
+      rules: rules,
+      projectId: project?.projectId,
+    );
+    final rulePolicy = ToolRuleSet(rules).policyFor(
+      toolName: tool.name,
+      serverId: tool.mcpServerId,
+      projectId: project?.projectId,
+      category: category,
+    );
+
+    // DENY is absolute : une règle explicite ou le périmètre du projet bloque
+    // avant toute autre considération.
+    if (rulePolicy == ToolPolicy.deny) return EffectiveToolDecision.deny;
+    if (project != null &&
+        await _boundedDenial(project, tool, arguments) != null) {
       return EffectiveToolDecision.deny;
     }
+
+    // Puis la politique granulaire de l'outil/serveur/nœud (DENY prioritaire).
+    final granular = await _resolveGranularPolicy(tool, arguments);
+    if (granular == ToolPolicy.deny) return EffectiveToolDecision.deny;
+
+    final resolved =
+        rulePolicy ?? project?.policyForCategory(category) ?? granular;
 
     return switch (mode) {
       AgentExecutionMode.ask => EffectiveToolDecision.confirm,
       AgentExecutionMode.auto => EffectiveToolDecision.allow,
-      AgentExecutionMode.policy => switch (granular) {
+      AgentExecutionMode.policy => switch (resolved) {
         ToolPolicy.auto => EffectiveToolDecision.allow,
         ToolPolicy.confirm => EffectiveToolDecision.confirm,
         ToolPolicy.deny => EffectiveToolDecision.deny,
       },
     };
+  }
+
+  /// Refus explicite quand un nœud SSH ou un profil S3 sort du périmètre du
+  /// projet actif. Le périmètre est l'union des accès déclarés SSH et des
+  /// compagnons appairés ; vide ⇒ aucun bornage (comportement historique).
+  Future<String?> _boundedDenial(
+    ProjectConfig project,
+    HarnessToolDefinition tool,
+    Map<String, dynamic> arguments,
+  ) async {
+    final isSsh =
+        tool.source == HarnessToolSource.localSsh ||
+        tool.name.startsWith('noklyr_ssh_') ||
+        tool.name == 'noklyr_run_snippet';
+    if (isSsh) {
+      final ref = _argRef(arguments, const <String>['node', 'node_id', 'nodeId']);
+      if (ref == null) return null;
+      final allowed = <String>{
+        ...project.sshNodeIds,
+        ...project.companionScopes.map((scope) => scope.peerId),
+      };
+      if (allowed.isEmpty) return null;
+      if (await _refWithin(ref, allowed, ssh: true)) return null;
+      return 'Nœud « $ref » hors du périmètre du projet ${project.name} : '
+          'ajoute-le aux accès SSH du projet avant de réessayer.';
+    }
+
+    final isS3 =
+        tool.source == HarnessToolSource.localS3 ||
+        tool.name.startsWith('noklyr_s3_') ||
+        tool.name.startsWith('noklyr_add_s3_') ||
+        tool.name.startsWith('noklyr_update_s3_') ||
+        tool.name.startsWith('noklyr_delete_s3_');
+    if (isS3) {
+      final ref = _argRef(arguments, const <String>['profile', 'profile_id']);
+      if (ref == null) return null;
+      final allowed = project.s3ProfileIds.toSet();
+      if (allowed.isEmpty) return null;
+      if (await _refWithin(ref, allowed, ssh: false)) return null;
+      return 'Profil S3 « $ref » hors du périmètre du projet ${project.name} : '
+          'ajoute-le aux accès du projet avant de réessayer.';
+    }
+    return null;
+  }
+
+  String? _argRef(Map<String, dynamic> arguments, List<String> keys) {
+    for (final key in keys) {
+      final value = arguments[key]?.toString().trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  /// Un identifiant, un libellé ou un libellé de nœud/profil résolu.
+  Future<bool> _refWithin(
+    String ref,
+    Set<String> allowed, {
+    required bool ssh,
+  }) async {
+    if (allowed.contains(ref)) return true;
+    if (ssh) {
+      final node = await _findNode(ref);
+      return node != null && allowed.contains(node.id);
+    }
+    final lower = ref.toLowerCase();
+    for (final profile in await storageRepository.listProfiles()) {
+      if (profile.id == ref || profile.label.toLowerCase() == lower) {
+        return allowed.contains(profile.id);
+      }
+    }
+    return false;
   }
 
   Future<ToolPolicy> _resolveGranularPolicy(

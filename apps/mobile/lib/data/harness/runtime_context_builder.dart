@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:noklyr/data/projects/project_config.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
+import 'package:noklyr/data/tools/tool_access.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
 /// Builds a compact, Prompt-Cache-friendly `## Runtime Context` block for remote
@@ -80,6 +82,52 @@ class RuntimeContextBuilder {
       'Style: Detailed — thorough technical explanations and full context.',
   };
 
+  /// Bloc `## Projet actif` : noms lisibles et compteurs uniquement, jamais
+  /// d'identifiant de credential, d'hôte ni d'URL. Tri alphabétique stable.
+  Future<List<String>> _projectLines(ProjectConfig project) async {
+    final modes = <String>[
+      if (project.executionMode != null)
+        'Exécution ${project.executionMode!.name}',
+      if (project.toolMode != null) 'Outils ${project.toolMode!.name}',
+    ];
+    final policies = ToolAccessCategory.values
+        .map((category) => '${category.label} ${project.policyForCategory(category).name}')
+        .join(' · ');
+    return <String>[
+      '## Projet actif',
+      '- Projet : ${project.name} (slug : ${project.slug})',
+      if (modes.isNotEmpty) '- Surcharges : ${modes.join(' · ')}',
+      '- Accès : SSH ${project.sshNodeIds.length} · '
+          'S3 ${project.s3ProfileIds.length} · '
+          'Companion ${project.companionScopes.length}',
+      await _mcpProjectLine(project),
+      '- Politiques : $policies',
+      '- Config mise à jour : ${formatDate(project.updatedAt.toLocal())}',
+    ];
+  }
+
+  /// Serveurs MCP du projet par leur label ; jamais leur identifiant brut.
+  Future<String> _mcpProjectLine(ProjectConfig project) async {
+    if (project.mcpServerIds.isEmpty) return '- Serveurs MCP : aucun';
+    final labelsById = <String, String>{};
+    try {
+      final servers = await registry.agentRepository.listExternalMcpServers();
+      for (final server in servers) {
+        labelsById[server.id] = server.label;
+      }
+    } catch (_) {}
+    final labels = <String>[
+      for (final id in project.mcpServerIds)
+        if (labelsById[id] != null) labelsById[id]!,
+    ]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final unknown = project.mcpServerIds.length - labels.length;
+    if (labels.isEmpty) {
+      return '- Serveurs MCP : $unknown configuré(s), non synchronisé(s)';
+    }
+    final suffix = unknown > 0 ? ' (+$unknown non synchronisé(s))' : '';
+    return '- Serveurs MCP : ${labels.join(', ')}$suffix';
+  }
+
   /// Returns the runtime context section for remote endpoints, or `null` for
   /// local on-device / remote gateway endpoints.
   Future<String?> build(AgentEndpoint endpoint) async {
@@ -105,6 +153,12 @@ class RuntimeContextBuilder {
       '- Assistant: ${endpoint.label} · Model: $modelLabel · Tools: ${endpoint.usesFileDrivenMode ? 'File-Driven' : (endpoint.usesCodeMode ? 'Code Mode' : 'Classic')} · Policy: ${_policySummary(endpoint.executionMode)}',
       '- ${_styleDirective(endpoint.responseStyle)}',
     ];
+
+    await registry.refreshActiveProject();
+    final project = registry.activeProject;
+    if (project != null) {
+      lines.addAll(await _projectLines(project));
+    }
 
     if (endpoint.enableLocalSshTools) {
       try {

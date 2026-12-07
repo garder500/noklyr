@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/projects/project_store.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
@@ -15,6 +16,7 @@ import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_view.dart';
 import 'package:noklyr/ui/features/agent/views/external_mcp_servers_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
+import 'package:noklyr/ui/features/projects/views/projects_view.dart';
 import 'package:noklyr/ui/features/sandbox/views/sandbox_runtimes_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
@@ -69,6 +71,14 @@ class SettingsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final runtimeManager = sandboxRuntimeManager;
+    final registry = agentViewModel.toolsRegistry;
+    final cockpit = cockpitRepository;
+    final projectStore = cockpit == null
+        ? null
+        : ProjectStore(
+            agentRepository: registry.agentRepository,
+            cockpitRepository: cockpit,
+          );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Réglages')),
@@ -93,6 +103,25 @@ class SettingsView extends StatelessWidget {
                 context,
                 ExternalMcpServersView(viewModel: agentViewModel),
               ),
+            ),
+            const SizedBox(height: 8),
+            _SettingsTile(
+              icon: Icons.folder_outlined,
+              title: 'Projets',
+              subtitle:
+                  'Accès SSH / S3 / Companion, MCP, catégories et règles d’outils',
+              badge: projectStore == null ? 'Indisponible' : null,
+              onTap: projectStore == null
+                  ? null
+                  : () => _push(
+                      context,
+                      ProjectsView(
+                        store: projectStore,
+                        nodesRepository: registry.nodesRepository,
+                        storageRepository: registry.storageRepository,
+                        agentRepository: registry.agentRepository,
+                      ),
+                    ),
             ),
             const SizedBox(height: 18),
             const NoklyrSectionHeader(title: 'Données & automatisations'),

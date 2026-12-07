@@ -23,6 +23,7 @@ class TurnActivityView extends StatefulWidget {
     required this.onApprovalDecision,
     this.onAcceptHostKey,
     this.toolExecution,
+    this.approvalCardBuilder,
   });
 
   final AssistantTurnTimelineItem turn;
@@ -30,6 +31,10 @@ class TurnActivityView extends StatefulWidget {
   final String? footerMeta;
   final void Function(AgentMessage approval, bool approved) onApprovalDecision;
   final void Function(String node, String fingerprint)? onAcceptHostKey;
+
+  /// Remplace la carte d'approbation par défaut (badge de catégorie + règle
+  /// « toujours autoriser » du projet actif).
+  final Widget Function(AgentMessage approval)? approvalCardBuilder;
 
   /// Structured `RunToolExecution` metadata per tool call (empty after a
   /// restart: the cards then fall back to what the message itself carries).
@@ -227,11 +232,12 @@ class _TurnActivityViewState extends State<TurnActivityView> {
         // Pending approvals are always prominent and interactive.
         for (final app in turn.pendingApprovals) ...[
           const SizedBox(height: 10),
-          EditorialApprovalInspector(
-            key: ValueKey(app.id),
-            message: app,
-            onDecide: (ok) => widget.onApprovalDecision(app, ok),
-          ),
+          widget.approvalCardBuilder?.call(app) ??
+              EditorialApprovalInspector(
+                key: ValueKey(app.id),
+                message: app,
+                onDecide: (ok) => widget.onApprovalDecision(app, ok),
+              ),
         ],
 
         // Final output is the main, immediately readable element.

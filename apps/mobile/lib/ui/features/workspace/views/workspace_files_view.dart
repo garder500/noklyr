@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
@@ -5,6 +8,7 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
+import 'package:noklyr/ui/features/editor/code_editor_view.dart';
 
 /// Lignes affichées au maximum dans l'aperçu (le reste est signalé, pas perdu).
 const int workspacePreviewLineLimit = 200;
@@ -45,6 +49,7 @@ class WorkspaceFilesView extends StatefulWidget {
 class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
   late String _path = widget.initialPath;
   late Future<List<VfsEntry>> _entries;
+  bool _importing = false;
 
   @override
   void initState() {
@@ -54,6 +59,49 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
 
   Future<List<VfsEntry>> _list(String path) =>
       widget.vfs.list(path, includeHidden: false);
+
+  /// Téléverse un fichier du téléphone dans le dossier courant du VFS.
+  ///
+  /// Fonctionne sur le workspace local, un nœud SSH (`/nodes/…`, SFTP) et un
+  /// bucket S3 (`/s3/…`) ; les montages texte seul refusent explicitement.
+  Future<void> _importFile() async {
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty || !mounted) return;
+    final file = picked.first;
+    final localPath = file.path;
+    if (localPath == null || localPath.isEmpty) {
+      _snack('Fichier local indisponible pour « ${file.name} ».');
+      return;
+    }
+    final target = '$_path/${file.name}'.replaceAll('//', '/');
+    setState(() => _importing = true);
+    try {
+      final written = await widget.vfs.uploadFile(localPath, target);
+      if (!mounted) return;
+      _snack('« ${file.name} » téléversé (${_formatBytes(written)}).');
+      await _refresh();
+    } on VfsException catch (e) {
+      if (mounted) _snack(e.message);
+    } on FileSystemException catch (e) {
+      if (mounted) _snack('Lecture locale impossible : ${e.message}');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes o';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} Ko';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
+  }
 
   Future<void> _refresh() async {
     final next = _list(_path);
@@ -73,12 +121,45 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
     });
   }
 
-  void _openFile(VfsEntry entry) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => WorkspaceFilePreviewView(vfs: widget.vfs, entry: entry),
-      ),
-    );
+  Future<void> _openFile(VfsEntry entry) async {
+    try {
+      final result = await widget.vfs.read(entry.path, maxChars: 256000);
+      if (!mounted) return;
+      // `truncated` = le contenu lu est incomplet : l'ouvrir en écriture
+      // écraserait le vrai fichier avec une version amputée.
+      final readOnly = entry.readOnly ||
+          result.isBinary ||
+          result.truncated ||
+          await workspaceFileIsReadOnly(widget.vfs, entry.path);
+      if (!mounted) return;
+      final isLong =
+          result.content.split('\n').length > workspacePreviewLineLimit;
+      if (result.isBinary || result.truncated || isLong) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                WorkspaceFilePreviewView(vfs: widget.vfs, entry: entry),
+          ),
+        );
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => CodeEditorView(
+            path: entry.path,
+            initialText: result.content,
+            readOnly: readOnly,
+            onSave: (text) => widget.vfs.write(entry.path, text),
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_describeError(error))),
+      );
+    }
   }
 
   @override
@@ -88,6 +169,18 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          IconButton(
+            key: const Key('workspace-import'),
+            tooltip: 'Importer un fichier dans $_path',
+            onPressed: _importing ? null : _importFile,
+            icon: _importing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.upload_file_outlined, size: 20),
+          ),
           IconButton(
             tooltip: 'Rafraîchir',
             onPressed: _refresh,
@@ -311,11 +404,16 @@ class _PreparedFile {
     required this.content,
     required this.isBinary,
     required this.readOnly,
+    this.truncated = false,
   });
 
   final String content;
   final bool isBinary;
   final bool readOnly;
+
+  /// Le VFS a coupé la lecture (fichier trop gros / lignes trop longues) :
+  /// la preview l'annonce et l'édition est interdite.
+  final bool truncated;
 }
 
 /// Un fichier texte s'ouvre dans [NoklyrCodeEditor] (écriture via
@@ -349,11 +447,13 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
     final result = await widget.vfs.read(widget.entry.path, maxChars: 256000);
     final readOnly = widget.entry.readOnly ||
         result.isBinary ||
+        result.truncated ||
         await workspaceFileIsReadOnly(widget.vfs, widget.entry.path);
     return _PreparedFile(
       content: result.content,
       isBinary: result.isBinary,
       readOnly: readOnly,
+      truncated: result.truncated,
     );
   }
 
@@ -372,25 +472,12 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
   Future<void> _openEditor(_PreparedFile file) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(
-            title: Text(
-              widget.entry.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          body: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: NoklyrCodeEditor(
-                path: widget.entry.path,
-                initialText: file.content,
-                onSave: _write,
-              ),
-            ),
-          ),
+        fullscreenDialog: true,
+        builder: (_) => CodeEditorView(
+          path: widget.entry.path,
+          initialText: file.content,
+          readOnly: file.readOnly,
+          onSave: _write,
         ),
       ),
     );
@@ -503,8 +590,11 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
             children: [
               Expanded(
                 child: Text(
-                  'Aperçu limité à $workspacePreviewLineLimit lignes '
-                  '(${lines.length} au total).',
+                  file.truncated
+                      ? 'Lecture partielle : fichier trop volumineux pour être '
+                            'édité sans risque — édition désactivée.'
+                      : 'Aperçu limité à $workspacePreviewLineLimit lignes '
+                            '(${lines.length} au total).',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: sem.warning,
                     fontWeight: FontWeight.w600,

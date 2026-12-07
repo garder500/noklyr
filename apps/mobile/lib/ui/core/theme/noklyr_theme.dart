@@ -175,7 +175,7 @@ class ThemeController extends ChangeNotifier {
 
 /// Builds the Editorial Technical Minimalist Dark and Light [ThemeData] for Noklyr.
 abstract final class NoklyrTheme {
-  static const String monoFontFamily = 'monospace';
+  static const String monoFontFamily = 'JetBrainsMono';
 
   static NoklyrSemanticColors semantic(BuildContext context) {
     final theme = Theme.of(context);

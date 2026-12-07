@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:noklyr/data/vfs/context_truncation.dart';
 import 'package:noklyr/data/vfs/mounts/companion_vfs_mount.dart';
@@ -34,6 +36,7 @@ class NoklyrVfs {
   VfsAccessLock _accessLock;
 
   static const int _maxMountedGrepBytes = 512 * 1024;
+  static const int _uploadChunkSize = 64 * 1024;
 
   VfsAccessLock get accessLock => _accessLock;
 
@@ -279,6 +282,78 @@ class NoklyrVfs {
         ).write(parsed, content),
     };
   }
+
+  /// Téléverse [bytes] sans passer par UTF-8 / base64 (SFTP réel).
+  ///
+  /// Applique le verrou Plan Mode ([VfsAccessLock]) et la politique du montage
+  /// exactement comme [write] ; une politique `deny` lève `policyBlocked`.
+  Future<VfsEntry> writeBytes(String rawPath, List<int> bytes) async {
+    final parsed = VfsPath.parse(rawPath);
+    _enforceWriteAccess(parsed);
+    final policy = await resolvePolicy(rawPath, VfsOperation.write);
+    if (policy == ToolPolicy.deny) {
+      throw VfsException(
+        VfsErrorCode.policyBlocked,
+        'Écriture refusée par la politique de ce montage.',
+        path: parsed.normalized,
+      );
+    }
+    return switch (parsed.mountKind) {
+      VfsMountKind.node => _requireMount(
+          nodesMount,
+          'Nodes',
+          parsed.normalized,
+        ).writeBytes(parsed, bytes),
+      VfsMountKind.s3 => _requireMount(
+          s3Mount,
+          'S3',
+          parsed.normalized,
+        ).writeBytes(parsed, bytes),
+      VfsMountKind.workspace => workspace.writeBytes(parsed, bytes),
+      VfsMountKind.companion => throw _binaryUnsupported(parsed),
+    };
+  }
+
+  /// Téléverse le fichier local [localPath] vers [vfsPath] par blocs de 64 Ko.
+  ///
+  /// Retourne le nombre d'octets transférés.
+  Future<int> uploadFile(String localPath, String vfsPath) async {
+    final file = File(localPath);
+    if (!await file.exists()) {
+      throw VfsException(
+        VfsErrorCode.notFound,
+        'Fichier local introuvable : $localPath',
+        path: vfsPath,
+      );
+    }
+    final builder = BytesBuilder(copy: false);
+    RandomAccessFile? handle;
+    try {
+      handle = await file.open();
+      while (true) {
+        final chunk = await handle.read(_uploadChunkSize);
+        if (chunk.isEmpty) break;
+        builder.add(chunk);
+      }
+    } on FileSystemException catch (e) {
+      throw VfsException(
+        VfsErrorCode.unavailable,
+        'Lecture locale impossible ($localPath) : ${e.message}',
+        path: vfsPath,
+      );
+    } finally {
+      await handle?.close();
+    }
+    final bytes = builder.takeBytes();
+    await writeBytes(vfsPath, bytes);
+    return bytes.length;
+  }
+
+  static VfsException _binaryUnsupported(VfsPath path) => VfsException(
+        VfsErrorCode.unsupported,
+        'Ce montage n’accepte pas les fichiers binaires.',
+        path: path.normalized,
+      );
 
   Future<VfsEditResult> edit(
     String rawPath, {

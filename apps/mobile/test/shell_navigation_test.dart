@@ -24,6 +24,7 @@ import 'package:noklyr/main.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
+import 'package:noklyr/ui/features/editor/code_editor_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/onboarding/onboarding_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
@@ -230,6 +231,13 @@ void main() {
         expect(_appBarTitle('Réglages'), findsOneWidget);
         expect(find.text('Assistants'), findsOneWidget);
         expect(find.text('Clés & secrets'), findsOneWidget);
+        // L'index des réglages s'allonge (Projets…) : on déroule la liste
+        // avant d'exiger une entrée du bas.
+        await tester.scrollUntilVisible(
+          find.text('Runtimes sandbox'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Runtimes sandbox'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
@@ -268,11 +276,11 @@ void main() {
       await tester.tap(find.text('jour-1.md'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(WorkspaceFilePreviewView), findsOneWidget);
-      // Fichier court : il s'ouvre dans l'éditeur de code partagé.
-      expect(find.text('Lint / Formater'), findsOneWidget);
+      expect(find.byType(CodeEditorView), findsOneWidget);
+      // Fichier court : il s'ouvre dans l'éditeur plein écran.
+      expect(find.text('Lint'), findsOneWidget);
       final editor = tester.widget<TextField>(
-        find.byKey(const ValueKey('code-editor-field')),
+        find.byKey(const ValueKey('editor-field')),
       );
       expect(editor.controller!.text, contains('ligne 2 du plan'));
       expect(tester.takeException(), isNull);
