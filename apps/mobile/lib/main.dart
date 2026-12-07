@@ -33,6 +33,7 @@ import 'package:noklyr/data/services/visual_preview_service.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
+import 'package:noklyr/data/companion/companion_store.dart';
 import 'package:noklyr/data/vfs/mounts/companion_vfs_mount.dart';
 import 'package:noklyr/data/vfs/mounts/nodes_vfs_mount.dart';
 import 'package:noklyr/data/vfs/mounts/s3_vfs_mount.dart';
@@ -93,11 +94,17 @@ Future<void> main() async {
       miniGamesRepository: miniGamesRepository,
     ),
   );
+  // Compagnon PC : les PC appairés vivent dans le KV chiffré et alimentent le
+  // mount `/companion`. Sans provider, le mount est toujours vide — c'était le
+  // cas avant que `CompanionStore` n'existe.
+  final companionStore = CompanionStore(agentRepository: agentRepository);
   final noklyrVfs = NoklyrVfs(
     workspace: workspaceStore,
     s3Mount: S3VfsMount(storageRepository: storageRepository),
     nodesMount: NodesVfsMount(nodesRepository: nodesRepository),
-    companionMount: CompanionVfsMount(),
+    companionMount: CompanionVfsMount(
+      companionsProvider: companionStore.mountedCompanions,
+    ),
   );
 
   final onDeviceAi = OnDeviceAiService(agentRepository: agentRepository);
@@ -218,6 +225,7 @@ Future<void> main() async {
       apiConnectorsRepository: apiConnectorsRepository,
       sessionManager: sessionManager,
       vfs: noklyrVfs,
+      companionStore: companionStore,
       dynamicToolsRepository: dynamicToolsRepository,
       miniGamesRepository: miniGamesRepository,
       artifactsRepository: artifactsRepository,
@@ -260,6 +268,7 @@ class NoklyrApp extends StatelessWidget {
     this.skillsService,
     this.sandboxRuntimeManager,
     this.cockpitRepository,
+    this.companionStore,
     this.onboardingService,
     this.onboardingCompleted = false,
     this.skipSplash = false,
@@ -287,6 +296,7 @@ class NoklyrApp extends StatelessWidget {
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
   final CockpitRepository? cockpitRepository;
+  final CompanionStore? companionStore;
 
   /// Marqueur d'onboarding ; `null` désactive complètement l'écran d'accueil
   /// guidé (tests, builds embarqués).
@@ -338,6 +348,7 @@ class NoklyrApp extends StatelessWidget {
                   skillsService: skillsService,
                   sandboxRuntimeManager: sandboxRuntimeManager,
                   cockpitRepository: cockpitRepository,
+                  companionStore: companionStore,
                 ),
               ),
             ),

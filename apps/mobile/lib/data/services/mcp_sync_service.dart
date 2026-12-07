@@ -25,13 +25,26 @@ class ParsedPairingUri {
     if (uri.scheme != 'noklyr' || uri.host != 'pair') {
       throw const FormatException('Expected noklyr://pair?... URI');
     }
-    final ep = uri.queryParameters['ep'];
-    final pk = uri.queryParameters['pk'];
-    final tok = uri.queryParameters['tok'];
-    final v = int.tryParse(uri.queryParameters['v'] ?? '1') ?? 1;
+    final params = uri.queryParameters;
+    final ep = params['ep'];
+    final pk = params['pk'];
+    final tok = params['tok'];
+    final v = int.tryParse(params['v'] ?? '1') ?? 1;
 
     if (ep == null || ep.isEmpty || pk == null || pk.isEmpty || tok == null || tok.isEmpty) {
-      throw const FormatException('Missing ep, pk, or tok in pairing URI');
+      // Le schéma `noklyr://pair` sert à DEUX appairages : nœud MCP chiffré
+      // (`v/ep/pk/tok`) et compagnon PC (`h/p/t`). Un lien de compagnon collé
+      // ici ne doit pas produire un FormatException anglais incompréhensible.
+      final isCompanion =
+          (params['h'] ?? '').isNotEmpty && (params['t'] ?? '').isNotEmpty;
+      throw FormatException(
+        isCompanion
+            ? "C'est un lien de compagnon PC (noklyr://pair?h=…&p=…&t=…) : "
+                  'utilise Infra › Companion › « Appairer ». Cet écran-ci '
+                  'attend un lien de nœud MCP (noklyr://pair?v=1&ep=…&pk=…&tok=…).'
+            : 'Lien d’appairage incomplet : il doit contenir ep, pk et tok '
+                  '(lien fourni par le relais MCP).',
+      );
     }
 
     return ParsedPairingUri(

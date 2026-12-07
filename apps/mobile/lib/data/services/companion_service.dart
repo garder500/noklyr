@@ -133,6 +133,15 @@ class CompanionService {
       _badPairing("QR d'appairage invalide : ce n'est pas un lien noklyr://pair.");
     }
     final params = uri.queryParameters;
+    // Le schéma `noklyr://pair` est partagé avec l'appairage de nœud MCP
+    // (`v/ep/pk/tok`) : le dire clairement plutôt que « adresse absente ».
+    if ((params['ep'] ?? '').isNotEmpty &&
+        (params['pk'] ?? '').isNotEmpty) {
+      _badPairing(
+        "C'est un lien de nœud MCP (noklyr://pair?v=1&ep=…&pk=…&tok=…), pas "
+        'un appairage de compagnon PC. Utilise Vault › Nœuds MCP.',
+      );
+    }
     final host = (params['h'] ?? '').trim();
     final token = (params['t'] ?? '').trim();
     if (host.isEmpty) _badPairing("QR d'appairage incomplet : adresse du PC absente.");

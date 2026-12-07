@@ -23,6 +23,7 @@ import 'package:noklyr/ui/features/infra/views/infra_view.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/settings/views/settings_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
+import 'package:noklyr/data/companion/companion_store.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 import 'package:noklyr/ui/features/workspace/views/workspace_view.dart';
@@ -58,6 +59,7 @@ class NoklyrShell extends StatefulWidget {
     this.skillsService,
     this.sandboxRuntimeManager,
     this.cockpitRepository,
+    this.companionStore,
   });
 
   final ThemeController themeController;
@@ -84,6 +86,9 @@ class NoklyrShell extends StatefulWidget {
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
   final CockpitRepository? cockpitRepository;
+
+  /// Compagnon PC : appairage et liste des PC exposés (`Infra › Companion`).
+  final CompanionStore? companionStore;
 
   /// Index de l'onglet Agent : cible des triggers wake-word et des partages.
   static const int agentIndex = 0;
@@ -216,6 +221,8 @@ class _NoklyrShellState extends State<NoklyrShell> {
         sessionManager: widget.sessionManager,
         storageViewModel: widget.storageViewModel,
         vfs: widget.vfs,
+        companionStore: widget.companionStore,
+        mlKitToolsService: widget.mlKitToolsService,
       ),
       SettingsView(
         themeController: widget.themeController,
