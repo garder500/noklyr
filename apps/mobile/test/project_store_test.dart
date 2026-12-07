@@ -143,6 +143,24 @@ void main() {
       expect(value.updatedAt, DateTime.utc(2026, 1, 2, 3, 4, 5));
     });
 
+    test('la description saisie survit au rechargement', () async {
+      // `ProjectsTable` ne porte pas la description éditable : elle vit dans
+      // le KV et ne doit pas être écrasée par la ligne Cockpit.
+      // La ligne Cockpit porte déjà une description : c'est le cas où
+      // l'ancien code écrasait la saisie de l'utilisateur.
+      final project = await cockpitRepository.createProject(
+        name: 'Alpha',
+        description: 'Description cockpit',
+      );
+      final base = await store.getProject(project.id);
+      await store.saveProject(
+        base!.copyWith(description: 'Refonte du site vitrine'),
+      );
+
+      final reloaded = await store.getProject(project.id);
+      expect(reloaded!.description, 'Refonte du site vitrine');
+    });
+
     test('getProject renvoie null pour un identifiant inconnu', () async {
       expect(await store.getProject('inconnu'), isNull);
     });

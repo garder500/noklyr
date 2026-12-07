@@ -97,12 +97,13 @@ class ProjectStore {
       return created;
     }
     final config = _decode(raw, project);
-    // L'identité Cockpit fait foi (renommage, description).
-    return config.copyWith(
-      projectId: project.id,
-      name: project.name,
-      description: project.description,
-    );
+    // Le nom vient du Cockpit (seul champ renommable côté table) ; la
+    // DESCRIPTION vit dans le KV : `CockpitRepository` n'expose aucune mise à
+    // jour, donc l'écraser ici effacerait la saisie de l'utilisateur.
+    final described = (config.description ?? '').trim().isEmpty
+        ? config.copyWith(description: project.description)
+        : config;
+    return described.copyWith(projectId: project.id, name: project.name);
   }
 
   ProjectConfig _decode(String raw, NoklyrProject project) {
