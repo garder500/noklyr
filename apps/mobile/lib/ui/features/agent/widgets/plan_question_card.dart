@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -87,7 +88,10 @@ class _PlanQuestionCardState extends State<PlanQuestionCard> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'L’agent attend ta réponse',
+                    context.tr(
+                      'L’agent attend ta réponse',
+                      'Agent is waiting for your answer',
+                    ),
                     style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                         .copyWith(
                           color: sem.accent,
@@ -128,8 +132,11 @@ class _PlanQuestionCardState extends State<PlanQuestionCard> {
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: _isChoice
-                      ? 'Autre réponse (facultatif)'
-                      : 'Ta réponse…',
+                      ? context.tr(
+                          'Autre réponse (facultatif)',
+                          'Other answer (optional)',
+                        )
+                      : context.tr('Ta réponse…', 'Your answer…'),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -145,7 +152,10 @@ class _PlanQuestionCardState extends State<PlanQuestionCard> {
               children: [
                 if (_isMulti)
                   Text(
-                    '${_selected.length} sélectionnée${_selected.length > 1 ? 's' : ''}',
+                    context.tr(
+                      '${_selected.length} sélectionnée${_selected.length > 1 ? 's' : ''}',
+                      '${_selected.length} selected',
+                    ),
                     style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
                       color: cs.onSurfaceVariant,
                     ),
@@ -156,7 +166,7 @@ class _PlanQuestionCardState extends State<PlanQuestionCard> {
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: const Text('Répondre'),
+                  child: Text(context.tr('Répondre', 'Submit')),
                 ),
               ],
             ),
@@ -249,7 +259,7 @@ class PlanApproveBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Plan prêt',
+                    context.tr('Plan prêt', 'Plan ready'),
                     style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                         .copyWith(
                           color: sem.accent,
@@ -271,7 +281,9 @@ class PlanApproveBar extends StatelessWidget {
             FilledButton.icon(
               onPressed: busy ? null : onApprove,
               icon: const Icon(Icons.play_arrow, size: 16),
-              label: const Text('Approuver & Exécuter'),
+              label: Text(
+                context.tr('Approuver & Exécuter', 'Approve & Execute'),
+              ),
               style: FilledButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 textStyle: const TextStyle(fontSize: 12),

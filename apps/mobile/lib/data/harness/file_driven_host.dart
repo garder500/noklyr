@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show Brightness;
 import 'package:noklyr/data/harness/code_mode/code_mode_host.dart';
 import 'package:noklyr/data/harness/code_mode/code_sandbox.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
+import 'package:noklyr/data/projects/project_config.dart';
 import 'package:noklyr/data/sandbox/sandbox_service.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
 import 'package:noklyr/data/services/visual_preview_service.dart';
@@ -81,24 +82,31 @@ class FileDrivenToolHost implements ContextualToolHost {
 
   static const Set<String> _keptInnerToolNames = {
     'invoke_script',
+    'noklyr_extension_install_deps',
+    'noklyr_extension_list',
     'noklyr_list_nodes',
     'noklyr_preview_render',
     'noklyr_s3_presign_url',
     'noklyr_ssh_exec',
     'noklyr_ssh_exec_readonly',
     'noklyr_ssh_probe_metrics',
-    'noklyr_web_fetch',
-    'noklyr_web_search',
+    'sandbox_install_package',
+    'sandbox_list_packages',
+    'sandbox_remove_package',
+    'web_scrape',
+    'web_search',
   };
 
   static const Set<String> _readOnlyInnerTools = {
+    'noklyr_extension_list',
     'noklyr_list_nodes',
     'noklyr_preview_render',
     'noklyr_s3_presign_url',
     'noklyr_ssh_exec_readonly',
     'noklyr_ssh_probe_metrics',
-    'noklyr_web_fetch',
-    'noklyr_web_search',
+    'sandbox_list_packages',
+    'web_scrape',
+    'web_search',
   };
 
   static final List<HarnessToolDefinition> _fsTools = [
@@ -423,9 +431,38 @@ Quand une décision te manque, appelle `ask_user` (une seule question par tour, 
   @override
   List<String> get issues => inner.issues;
 
+  LocalToolsRegistry? _resolveRegistry() {
+    ToolHost cur = inner;
+    for (var i = 0; i < 4; i++) {
+      if (cur is LocalToolsHost) return cur.registry;
+      if (cur is CodeModeToolHost) {
+        cur = cur.inner;
+        continue;
+      }
+      if (cur is FileDrivenToolHost) {
+        cur = cur.inner;
+        continue;
+      }
+      break;
+    }
+    return null;
+  }
+
+  Future<ProjectConfig?> _activeProjectConfig() async =>
+      _resolveRegistry()?.resolveActiveProject();
+
+  bool _isAllowedByProject(ProjectConfig? project, HarnessToolDefinition tool) {
+    if (project == null || project.disabledNativeToolGroups.isEmpty) {
+      return true;
+    }
+    return project.allowsNativeTool(tool.name, source: tool.source);
+  }
+
   @override
   Future<List<HarnessToolDefinition>> catalog(AgentEndpoint endpoint) async {
+    if (!endpoint.enableTools) return const [];
     final innerTools = await inner.catalog(endpoint);
+    final project = await _activeProjectConfig();
     if (!_isFileDriven(endpoint)) {
       // Code Mode : le catalogue EXPOSÉ reste strictement `execute_code` +
       // `search_tools` (prompt caching) ; les `fs_*` y arrivent par le SDK JS
@@ -433,22 +470,30 @@ Quand une décision te manque, appelle `ask_user` (une seule question par tour, 
       if (endpoint.usesCodeMode) return innerTools;
       // Classic : une seule API fichiers, `fs_*` en plus des outils métier.
       // Le tri alphabétique stabilise le préfixe de prompt caching.
-      final merged = <HarnessToolDefinition>[...innerTools, ..._fsTools];
+      final merged = <HarnessToolDefinition>[
+        ...innerTools,
+        for (final fs in _fsTools)
+          if (_isAllowedByProject(project, fs)) fs,
+      ];
       merged.sort((a, b) => a.name.compareTo(b.name));
       return merged;
     }
 
     final plan = _planMode;
     final selected = <HarnessToolDefinition>[
-      ..._fsTools,
+      for (final fs in _fsTools)
+        if (_isAllowedByProject(project, fs)) fs,
       // Sandbox tools stay visible in Plan Mode but always resolve to DENY:
       // the model gets an explicit policy refusal instead of a confusing
       // "tool not enabled" (and the Timeline shows a typed `denied`).
-      if (sandboxService != null) ..._sandboxTools,
+      if (sandboxService != null)
+        for (final st in _sandboxTools)
+          if (_isAllowedByProject(project, st)) st,
       for (final tool in innerTools)
-        if (plan
-            ? _readOnlyInnerTools.contains(tool.name)
-            : _shouldExposeInnerTool(tool))
+        if ((plan
+                ? _readOnlyInnerTools.contains(tool.name)
+                : _shouldExposeInnerTool(tool)) &&
+            _isAllowedByProject(project, tool))
           tool,
       if (plan) _askUserTool,
     ];
@@ -459,6 +504,7 @@ Quand une décision te manque, appelle `ask_user` (une seule question par tour, 
 
   @override
   Future<String?> systemPromptSuffix(AgentEndpoint endpoint) async {
+    if (!endpoint.enableTools) return null;
     if (!_isFileDriven(endpoint)) {
       return inner.systemPromptSuffix(endpoint);
     }
@@ -467,13 +513,15 @@ Quand une décision te manque, appelle `ask_user` (une seule question par tour, 
 Everything in Noklyr is exposed as files under one unified VFS:
 - `/SOUL.md`, `/MEMORY.md`: your core system identity & persistent memory.
 - `/skills/<name>/SKILL.md`: reusable skill playbooks.
+- `/extensions/<slug>/`: modular extensions (`manifest.json`, `tools/`, `SKILL.md`, `ui/`, `data/`).
 - `/plans/`, `/projects/`, `/minigames/`, `/artifacts/`: local workspace files.
 - `/s3/<profile>/<bucket>/<key>`: S3 accounts (use `fs_ls` on `/s3/<profile>` to discover buckets).
 - `/nodes/<node>/<path>`: remote SSH node filesystems.
 - `/companion/<pc>/<project>/<path>`: paired desktop workspaces.
 
 Use `fs_ls`, `fs_glob`, `fs_grep`, `fs_read`, `fs_write`, `fs_edit`, and `fs_delete` before resorting to shell execution. Read files before editing them.
-When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`, `sh`, `ssh`, `companion`) or `sandbox_test_ui` (headless WebView with async steps, console logs, and visual screenshot feedback).''';
+For web access from the app (search, HTTP JSON/APIs, or webpage scraping), use `web_search` and `web_scrape` directly (`sandbox_exec` `js` and `python` are intentionally offline; install offline packages via `sandbox_install_package` and inspect installed ones with `sandbox_list_packages`).
+When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`, `sh`, `ssh`, `companion`) or `sandbox_test_ui` (headless WebView supporting `/projects/`, `/minigames/`, `/extensions/`, `/artifacts/`). Use `noklyr_extension_list` and `noklyr_extension_install_deps` to inspect extensions and install their dependencies.''';
     return _planMode ? '$base\n\n$_planModeSuffix' : base;
   }
 
@@ -483,6 +531,11 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     HarnessToolDefinition tool,
     Map<String, dynamic> arguments,
   ) async {
+    if (!endpoint.enableTools) return EffectiveToolDecision.deny;
+    final project = await _activeProjectConfig();
+    if (!_isAllowedByProject(project, tool)) {
+      return EffectiveToolDecision.deny;
+    }
     if (tool.name == _askUserTool.name) {
       return _planMode && questionSink != null
           ? EffectiveToolDecision.allow
@@ -492,6 +545,23 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     // VFS, donc le verrou Plan Mode s'applique aussi hors File-Driven.
     if (_fsToolNames.contains(tool.name)) {
       final target = _policyTargetFor(tool.name, arguments);
+      if (project != null && project.disabledNativeToolGroups.isNotEmpty) {
+        final rawPath = target.path;
+        if ((rawPath.startsWith('/companion') &&
+                project.disabledNativeToolGroups.contains(
+                  NativeToolGroup.companion,
+                )) ||
+            (rawPath.startsWith('/s3') &&
+                project.disabledNativeToolGroups.contains(
+                  NativeToolGroup.s3,
+                )) ||
+            (rawPath.startsWith('/nodes') &&
+                project.disabledNativeToolGroups.contains(
+                  NativeToolGroup.ssh,
+                ))) {
+          return EffectiveToolDecision.deny;
+        }
+      }
       ToolPolicy granular;
       try {
         granular = await vfs.resolvePolicy(target.path, target.op);
@@ -511,6 +581,14 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     }
 
     if (sandboxService != null && _sandboxToolNames.contains(tool.name)) {
+      final runtime = arguments['runtime']?.toString().trim().toLowerCase();
+      if (runtime == 'companion' &&
+          project != null &&
+          project.disabledNativeToolGroups.contains(
+            NativeToolGroup.companion,
+          )) {
+        return EffectiveToolDecision.deny;
+      }
       final granular = await _resolveSandboxPolicy(tool.name, arguments);
       return _mapPolicy(endpoint.executionMode, granular);
     }

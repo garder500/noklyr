@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// Displays a TOFU first-seen host key confirmation dialog.
@@ -14,13 +15,16 @@ Future<bool> showTofuFirstSeenDialog(
     builder: (ctx) {
       final cs = Theme.of(ctx).colorScheme;
       return AlertDialog(
-        title: const Text('Verify SSH Host Key'),
+        title: Text(ctx.tr('Vérifier la clé SSH', 'Verify SSH Host Key')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'First connection to ${info.host}. Confirm this ${info.keyType} fingerprint to trust future connections (TOFU):',
+              ctx.tr(
+                'Première connexion à ${info.host}. Confirmez cette empreinte ${info.keyType} pour faire confiance aux prochaines connexions (TOFU) :',
+                'First connection to ${info.host}. Confirm this ${info.keyType} fingerprint to trust future connections (TOFU):',
+              ),
               style: Theme.of(ctx)
                   .textTheme
                   .bodySmall
@@ -45,11 +49,11 @@ Future<bool> showTofuFirstSeenDialog(
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Trust & Connect'),
+            child: Text(ctx.tr('Approuver et connecter', 'Trust & Connect')),
           ),
         ],
       );
@@ -74,7 +78,11 @@ Future<bool> showTofuMismatchDialog(
           children: [
             Icon(Icons.warning_amber_rounded, color: cs.error, size: 22),
             const SizedBox(width: 8),
-            const Expanded(child: Text('Host Key Mismatch')),
+            Expanded(
+              child: Text(
+                ctx.tr('Clé hôte modifiée', 'Host Key Mismatch'),
+              ),
+            ),
           ],
         ),
         content: Column(
@@ -82,7 +90,10 @@ Future<bool> showTofuMismatchDialog(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'The SSH host key for ${info.host} has changed! Connection was blocked to protect against a MITM attack (or server reinstall).',
+              ctx.tr(
+                'La clé SSH de ${info.host} a changé ! La connexion a été bloquée pour protéger contre une attaque MITM (ou une réinstallation serveur).',
+                'The SSH host key for ${info.host} has changed! Connection was blocked to protect against a MITM attack (or server reinstall).',
+              ),
               style: Theme.of(ctx)
                   .textTheme
                   .bodySmall
@@ -101,7 +112,7 @@ Future<bool> showTofuMismatchDialog(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Expected:',
+                    ctx.tr('Attendue :', 'Expected:'),
                     style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
                   ),
                   SelectableText(
@@ -110,7 +121,7 @@ Future<bool> showTofuMismatchDialog(
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Received:',
+                    ctx.tr('Reçue :', 'Received:'),
                     style: NoklyrTheme.monoStyle(ctx, fontSize: 10)
                         .copyWith(color: cs.error),
                   ),
@@ -127,12 +138,12 @@ Future<bool> showTofuMismatchDialog(
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Abort'),
+            child: Text(ctx.tr('Abandonner', 'Abort')),
           ),
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
-              'Replace Key',
+              ctx.tr('Remplacer la clé', 'Replace Key'),
               style: TextStyle(color: cs.error),
             ),
           ),

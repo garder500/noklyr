@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/projects/project_config.dart';
+import 'package:noklyr/data/projects/project_store.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
 import 'package:noklyr/data/services/agent_preferences.dart';
@@ -105,7 +108,7 @@ void main() {
     await tester.tap(find.byKey(const Key('composer-context')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Save'), findsWidgets);
+    expect(find.text('Enregistrer'), findsWidgets);
   });
 
   testWidgets('le + du composer ouvre la feuille et applique le mode choisi', (
@@ -124,9 +127,70 @@ void main() {
 
     await tester.tap(find.byKey(const Key('composer-plus')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ask').last);
+    await tester.tap(find.text('Demander').last);
     await tester.pumpAndSettle();
 
     expect(vm.selectedEndpoint!.executionMode, isNot(before));
   });
+
+  testWidgets(
+    'sur 360dp avec un projet actif, assistant + projet + jauge tiennent sans overflow',
+    (tester) async {
+      final cockpitRepo = CockpitRepository(database: db);
+      final projectStore = ProjectStore(
+        agentRepository: repo,
+        cockpitRepository: cockpitRepo,
+      );
+      final registry = LocalToolsRegistry(
+        nodesRepository: NodesRepository(database: db),
+        storageRepository: StorageRepository(database: db),
+        agentRepository: repo,
+        cockpitRepository: cockpitRepo,
+        projectStore: projectStore,
+      );
+      final vmWithProjects = AgentViewModel(
+        repository: repo,
+        toolsRegistry: registry,
+        preferences: _FakePreferences(),
+      );
+      addTearDown(vmWithProjects.dispose);
+      await vmWithProjects.initialize();
+
+      final proj = await cockpitRepo.createProject(name: 'Ketsuna');
+      await projectStore.saveProject(ProjectConfig.forProject(proj));
+      await projectStore.setActiveProject(proj.id);
+
+      await vmWithProjects.addEndpoint(
+        label: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        kind: AgentBackendKind.openAiCompatible,
+        model: 'deepseek-chat',
+      );
+      await tester.pumpAndSettle();
+
+      final conv = vmWithProjects.selectedConversation!;
+      await repo.updateConversation(conv.copyWith(contextPromptTokens: 8600));
+      await vmWithProjects.selectEndpoint(vmWithProjects.selectedEndpoint!.id);
+
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: NoklyrTheme.dark(),
+          home: AgentView(viewModel: vmWithProjects),
+        ),
+      );
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('DeepSeek'), findsOneWidget);
+      expect(find.text('Ketsuna'), findsOneWidget);
+      expect(find.byKey(const Key('agent-header-context')), findsOneWidget);
+    },
+  );
 }

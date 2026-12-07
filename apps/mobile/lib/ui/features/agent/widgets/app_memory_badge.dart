@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// Live app memory (model included) vs free device RAM, polled every 2 s.
@@ -84,29 +85,38 @@ class _AppMemoryBadgeState extends State<AppMemoryBadge> {
           ),
         );
         return AlertDialog(
-          title: const Text('App memory'),
+          title: Text(ctx.tr('Mémoire de l’app', 'App memory')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              row('App total (PSS)', _fmt(_d('appPssMb'))),
-              row('Peak this session', _fmt(_peakPss)),
-              row('App private dirty', _fmt(_d('appPrivateDirtyMb'))),
-              row('Native heap', _fmt(_d('nativeHeapMb'))),
-              row('Java heap', _fmt(_d('javaHeapMb'))),
+              row(ctx.tr('Total app (PSS)', 'App total (PSS)'), _fmt(_d('appPssMb'))),
+              row(ctx.tr('Pic sur la session', 'Peak this session'), _fmt(_peakPss)),
+              row(ctx.tr('Mémoire privée (app)', 'App private dirty'), _fmt(_d('appPrivateDirtyMb'))),
+              row(ctx.tr('Tas natif (C++)', 'Native heap'), _fmt(_d('nativeHeapMb'))),
+              row(ctx.tr('Tas Java', 'Java heap'), _fmt(_d('javaHeapMb'))),
               const Divider(),
-              row('Model loaded', i['modelLoaded'] == true ? 'yes' : 'no'),
+              row(
+                ctx.tr('Modèle chargé', 'Model loaded'),
+                i['modelLoaded'] == true ? ctx.tr('oui', 'yes') : ctx.tr('non', 'no'),
+              ),
               if (i['modelFile'] != null)
                 row(i['modelFile'].toString(), _fmt(_d('modelFileMb'))),
               const Divider(),
-              row('Device free', _fmt(_d('deviceAvailMb'))),
-              row('Device total', _fmt(_d('deviceTotalMb'))),
-              row('Low-memory threshold', _fmt(_d('lowMemoryThresholdMb'))),
-              row('Android low memory', i['lowMemory'] == true ? 'YES' : 'no'),
+              row(ctx.tr('RAM libre appareil', 'Device free'), _fmt(_d('deviceAvailMb'))),
+              row(ctx.tr('RAM totale appareil', 'Device total'), _fmt(_d('deviceTotalMb'))),
+              row(ctx.tr('Seuil mémoire faible', 'Low-memory threshold'), _fmt(_d('lowMemoryThresholdMb'))),
+              row(
+                ctx.tr('Mémoire faible Android', 'Android low memory'),
+                i['lowMemory'] == true ? ctx.tr('OUI', 'YES') : ctx.tr('non', 'no'),
+              ),
               const SizedBox(height: 8),
               Text(
-                'PSS counts the model pages actually in RAM (weights are '
-                'memory-mapped, so it can stay below the file size). Android '
-                'starts killing apps when free RAM nears the threshold.',
+                ctx.tr(
+                  'PSS mesure les pages du modèle réellement en RAM (les poids sont mappés sur fichier, donc souvent sous la taille du fichier). Android tue les apps quand la RAM libre approche le seuil.',
+                  'PSS counts the model pages actually in RAM (weights are '
+                      'memory-mapped, so it can stay below the file size). Android '
+                      'starts killing apps when free RAM nears the threshold.',
+                ),
                 style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
               ),
             ],
@@ -134,8 +144,10 @@ class _AppMemoryBadgeState extends State<AppMemoryBadge> {
     return InkWell(
       onTap: _showDetails,
       child: Text(
-        'RAM app:${_fmt(_d('appPssMb'))} · peak:${_fmt(_peakPss)} · free:${_fmt(_d('deviceAvailMb'))}'
-        '${_info?['modelLoaded'] == true ? ' · model' : ''}',
+        '${context.tr('RAM', 'RAM')} app:${_fmt(_d('appPssMb'))} · '
+        '${context.tr('pic', 'peak')}:${_fmt(_peakPss)} · '
+        '${context.tr('libre', 'free')}:${_fmt(_d('deviceAvailMb'))}'
+        '${_info?['modelLoaded'] == true ? context.tr(' · modèle', ' · model') : ''}',
         style: NoklyrTheme.monoStyle(
           context,
           fontSize: 10,

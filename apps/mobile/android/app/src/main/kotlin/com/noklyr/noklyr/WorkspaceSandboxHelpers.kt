@@ -248,7 +248,7 @@ class WorkspaceFsBridge(
                 return forbiddenResponse(403, "Forbidden")
             }
             val subSegs = cleanSubfolder.split('/').filter { it.isNotEmpty() }
-            val allowedPrefix = (subSegs.size >= 2 && (subSegs[0] == "minigames" || subSegs[0] == "projects")) ||
+            val allowedPrefix = (subSegs.size >= 2 && (subSegs[0] == "minigames" || subSegs[0] == "projects" || subSegs[0] == "extensions")) ||
                 (subSegs.isNotEmpty() && subSegs[0] == "artifacts")
             if (!allowedPrefix) {
                 return forbiddenResponse(403, "Forbidden")
@@ -363,7 +363,7 @@ class WorkspaceFsBridge(
                 "jpg", "jpeg" -> "image/jpeg" to null
                 "webp" -> "image/webp" to null
                 "wasm" -> "application/wasm" to null
-                "zip" -> "application/zip" to null
+                "zip", "whl" -> "application/zip" to null
                 "txt", "md", "yaml", "yml", "csv" -> "text/plain" to "utf-8"
                 else -> "application/octet-stream" to null
             }

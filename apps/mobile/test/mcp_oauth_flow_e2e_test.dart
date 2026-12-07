@@ -30,6 +30,7 @@ void main() {
   var mcpHits = 0;
   var unauthorizedHits = 0;
   final paths = <String>[];
+  final mcpMethods = <String>[];
 
   Future<void> serveMcp(HttpRequest request, String body) async {
     final authorization = request.headers.value(
@@ -49,6 +50,7 @@ void main() {
     mcpHits++;
     final payload = jsonDecode(body) as Map<String, dynamic>;
     final method = payload['method'];
+    if (method != null) mcpMethods.add(method.toString());
     if (method == 'notifications/initialized') {
       request.response.statusCode = 202;
       await request.response.close();
@@ -153,6 +155,7 @@ void main() {
     mcpHits = 0;
     unauthorizedHits = 0;
     paths.clear();
+    mcpMethods.clear();
     server.listen(serve);
   });
 
@@ -199,15 +202,27 @@ void main() {
       expect(stored.oauth!.scopes, <String>['read:bots', 'write:commands']);
 
       final client = ExternalMcpClient(oauth: session);
+      final probed = await client.probeServer(
+        url: stored.url,
+        existingServer: stored,
+      );
+      expect(probed.requiresAuth, isFalse);
+      expect(probed.tools.single['name'], 'echo');
+
       final tools = await client.discoverTools(stored);
       expect(tools.single['name'], 'echo');
 
+      mcpMethods.clear();
       final output = await client.callTool(
         stored,
         toolName: 'echo',
         arguments: <String, dynamic>{'text': 'bonjour'},
       );
       expect(output, 'echo: bonjour');
+      expect(
+        mcpMethods,
+        containsAllInOrder(['initialize', 'notifications/initialized', 'tools/call']),
+      );
 
       // The Bearer was accepted on every call: a missing header would have
       // produced at least one 401 here.
@@ -216,4 +231,23 @@ void main() {
       expect(tokenHits, 1);
     },
   );
+
+  test('SSE parser selects matching response id over server notifications', () {
+    const sse = '''
+event: message
+data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1}}
+
+event: message
+data: {"jsonrpc":"2.0","id":42,"result":{"tools":[{"name":"ping"}]}}
+
+event: message
+data: {"jsonrpc":"2.0","method":"notifications/message","params":{"data":"done"}}
+''';
+    final decoded = ExternalMcpClient.extractJsonRpcPayload(sse, expectedId: 42);
+    expect(decoded['id'], 42);
+    expect((decoded['result'] as Map)['tools'], hasLength(1));
+
+    final fallback = ExternalMcpClient.extractJsonRpcPayload(sse);
+    expect((fallback['result'] as Map)['tools'], hasLength(1));
+  });
 }

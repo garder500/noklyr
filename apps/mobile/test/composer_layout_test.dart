@@ -57,10 +57,17 @@ void main() {
     expect(find.text('Auto'), findsNothing);
     expect(find.text('File'), findsNothing);
 
-    // `+`, le champ et l'envoi partagent la même ligne.
+    // `+`, le champ, le micro et l'envoi partagent le même centre vertical.
     final plusDy = tester.getCenter(find.byKey(const Key('composer-plus'))).dy;
+    final fieldDy = tester.getCenter(find.byType(TextField)).dy;
+    final voiceDy = tester.getCenter(find.byKey(const Key('composer-voice'))).dy;
     final sendDy = tester.getCenter(find.byKey(const Key('composer-send'))).dy;
-    expect((plusDy - sendDy).abs(), lessThan(6));
+    expect((plusDy - fieldDy).abs(), lessThanOrEqualTo(2));
+    expect((plusDy - voiceDy).abs(), lessThanOrEqualTo(2));
+    expect((plusDy - sendDy).abs(), lessThanOrEqualTo(2));
+
+    final fieldWidget = tester.widget<TextField>(find.byType(TextField));
+    expect(fieldWidget.decoration?.filled, isFalse);
 
     final rect = tester.getRect(find.byType(DockedAgentComposer));
     expect(rect.left, greaterThanOrEqualTo(0));

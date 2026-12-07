@@ -1,5 +1,7 @@
+import 'package:flutter/widgets.dart';
 import 'package:noklyr/data/services/ai_gateway_urls.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_controller.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_providers.dart';
@@ -17,18 +19,23 @@ class AgentEndpointSaveException implements Exception {
 
 /// Persists the form as a new assistant, or updates the one being edited.
 /// Throws [AgentEndpointSaveException] for invalid Cloudflare / on-device
-/// setups so the screen can show a French error banner.
+/// setups so the screen can show a localized error banner.
 Future<AgentEndpoint?> saveAgentEndpoint({
   required AgentEndpointFormController form,
   required AgentViewModel viewModel,
   int? contextWindow,
+  BuildContext? context,
 }) async {
   var baseUrl = form.url.text.trim();
   final rawModel = form.model.text.trim();
   String? modelId = rawModel.isEmpty ? null : rawModel;
   if (form.isLocal && baseUrl.isEmpty) {
-    throw const AgentEndpointSaveException(
-      'Choisissez un modèle embarqué ou téléchargez-en un.',
+    throw AgentEndpointSaveException(
+      context?.tr(
+            'Choisissez un modèle embarqué ou téléchargez-en un.',
+            'Choose an on-device model or download one.',
+          ) ??
+          'Choisissez un modèle embarqué ou téléchargez-en un.',
     );
   }
   if (form.provider.usesCloudflare) {
@@ -40,8 +47,13 @@ Future<AgentEndpoint?> saveAgentEndpoint({
       );
       modelId = cloudflareModelId(form.route, form.model.text);
     } on ArgumentError catch (e) {
+      final err = e.message ?? e;
       throw AgentEndpointSaveException(
-        'Configuration Cloudflare invalide : ${e.message ?? e}',
+        context?.tr(
+              'Configuration Cloudflare invalide : $err',
+              'Invalid Cloudflare configuration: $err',
+            ) ??
+            'Configuration Cloudflare invalide : $err',
       );
     }
   }
@@ -85,6 +97,7 @@ Future<AgentEndpoint?> saveAgentEndpoint({
           : visionEndpointId,
       visionModel: visionModelText.isEmpty ? null : visionModelText,
       enableVisualPreview: form.enableVisualPreview,
+      enableTools: form.enableTools,
     );
   }
   final key = form.apiKey.text.trim();
@@ -119,5 +132,6 @@ Future<AgentEndpoint?> saveAgentEndpoint({
     visionModel: visionModelText,
     clearVisionModel: visionModelText.isEmpty,
     enableVisualPreview: form.enableVisualPreview,
+    enableTools: form.enableTools,
   );
 }

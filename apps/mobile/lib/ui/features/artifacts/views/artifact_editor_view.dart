@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -140,16 +141,24 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isEditing ? 'Modifier l’artifact' : 'Nouvel artifact'),
+        title: Text(
+          _isEditing
+              ? context.tr('Modifier l’artifact', 'Edit artifact')
+              : context.tr('Nouvel artifact', 'New artifact'),
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
               key: const Key('artifact-editor-save'),
               onPressed: _saving ? null : _save,
-              child: Text(_saving
-                  ? '…'
-                  : (_isEditing ? 'Enregistrer' : 'Créer')),
+              child: Text(
+                _saving
+                    ? '…'
+                    : (_isEditing
+                        ? context.l10n.actionSave
+                        : context.l10n.actionCreate),
+              ),
             ),
           ),
         ],
@@ -168,7 +177,7 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
               const SizedBox(height: 12),
             ],
             if (!_scopeLocked) ...[
-              const NoklyrSectionHeader(title: 'Portée'),
+              NoklyrSectionHeader(title: context.tr('Portée', 'Scope')),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -192,8 +201,14 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
               const SizedBox(height: 6),
               Text(
                 _scope == ArtifactScope.global
-                    ? 'Accessible partout (Mini-Jeux via @global/…, Cockpit et Agent).'
-                    : 'Stocké dans l’espace Agent manuel.',
+                    ? context.tr(
+                        'Accessible partout (Mini-Jeux via @global/…, Cockpit et Agent).',
+                        'Accessible everywhere (Mini-Games via @global/…, Cockpit and Agent).',
+                      )
+                    : context.tr(
+                        'Stocké dans l’espace Agent manuel.',
+                        'Stored in the manual Agent space.',
+                      ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),
@@ -235,8 +250,11 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
                 onChanged: (_) => setState(() {}),
                 style: NoklyrTheme.monoStyle(context, fontSize: 12),
                 decoration: InputDecoration(
-                  labelText: 'Nom / chemin',
-                  hintText: 'ex: icons/shield.svg ou notes/brief.md',
+                  labelText: context.tr('Nom / chemin', 'Name / path'),
+                  hintText: context.tr(
+                    'ex: icons/shield.svg ou notes/brief.md',
+                    'e.g. icons/shield.svg or notes/brief.md',
+                  ),
                   suffixText: _detectedMime(),
                 ),
               ),
@@ -264,8 +282,8 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
               key: const Key('artifact-editor-title'),
               controller: _titleCtrl,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Titre (optionnel)',
+              decoration: InputDecoration(
+                labelText: context.tr('Titre (optionnel)', 'Title (optional)'),
               ),
             ),
             const SizedBox(height: 12),
@@ -273,12 +291,15 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
               key: const Key('artifact-editor-desc'),
               controller: _descCtrl,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Description (optionnelle)',
+              decoration: InputDecoration(
+                labelText: context.tr(
+                  'Description (optionnelle)',
+                  'Description (optional)',
+                ),
               ),
             ),
             const SizedBox(height: 14),
-            const NoklyrSectionHeader(title: 'Contenu'),
+            NoklyrSectionHeader(title: context.tr('Contenu', 'Content')),
             TextField(
               key: const Key('artifact-editor-content'),
               controller: _contentCtrl,
@@ -289,8 +310,11 @@ class _ArtifactEditorViewState extends State<ArtifactEditorView> {
               style: NoklyrTheme.monoStyle(context, fontSize: 12).copyWith(
                 height: 1.45,
               ),
-              decoration: const InputDecoration(
-                hintText: '<svg …> ou Markdown / JSON / HTML…',
+              decoration: InputDecoration(
+                hintText: context.tr(
+                  '<svg …> ou Markdown / JSON / HTML…',
+                  '<svg …> or Markdown / JSON / HTML…',
+                ),
                 alignLabelWithHint: true,
               ),
             ),

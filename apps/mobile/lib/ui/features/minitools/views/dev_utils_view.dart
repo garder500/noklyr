@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 
@@ -83,7 +84,7 @@ class _DevUtilsViewState extends State<DevUtilsView> {
         _codecOut = const JsonEncoder.withIndent('  ').convert(decoded);
       });
     } catch (e) {
-      setState(() => _error = 'Invalid JSON: $e');
+      setState(() => _error = context.tr('JSON invalide : $e', 'Invalid JSON: $e'));
     }
   }
 
@@ -91,7 +92,9 @@ class _DevUtilsViewState extends State<DevUtilsView> {
     setState(() => _error = null);
     try {
       final parts = _codecInCtrl.text.trim().split('.');
-      if (parts.length < 2) throw const FormatException('Not a JWT');
+      if (parts.length < 2) {
+        throw FormatException(context.tr('Ce n’est pas un JWT', 'Not a JWT'));
+      }
       String decodePart(String p) {
         final norm = base64Url.normalize(p);
         return utf8.decode(base64Url.decode(norm));
@@ -106,7 +109,7 @@ class _DevUtilsViewState extends State<DevUtilsView> {
         });
       });
     } catch (e) {
-      setState(() => _error = 'Invalid JWT: $e');
+      setState(() => _error = context.tr('JWT invalide : $e', 'Invalid JWT: $e'));
     }
   }
 
@@ -123,16 +126,18 @@ class _DevUtilsViewState extends State<DevUtilsView> {
       final norm = base64.normalize(_codecInCtrl.text.trim());
       setState(() => _codecOut = utf8.decode(base64Decode(norm)));
     } catch (e) {
-      setState(() => _error = 'Invalid Base64: $e');
+      setState(
+        () => _error = context.tr('Base64 invalide : $e', 'Invalid Base64: $e'),
+      );
     }
   }
 
   void _copy(String s) {
     Clipboard.setData(ClipboardData(text: s));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Copied'),
-        duration: Duration(milliseconds: 1000),
+      SnackBar(
+        content: Text(context.l10n.actionCopied),
+        duration: const Duration(milliseconds: 1000),
       ),
     );
   }
@@ -142,7 +147,11 @@ class _DevUtilsViewState extends State<DevUtilsView> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dev & Smart Utilities')),
+      appBar: AppBar(
+        title: Text(
+          context.tr('Utilitaires Dev & IA', 'Dev & Smart Utilities'),
+        ),
+      ),
       body: SafeArea(
         top: false,
         child: ListView(
@@ -150,16 +159,16 @@ class _DevUtilsViewState extends State<DevUtilsView> {
           children: [
             SegmentedButton<_DevUtilTab>(
               showSelectedIcon: false,
-              segments: const [
+              segments: [
                 ButtonSegment(
                   value: _DevUtilTab.entities,
-                  label: Text('Entities', maxLines: 1),
+                  label: Text(context.tr('Entités', 'Entities'), maxLines: 1),
                 ),
-                ButtonSegment(
+                const ButtonSegment(
                   value: _DevUtilTab.codec,
                   label: Text('JSON/JWT', maxLines: 1),
                 ),
-                ButtonSegment(
+                const ButtonSegment(
                   value: _DevUtilTab.regex,
                   label: Text('Regex', maxLines: 1),
                 ),
@@ -182,16 +191,30 @@ class _DevUtilsViewState extends State<DevUtilsView> {
               TextField(
                 controller: _entityCtrl,
                 maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Paste text (emails, URLs, dates, IBANs, phones)',
-                  hintText: 'Meeting tomorrow at 14:30 — see https://noklyr.dev',
+                decoration: InputDecoration(
+                  labelText: context.tr(
+                    'Collez du texte (e-mails, URL, dates, IBAN, téléphones)',
+                    'Paste text (emails, URLs, dates, IBANs, phones)',
+                  ),
+                  hintText: context.tr(
+                    'Réunion demain à 14:30 — voir https://noklyr.dev',
+                    'Meeting tomorrow at 14:30 — see https://noklyr.dev',
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
               FilledButton(
                 onPressed: _extracting ? null : _runEntityExtraction,
                 child: Text(
-                  _extracting ? 'Extracting locally...' : 'Extract Entities (ML Kit)',
+                  _extracting
+                      ? context.tr(
+                          'Extraction locale…',
+                          'Extracting locally...',
+                        )
+                      : context.tr(
+                          'Extraire les entités (ML Kit)',
+                          'Extract Entities (ML Kit)',
+                        ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -245,8 +268,11 @@ class _DevUtilsViewState extends State<DevUtilsView> {
                 maxLines: 5,
                 style: NoklyrTheme.monoStyle(context, fontSize: 11.5)
                     .copyWith(color: cs.onSurface),
-                decoration: const InputDecoration(
-                  labelText: 'Input (JSON, JWT, or Base64)',
+                decoration: InputDecoration(
+                  labelText: context.tr(
+                    'Entrée (JSON, JWT ou Base64)',
+                    'Input (JSON, JWT, or Base64)',
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -256,19 +282,19 @@ class _DevUtilsViewState extends State<DevUtilsView> {
                 children: [
                   OutlinedButton(
                     onPressed: _prettyJson,
-                    child: const Text('JSON Pretty'),
+                    child: Text(context.tr('Formater JSON', 'JSON Pretty')),
                   ),
                   OutlinedButton(
                     onPressed: _decodeJwt,
-                    child: const Text('Decode JWT'),
+                    child: Text(context.tr('Décoder JWT', 'Decode JWT')),
                   ),
                   OutlinedButton(
                     onPressed: _base64Encode,
-                    child: const Text('B64 Encode'),
+                    child: Text(context.tr('Encoder B64', 'B64 Encode')),
                   ),
                   OutlinedButton(
                     onPressed: _base64Decode,
-                    child: const Text('B64 Decode'),
+                    child: Text(context.tr('Décoder B64', 'B64 Decode')),
                   ),
                 ],
               ),
@@ -288,7 +314,7 @@ class _DevUtilsViewState extends State<DevUtilsView> {
                       Row(
                         children: [
                           Text(
-                            'OUTPUT',
+                            context.tr('SORTIE', 'OUTPUT'),
                             style: NoklyrTheme.monoStyle(context, fontSize: 10),
                           ),
                           const Spacer(),
@@ -318,7 +344,9 @@ class _DevUtilsViewState extends State<DevUtilsView> {
                 onChanged: (_) => setState(() {}),
                 style: NoklyrTheme.monoStyle(context, fontSize: 12)
                     .copyWith(color: cs.onSurface),
-                decoration: const InputDecoration(labelText: 'Regex Pattern'),
+                decoration: InputDecoration(
+                  labelText: context.tr('Motif Regex', 'Regex Pattern'),
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -327,7 +355,9 @@ class _DevUtilsViewState extends State<DevUtilsView> {
                 onChanged: (_) => setState(() {}),
                 style: NoklyrTheme.monoStyle(context, fontSize: 12)
                     .copyWith(color: cs.onSurface),
-                decoration: const InputDecoration(labelText: 'Test String'),
+                decoration: InputDecoration(
+                  labelText: context.tr('Texte de test', 'Test String'),
+                ),
               ),
               const SizedBox(height: 12),
               _buildRegexMatches(context),
@@ -342,7 +372,10 @@ class _DevUtilsViewState extends State<DevUtilsView> {
     final cs = Theme.of(context).colorScheme;
     if (_regexPatCtrl.text.isEmpty || _regexTextCtrl.text.isEmpty) {
       return Text(
-        'Enter a pattern and test string to inspect matches.',
+        context.tr(
+          'Saisissez un motif et un texte pour inspecter les correspondances.',
+          'Enter a pattern and test string to inspect matches.',
+        ),
         style: NoklyrTheme.monoStyle(context, fontSize: 11),
       );
     }
@@ -360,7 +393,10 @@ class _DevUtilsViewState extends State<DevUtilsView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${matches.length} MATCH(ES)',
+              context.tr(
+                '${matches.length} CORRESPONDANCE(S)',
+                '${matches.length} MATCH(ES)',
+              ),
               style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
                 color: matches.isEmpty
                     ? cs.onSurfaceVariant
@@ -380,7 +416,9 @@ class _DevUtilsViewState extends State<DevUtilsView> {
         ),
       );
     } catch (e) {
-      return NoklyrErrorBanner(message: 'Invalid regex: $e');
+      return NoklyrErrorBanner(
+        message: context.tr('Regex invalide : $e', 'Invalid regex: $e'),
+      );
     }
   }
 }

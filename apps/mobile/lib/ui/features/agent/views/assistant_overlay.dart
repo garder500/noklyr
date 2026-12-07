@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/assistant_overlay_panels.dart';
 import 'package:noklyr/ui/features/agent/widgets/assistant_status_badge.dart';
@@ -130,6 +131,7 @@ class _AssistantOverlayState extends State<AssistantOverlay> {
       return;
     }
     final voice = _voice ??= widget.mlKitToolsService ?? MlKitToolsService();
+    final speechLocale = context.speechLocale;
     setState(() {
       _phase = AssistantPhase.listening;
       _errorMessage = null;
@@ -138,14 +140,14 @@ class _AssistantOverlayState extends State<AssistantOverlay> {
     String transcript;
     try {
       transcript = (await voice.listenOnce(
-        locale: 'fr-FR',
+        locale: speechLocale,
         allowedLocales: _locales,
       )).trim();
     } catch (error) {
       if (!mounted || _closing) return;
       setState(() {
         _phase = AssistantPhase.error;
-        _errorMessage = assistantVoiceErrorMessage(error);
+        _errorMessage = assistantVoiceErrorMessage(error, context: context);
       });
       return;
     }
@@ -202,7 +204,10 @@ class _AssistantOverlayState extends State<AssistantOverlay> {
       if (!mounted || _closing) return;
       setState(() {
         _phase = AssistantPhase.error;
-        _errorMessage = 'Échec de l’envoi : $error';
+        _errorMessage = context.tr(
+          'Échec de l’envoi : $error',
+          'Send failed: $error',
+        );
       });
       return;
     }
@@ -219,7 +224,10 @@ class _AssistantOverlayState extends State<AssistantOverlay> {
         _errorMessage = error;
       } else if (answer.isEmpty) {
         _phase = AssistantPhase.error;
-        _errorMessage = 'L’assistant n’a renvoyé aucune réponse.';
+        _errorMessage = context.tr(
+          'L’assistant n’a renvoyé aucune réponse.',
+          'The assistant returned no reply.',
+        );
       } else {
         _reply = answer;
         _phase = AssistantPhase.answered;

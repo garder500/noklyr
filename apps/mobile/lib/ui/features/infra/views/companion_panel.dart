@@ -8,6 +8,7 @@ import 'package:noklyr/data/services/companion_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -36,13 +37,17 @@ class CompanionPanel extends StatefulWidget {
 class _CompanionPanelState extends State<CompanionPanel> {
   final TextEditingController _linkController = TextEditingController();
   late Future<_CompanionSnapshot> _snapshot;
+  bool _loaded = false;
   bool _pairing = false;
   String? _pairingError;
 
   @override
-  void initState() {
-    super.initState();
-    _snapshot = _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loaded) {
+      _loaded = true;
+      _snapshot = _load();
+    }
   }
 
   @override
@@ -70,9 +75,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
   Future<List<({String host, VfsEntry project})>> _listProjects() async {
     final vfs = widget.vfs;
     if (vfs == null || vfs.companionMount == null) {
-      throw const VfsException(
+      throw VfsException(
         VfsErrorCode.mountDisconnected,
-        'Mount /companion non configuré.',
+        context.tr(
+          'Mount /companion non configuré.',
+          'Mount /companion not configured.',
+        ),
         path: '/companion',
       );
     }
@@ -100,7 +108,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
     if (store == null) return;
     final link = raw.trim();
     if (link.isEmpty) {
-      setState(() => _pairingError = 'Colle le lien affiché par le PC.');
+      setState(
+        () => _pairingError = context.tr(
+          'Colle le lien affiché par le PC.',
+          'Paste the link shown on the PC.',
+        ),
+      );
       return;
     }
     setState(() {
@@ -112,7 +125,14 @@ class _CompanionPanelState extends State<CompanionPanel> {
       if (!mounted) return;
       _linkController.clear();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${peer.label} appairé (${peer.host}).')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              '${peer.label} appairé (${peer.host}).',
+              '${peer.label} paired (${peer.host}).',
+            ),
+          ),
+        ),
       );
       FocusScope.of(context).unfocus();
       _retry();
@@ -126,18 +146,25 @@ class _CompanionPanelState extends State<CompanionPanel> {
   }
 
   Future<void> _pairFromClipboard() async {
+    final emptyMsg = context.tr('Presse-papiers vide.', 'Clipboard is empty.');
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       final text = data?.text?.trim() ?? '';
       if (text.isEmpty) {
-        setState(() => _pairingError = 'Presse-papiers vide.');
+        if (!mounted) return;
+        setState(() => _pairingError = emptyMsg);
         return;
       }
       _linkController.text = text;
       await _pair(text);
     } on PlatformException catch (e) {
       if (mounted) {
-        setState(() => _pairingError = 'Presse-papiers indisponible : ${e.message}');
+        setState(
+          () => _pairingError = context.tr(
+            'Presse-papiers indisponible : ${e.message}',
+            'Clipboard unavailable: ${e.message}',
+          ),
+        );
       }
     }
   }
@@ -146,19 +173,31 @@ class _CompanionPanelState extends State<CompanionPanel> {
   Future<void> _pairFromQr() async {
     final mlKit = widget.mlKitToolsService;
     if (mlKit == null) return;
+    final noQrMsg = context.tr(
+      'Aucun QR lisible sur la photo.',
+      'No readable QR in photo.',
+    );
     try {
       final photo = await mlKit.capturePhoto();
       if (photo == null) return;
       final codes = await mlKit.scanBarcodeFromFile(photo);
       final raw = codes.isEmpty ? '' : codes.first.rawValue.trim();
       if (raw.isEmpty) {
-        setState(() => _pairingError = 'Aucun QR lisible sur la photo.');
+        if (!mounted) return;
+        setState(() => _pairingError = noQrMsg);
         return;
       }
       _linkController.text = raw;
       await _pair(raw);
     } catch (e) {
-      if (mounted) setState(() => _pairingError = 'Scan QR impossible : $e');
+      if (mounted) {
+        setState(
+          () => _pairingError = context.tr(
+            'Scan QR impossible : $e',
+            'QR scan failed: $e',
+          ),
+        );
+      }
     }
   }
 
@@ -168,20 +207,26 @@ class _CompanionPanelState extends State<CompanionPanel> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Oublier ${peer.label} ?'),
-        content: const Text(
-          'Le PC reste appairé de son côté : ce lien peut être refait avec '
-          '« noklyr-companion pair » sur la machine.',
+        title: Text(
+          ctx.tr('Oublier ${peer.label} ?', 'Forget ${peer.label}?'),
+        ),
+        content: Text(
+          ctx.tr(
+            'Le PC reste appairé de son côté : ce lien peut être refait avec '
+            '« noklyr-companion pair » sur la machine.',
+            'The PC stays paired on its side: this link can be regenerated with '
+            '"noklyr-companion pair" on the machine.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             key: const Key('companion-forget-confirm'),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Oublier'),
+            child: Text(ctx.tr('Oublier', 'Forget')),
           ),
         ],
       ),
@@ -199,7 +244,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
         actions: [
           IconButton(
             key: const Key('companion-rescan'),
-            tooltip: 'Réessayer',
+            tooltip: context.l10n.actionRetry,
             onPressed: _retry,
             icon: const Icon(Icons.refresh, size: 20),
           ),
@@ -232,7 +277,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
                 ],
                 if (data.peers.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  _sectionLabel('Projets exposés'),
+                  _sectionLabel(
+                    context.tr('Projets exposés', 'Exposed projects'),
+                  ),
                   const SizedBox(height: 6),
                   if (data.projects.isEmpty && data.error == null)
                     _emptyProjects(),
@@ -260,7 +307,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
               Icon(Icons.computer_outlined, size: 22, color: sem.accent),
               const SizedBox(width: 8),
               Text(
-                'Appairer un PC',
+                context.tr('Appairer un PC', 'Pair a PC'),
                 style: Theme.of(
                   context,
                 ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
@@ -269,8 +316,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Sur le PC, lance « noklyr-companion pair » : un QR et un lien '
-            'noklyr://pair?… s’affichent. Colle le lien ici ou scanne le QR.',
+            context.tr(
+              'Sur le PC, lance « noklyr-companion pair » : un QR et un lien '
+              'noklyr://pair?… s’affichent. Colle le lien ici ou scanne le QR.',
+              'On your PC, run "noklyr-companion pair": a QR and a '
+              'noklyr://pair?… link appear. Paste the link here or scan the QR.',
+            ),
             style: Theme.of(
               context,
             ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -293,10 +344,13 @@ class _CompanionPanelState extends State<CompanionPanel> {
             maxLines: 3,
             minLines: 1,
             style: NoklyrTheme.monoStyle(context, fontSize: 11),
-            decoration: const InputDecoration(
-              labelText: 'Lien d’appairage',
-              hintText: 'noklyr://pair?h=192.168.1.50&p=8765&t=…&n=mon-pc',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: context.tr('Lien d’appairage', 'Pairing link'),
+              hintText: context.tr(
+                'noklyr://pair?h=192.168.1.50&p=8765&t=…&n=mon-pc',
+                'noklyr://pair?h=192.168.1.50&p=8765&t=…&n=my-pc',
+              ),
+              border: const OutlineInputBorder(),
             ),
             onSubmitted: _pairing ? null : (value) => _pair(value),
           ),
@@ -317,20 +371,20 @@ class _CompanionPanelState extends State<CompanionPanel> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.link, size: 16),
-                label: const Text('Appairer'),
+                label: Text(context.tr('Appairer', 'Pair')),
               ),
               OutlinedButton.icon(
                 key: const Key('companion-pair-clipboard'),
                 onPressed: _pairing ? null : _pairFromClipboard,
                 icon: const Icon(Icons.content_paste, size: 16),
-                label: const Text('Coller'),
+                label: Text(context.tr('Coller', 'Paste')),
               ),
               if (widget.mlKitToolsService != null)
                 OutlinedButton.icon(
                   key: const Key('companion-pair-qr'),
                   onPressed: _pairing ? null : _pairFromQr,
                   icon: const Icon(Icons.qr_code_scanner, size: 16),
-                  label: const Text('Scanner le QR'),
+                  label: Text(context.tr('Scanner le QR', 'Scan QR')),
                 ),
             ],
           ),
@@ -360,7 +414,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
   List<Widget> _peersSection(List<CompanionPeer> peers) {
     return [
       _sectionLabel(
-        peers.length == 1 ? '1 PC appairé' : '${peers.length} PC appairés',
+        peers.length == 1
+            ? context.tr('1 PC appairé', '1 paired PC')
+            : context.tr(
+                '${peers.length} PC appairés',
+                '${peers.length} paired PCs',
+              ),
       ),
       const SizedBox(height: 6),
       for (final peer in peers)
@@ -405,7 +464,7 @@ class _CompanionPanelState extends State<CompanionPanel> {
                 ),
                 IconButton(
                   key: Key('companion-forget-${peer.id}'),
-                  tooltip: 'Oublier ce PC',
+                  tooltip: context.tr('Oublier ce PC', 'Forget this PC'),
                   onPressed: () => _remove(peer),
                   icon: const Icon(Icons.link_off, size: 18),
                 ),
@@ -455,7 +514,9 @@ class _CompanionPanelState extends State<CompanionPanel> {
               ),
             ),
             NoklyrStatusPill(
-              label: project.readOnly ? 'Lecture' : 'Exposé',
+              label: project.readOnly
+                  ? context.tr('Lecture', 'Read-only')
+                  : context.tr('Exposé', 'Exposed'),
               tone: project.readOnly ? NoklyrTone.neutral : NoklyrTone.success,
             ),
           ],
@@ -467,8 +528,12 @@ class _CompanionPanelState extends State<CompanionPanel> {
   Widget _emptyProjects() {
     final cs = Theme.of(context).colorScheme;
     return Text(
-      'Ce PC n’expose aucun dossier : sur la machine, '
-      '« noklyr-companion add-project ~/Code/mon-projet ».',
+      context.tr(
+        'Ce PC n’expose aucun dossier : sur la machine, '
+        '« noklyr-companion add-project ~/Code/mon-projet ».',
+        'This PC exposes no folder: on the machine, run '
+        '"noklyr-companion add-project ~/Code/my-project".',
+      ),
       style: Theme.of(
         context,
       ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),

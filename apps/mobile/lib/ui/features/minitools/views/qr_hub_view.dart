@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 
@@ -83,7 +84,10 @@ class _QrHubViewState extends State<QrHubView> {
         _scanned = results;
         _busy = false;
         if (results.isEmpty) {
-          _error = 'No QR code or barcode detected in image.';
+          _error = context.tr(
+            'Aucun QR code ou code-barres détecté dans l’image.',
+            'No QR code or barcode detected in image.',
+          );
         }
       });
     } catch (e) {
@@ -99,7 +103,12 @@ class _QrHubViewState extends State<QrHubView> {
   Future<void> _generateQr() async {
     final text = _genCtrl.text.trim();
     if (text.isEmpty) {
-      setState(() => _error = 'Saisissez d’abord un texte ou une URL à encoder.');
+      setState(
+        () => _error = context.tr(
+          'Saisissez d’abord un texte ou une URL à encoder.',
+          'Enter text or a URL to encode first.',
+        ),
+      );
       return;
     }
     setState(() {
@@ -146,9 +155,9 @@ class _QrHubViewState extends State<QrHubView> {
   void _copy(String value) {
     Clipboard.setData(ClipboardData(text: value));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Copied payload'),
-        duration: Duration(milliseconds: 1100),
+      SnackBar(
+        content: Text(context.tr('Contenu copié', 'Copied payload')),
+        duration: const Duration(milliseconds: 1100),
       ),
     );
   }
@@ -166,9 +175,15 @@ class _QrHubViewState extends State<QrHubView> {
           children: [
             SegmentedButton<_QrMode>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: _QrMode.scan, label: Text('Scan')),
-                ButtonSegment(value: _QrMode.generate, label: Text('Generate')),
+              segments: [
+                ButtonSegment(
+                  value: _QrMode.scan,
+                  label: Text(context.tr('Scanner', 'Scan')),
+                ),
+                ButtonSegment(
+                  value: _QrMode.generate,
+                  label: Text(context.tr('Générer', 'Generate')),
+                ),
               ],
               selected: {_mode},
               onSelectionChanged: (v) => setState(() {
@@ -191,7 +206,9 @@ class _QrHubViewState extends State<QrHubView> {
                     child: FilledButton.icon(
                       onPressed: _busy ? null : _scanFromCamera,
                       icon: const Icon(Icons.qr_code_scanner, size: 17),
-                      label: const Text('Scan Camera'),
+                      label: Text(
+                        context.tr('Scanner caméra', 'Scan Camera'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -199,7 +216,9 @@ class _QrHubViewState extends State<QrHubView> {
                     child: OutlinedButton.icon(
                       onPressed: _busy ? null : _scanFromGallery,
                       icon: const Icon(Icons.photo_library_outlined, size: 17),
-                      label: const Text('From Image'),
+                      label: Text(
+                        context.tr('Depuis une image', 'From Image'),
+                      ),
                     ),
                   ),
                 ],
@@ -257,7 +276,7 @@ class _QrHubViewState extends State<QrHubView> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    'Copy',
+                                    context.l10n.actionCopy,
                                     style: NoklyrTheme.monoStyle(
                                       context,
                                       fontSize: 10.5,
@@ -281,7 +300,10 @@ class _QrHubViewState extends State<QrHubView> {
               ] else if (!_busy) ...[
                 const SizedBox(height: 24),
                 Text(
-                  'Scan any QR code or barcode locally via ML Kit.\nAuto-detects noklyr-mcp pairing payloads, URLs, Wi-Fi, and JSON.',
+                  context.tr(
+                    'Scannez tout QR code ou code-barres localement via ML Kit.\nDétecte automatiquement l’appairage noklyr-mcp, les URL, Wi-Fi et JSON.',
+                    'Scan any QR code or barcode locally via ML Kit.\nAuto-detects noklyr-mcp pairing payloads, URLs, Wi-Fi, and JSON.',
+                  ),
                   textAlign: TextAlign.center,
                   style: NoklyrTheme.monoStyle(context, fontSize: 11),
                 ),
@@ -292,15 +314,20 @@ class _QrHubViewState extends State<QrHubView> {
                 maxLines: 4,
                 style: NoklyrTheme.monoStyle(context, fontSize: 12)
                     .copyWith(color: cs.onSurface),
-                decoration: const InputDecoration(
-                  labelText: 'Text, URL, or JSON to encode',
+                decoration: InputDecoration(
+                  labelText: context.tr(
+                    'Texte, URL ou JSON à encoder',
+                    'Text, URL, or JSON to encode',
+                  ),
                   hintText: 'https://...',
                 ),
               ),
               const SizedBox(height: 10),
               FilledButton(
                 onPressed: _busy ? null : _generateQr,
-                child: const Text('Generate QR Code'),
+                child: Text(
+                  context.tr('Générer le QR code', 'Generate QR Code'),
+                ),
               ),
               if (_qrPng != null) ...[
                 const SizedBox(height: 18),

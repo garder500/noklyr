@@ -18,6 +18,8 @@ class StorageViewModel extends ChangeNotifier {
   final StorageRepository _repository;
   final S3Service _s3Service;
 
+  StorageRepository get repository => _repository;
+
   List<S3Profile> _profiles = const [];
   String? _selectedProfileId;
   String? _activeBucket;

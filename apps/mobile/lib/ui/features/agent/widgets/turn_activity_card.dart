@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
@@ -71,7 +72,7 @@ class _TurnActivityViewState extends State<TurnActivityView> {
 
   String _formatDuration(int? ms) => formatStepDuration(ms);
 
-  String _summaryLabel(AssistantTurnTimelineItem t) {
+  String _summaryLabel(BuildContext context, AssistantTurnTimelineItem t) {
     final hasThinking =
         t.thinkingEntries.isNotEmpty ||
         (t.liveThinkingText?.trim().isNotEmpty ?? false);
@@ -81,25 +82,49 @@ class _TurnActivityViewState extends State<TurnActivityView> {
     if (t.isActive) {
       final status = t.liveStatus?.trim();
       parts.add(
-        status != null && status.isNotEmpty ? status : 'Réflexion en cours…',
+        status != null && status.isNotEmpty
+            ? status
+            : context.tr('Réflexion en cours…', 'Thinking…'),
       );
       if (toolCount > 0) {
-        parts.add('$toolCount outil${toolCount > 1 ? 's' : ''}');
+        parts.add(
+          context.tr(
+            '$toolCount outil${toolCount > 1 ? 's' : ''}',
+            '$toolCount tool${toolCount > 1 ? 's' : ''}',
+          ),
+        );
       }
       return parts.join(' · ');
     }
 
-    if (hasThinking) parts.add('Réflexion');
-    if (toolCount > 0) parts.add('Outils exécutés ($toolCount)');
+    if (hasThinking) parts.add(context.tr('Réflexion', 'Thinking'));
+    if (toolCount > 0) {
+      parts.add(
+        context.tr(
+          'Outils exécutés ($toolCount)',
+          'Tools executed ($toolCount)',
+        ),
+      );
+    }
     if (parts.isEmpty && t.intermediateMessages.isNotEmpty) {
-      parts.add('Étapes intermédiaires (${t.intermediateMessages.length})');
+      parts.add(
+        context.tr(
+          'Étapes intermédiaires (${t.intermediateMessages.length})',
+          'Intermediate steps (${t.intermediateMessages.length})',
+        ),
+      );
     }
     if (parts.isEmpty && t.decidedApprovals.isNotEmpty) {
-      parts.add('Approbations (${t.decidedApprovals.length})');
+      parts.add(
+        context.tr(
+          'Approbations (${t.decidedApprovals.length})',
+          'Approvals (${t.decidedApprovals.length})',
+        ),
+      );
     }
     final dur = _formatDuration(t.durationMs);
     if (dur.isNotEmpty) parts.add(dur);
-    if (parts.isEmpty) parts.add('Activité');
+    if (parts.isEmpty) parts.add(context.tr('Activité', 'Activity'));
     return parts.join(' · ');
   }
 
@@ -168,7 +193,7 @@ class _TurnActivityViewState extends State<TurnActivityView> {
                   ],
                   Expanded(
                     child: Text(
-                      _summaryLabel(turn),
+                      _summaryLabel(context, turn),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: NoklyrTheme.monoStyle(context, fontSize: 11)
@@ -195,7 +220,9 @@ class _TurnActivityViewState extends State<TurnActivityView> {
                           vertical: 2,
                         ),
                         child: Text(
-                          allExpanded ? 'Tout replier' : 'Tout déplier',
+                          allExpanded
+                              ? context.tr('Tout replier', 'Collapse all')
+                              : context.tr('Tout déplier', 'Expand all'),
                           style: NoklyrTheme.monoStyle(
                             context,
                             fontSize: 10,

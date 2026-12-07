@@ -2,8 +2,11 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
@@ -63,27 +66,32 @@ class _StorageViewState extends State<StorageView> {
 
   Future<void> _createBucket(BuildContext context) async {
     final nameCtrl = TextEditingController();
+    final createdTpl = context.tr('Bucket {name} créé', 'Bucket {name} created');
+    final createErrPrefix = context.tr(
+      'Création impossible',
+      'Creation failed',
+    );
     final bucketName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Nouveau bucket S3'),
+        title: Text(ctx.tr('Nouveau bucket S3', 'New S3 Bucket')),
         content: TextField(
           controller: nameCtrl,
           autofocus: true,
           style: NoklyrTheme.monoStyle(ctx, fontSize: 13),
-          decoration: const InputDecoration(
-            labelText: 'Nom du bucket',
+          decoration: InputDecoration(
+            labelText: ctx.tr('Nom du bucket', 'Bucket name'),
             hintText: 'noklyr-assets',
           ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
-            child: const Text('Créer'),
+            child: Text(ctx.l10n.actionCreate),
           ),
         ],
       ),
@@ -94,13 +102,15 @@ class _StorageViewState extends State<StorageView> {
       await viewModel.createBucket(bucketName);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Bucket $bucketName créé')),
+          SnackBar(
+            content: Text(createdTpl.replaceFirst('{name}', bucketName)),
+          ),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Création impossible : $e')),
+          SnackBar(content: Text('$createErrPrefix : $e')),
         );
       }
     }
@@ -108,27 +118,31 @@ class _StorageViewState extends State<StorageView> {
 
   Future<void> _createFolder(BuildContext context) async {
     final nameCtrl = TextEditingController();
+    final folderErrPrefix = context.tr(
+      'Création dossier échouée',
+      'Folder creation failed',
+    );
     final folderName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Nouveau dossier'),
+        title: Text(ctx.tr('Nouveau dossier', 'New Folder')),
         content: TextField(
           controller: nameCtrl,
           autofocus: true,
           style: NoklyrTheme.monoStyle(ctx, fontSize: 13),
-          decoration: const InputDecoration(
-            labelText: 'Nom du dossier',
+          decoration: InputDecoration(
+            labelText: ctx.tr('Nom du dossier', 'Folder name'),
             hintText: 'backups',
           ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
-            child: const Text('Créer'),
+            child: Text(ctx.l10n.actionCreate),
           ),
         ],
       ),
@@ -140,13 +154,18 @@ class _StorageViewState extends State<StorageView> {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Création dossier échouée : $e')),
+          SnackBar(content: Text('$folderErrPrefix : $e')),
         );
       }
     }
   }
 
   Future<void> _uploadFile(BuildContext context) async {
+    final uploadedPrefix = context.tr('Téléversé : ', 'Uploaded ');
+    final uploadErrPrefix = context.tr(
+      'Échec du téléversement : ',
+      'Upload failed: ',
+    );
     final picked = await FilePicker.pickFiles();
     if (picked.isEmpty) return;
 
@@ -159,19 +178,24 @@ class _StorageViewState extends State<StorageView> {
       await viewModel.uploadBytes(file.name, bytes);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Uploaded ${file.name}')),
+          SnackBar(content: Text('$uploadedPrefix${file.name}')),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Upload failed: $e')),
+          SnackBar(content: Text('$uploadErrPrefix$e')),
         );
       }
     }
   }
 
   Future<void> _downloadObject(BuildContext context, S3ObjectEntry entry) async {
+    final dlPrefix = context.tr('Téléchargé : ', 'Downloaded: ');
+    final dlErrPrefix = context.tr(
+      'Téléchargement impossible : ',
+      'Download failed: ',
+    );
     try {
       final bytes = await viewModel.getObjectBytes(entry.key);
       final dir = await getApplicationDocumentsDirectory();
@@ -179,13 +203,13 @@ class _StorageViewState extends State<StorageView> {
       await File(outPath).writeAsBytes(bytes);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Téléchargé : $outPath')),
+          SnackBar(content: Text('$dlPrefix$outPath')),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Téléchargement impossible : $e')),
+          SnackBar(content: Text('$dlErrPrefix$e')),
         );
       }
     }
@@ -196,23 +220,25 @@ class _StorageViewState extends State<StorageView> {
     final fileName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('New Text / YAML File'),
+        title: Text(
+          ctx.tr('Nouveau fichier texte / YAML', 'New Text / YAML File'),
+        ),
         content: TextField(
           controller: nameCtrl,
           style: NoklyrTheme.monoStyle(ctx, fontSize: 13),
-          decoration: const InputDecoration(
-            labelText: 'File name',
+          decoration: InputDecoration(
+            labelText: ctx.tr('Nom du fichier', 'File name'),
             hintText: 'agent.yaml',
           ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(nameCtrl.text.trim()),
-            child: const Text('Create'),
+            child: Text(ctx.l10n.actionCreate),
           ),
         ],
       ),
@@ -270,7 +296,7 @@ class _StorageViewState extends State<StorageView> {
                           Navigator.of(ctx).pop();
                           _openAddProfile(context, initialProfile: current);
                         },
-                        child: const Text('Modifier'),
+                        child: Text(ctx.l10n.actionEdit),
                       ),
                       TextButton(
                         onPressed: () async {
@@ -278,7 +304,7 @@ class _StorageViewState extends State<StorageView> {
                           if (ctx.mounted) Navigator.of(ctx).pop();
                         },
                         child: Text(
-                          'Delete',
+                          ctx.l10n.actionDelete,
                           style: TextStyle(
                             color: Theme.of(ctx).colorScheme.error,
                           ),
@@ -294,7 +320,12 @@ class _StorageViewState extends State<StorageView> {
                   const Divider(),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Share with noklyr-mcp'),
+                    title: Text(
+                      ctx.tr(
+                        'Partager avec noklyr-mcp',
+                        'Share with noklyr-mcp',
+                      ),
+                    ),
                     subtitle: Text(
                       'Opt-in · E2E synced via X25519 (v0.2)',
                       style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
@@ -365,16 +396,19 @@ class _StorageViewState extends State<StorageView> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Storage'),
+            title: Text(context.tr('Stockage', 'Storage')),
             actions: [
               if (profile != null) ...[
                 IconButton(
-                  tooltip: 'Compte & MCP settings',
+                  tooltip: context.tr(
+                    'Paramètres compte & MCP',
+                    'Account & MCP settings',
+                  ),
                   onPressed: () => _showProfileSettings(context, profile),
                   icon: const Icon(Icons.tune, size: 20),
                 ),
                 IconButton(
-                  tooltip: 'Refresh',
+                  tooltip: context.l10n.actionRefresh,
                   onPressed: busy ? null : viewModel.refresh,
                   icon: const Icon(Icons.refresh, size: 20),
                 ),
@@ -403,10 +437,18 @@ class _StorageViewState extends State<StorageView> {
                     ? NoklyrEmptyState(
                         icon: Icons.dns_outlined,
                         badge: 'S3 SigV4 · Discovery',
-                        title: 'Aucun compte S3 configuré',
-                        subtitle:
-                            'Connectez un compte AWS S3, Cloudflare R2, MinIO, OVH ou Scaleway (bucket optionnel avec discovery automatique).',
-                        actionLabel: '+ Ajouter un compte S3',
+                        title: context.tr(
+                          'Aucun compte S3 configuré',
+                          'No S3 account configured',
+                        ),
+                        subtitle: context.tr(
+                          'Connectez un compte AWS S3, Cloudflare R2, MinIO, OVH ou Scaleway (bucket optionnel avec discovery automatique).',
+                          'Connect an AWS S3, Cloudflare R2, MinIO, OVH, or Scaleway account (optional bucket with auto-discovery).',
+                        ),
+                        actionLabel: context.tr(
+                          '+ Ajouter un compte S3',
+                          '+ Add S3 Account',
+                        ),
                         onAction: () => _openAddProfile(context),
                       )
                     : RefreshIndicator(
@@ -490,8 +532,14 @@ class _StorageViewState extends State<StorageView> {
                                   if (viewModel.canNavigateUp)
                                     IconButton(
                                       tooltip: viewModel.currentPrefix.isEmpty
-                                          ? 'Retour aux buckets'
-                                          : 'Dossier parent',
+                                          ? context.tr(
+                                              'Retour aux buckets',
+                                              'Back to buckets',
+                                            )
+                                          : context.tr(
+                                              'Dossier parent',
+                                              'Parent folder',
+                                            ),
                                       visualDensity: VisualDensity.compact,
                                       onPressed: viewModel.navigateUp,
                                       icon: const Icon(
@@ -527,7 +575,7 @@ class _StorageViewState extends State<StorageView> {
                                       minimumSize: Size.zero,
                                     ),
                                     child: Text(
-                                      '+ Dossier',
+                                      context.tr('+ Dossier', '+ Folder'),
                                       style: NoklyrTheme.monoStyle(
                                         context,
                                         fontSize: 11,
@@ -544,7 +592,7 @@ class _StorageViewState extends State<StorageView> {
                                       minimumSize: Size.zero,
                                     ),
                                     child: Text(
-                                      '+ Fichier',
+                                      context.tr('+ Fichier', '+ File'),
                                       style: NoklyrTheme.monoStyle(
                                         context,
                                         fontSize: 11,
@@ -561,7 +609,7 @@ class _StorageViewState extends State<StorageView> {
                                       minimumSize: Size.zero,
                                     ),
                                     child: Text(
-                                      'Upload',
+                                      context.tr('Téléverser', 'Upload'),
                                       style: NoklyrTheme.monoStyle(
                                         context,
                                         fontSize: 11,
@@ -580,8 +628,14 @@ class _StorageViewState extends State<StorageView> {
                                   .copyWith(color: cs.onSurface),
                               decoration: InputDecoration(
                                 hintText: browsingBuckets
-                                    ? 'Filtrer les buckets...'
-                                    : 'Filtrer les objets...',
+                                    ? context.tr(
+                                        'Filtrer les buckets...',
+                                        'Filter buckets...',
+                                      )
+                                    : context.tr(
+                                        'Filtrer les objets...',
+                                        'Filter objects...',
+                                      ),
                                 hintStyle:
                                     NoklyrTheme.monoStyle(context, fontSize: 12),
                                 prefixIcon: const Icon(Icons.search, size: 18),
@@ -621,14 +675,14 @@ class _StorageViewState extends State<StorageView> {
                                         children: [
                                           OutlinedButton(
                                             onPressed: viewModel.refresh,
-                                            child: const Text('Retry'),
+                                            child: Text(context.l10n.actionRetry),
                                           ),
                                           OutlinedButton(
                                             onPressed: () => _openAddProfile(
                                               context,
                                               initialProfile: profile,
                                             ),
-                                            child: const Text('Modifier'),
+                                            child: Text(context.l10n.actionEdit),
                                           ),
                                         ],
                                       ),
@@ -643,7 +697,10 @@ class _StorageViewState extends State<StorageView> {
                                     padding: const EdgeInsets.all(20),
                                     child: Center(
                                       child: Text(
-                                        'Aucun bucket trouvé (tirez pour rafraîchir ou créez un bucket)',
+                                        context.tr(
+                                          'Aucun bucket trouvé (tirez pour rafraîchir ou créez un bucket)',
+                                          'No buckets found (pull to refresh or create a bucket)',
+                                        ),
                                         textAlign: TextAlign.center,
                                         style: NoklyrTheme.monoStyle(
                                           context,
@@ -717,6 +774,10 @@ class _StorageViewState extends State<StorageView> {
                                         onCopyUrl: entries[i].isPrefix
                                             ? null
                                             : () async {
+                                                final copiedMsg = context.tr(
+                                                  'Lien présigné (15m) copié',
+                                                  'Presigned URL (15m) copied',
+                                                );
                                                 final uri = viewModel
                                                     .generatePresignedUrl(
                                                   entries[i].key,
@@ -729,10 +790,8 @@ class _StorageViewState extends State<StorageView> {
                                                 if (context.mounted) {
                                                   ScaffoldMessenger.of(context)
                                                       .showSnackBar(
-                                                    const SnackBar(
-                                                      content: Text(
-                                                        'Presigned URL (15m) copied',
-                                                      ),
+                                                    SnackBar(
+                                                      content: Text(copiedMsg),
                                                     ),
                                                   );
                                                 }
@@ -754,8 +813,14 @@ class _StorageViewState extends State<StorageView> {
                                       : viewModel.loadMoreObjects,
                                   child: Text(
                                     viewModel.isLoadingMore
-                                        ? 'Chargement...'
-                                        : 'Charger plus d\'objets…',
+                                        ? context.tr(
+                                            'Chargement...',
+                                            'Loading...',
+                                          )
+                                        : context.tr(
+                                            "Charger plus d'objets…",
+                                            'Load more objects…',
+                                          ),
                                   ),
                                 ),
                               ],
@@ -785,7 +850,10 @@ class _BucketRow extends StatelessWidget {
     final date = bucket.creationDate?.toLocal();
     final dateStr = date == null
         ? 'bucket'
-        : 'créé le ${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+        : context.tr(
+            'créé le ${DateFormat.yMd(context.langCode).format(date)}',
+            'created ${DateFormat.yMd(context.langCode).format(date)}',
+          );
     return ListTile(
       dense: true,
       leading: Icon(Icons.storage_outlined, size: 20, color: cs.onSurfaceVariant),
@@ -843,7 +911,7 @@ class _ObjectRow extends StatelessWidget {
             .copyWith(color: cs.onSurface),
       ),
       subtitle: Text(
-        '${entry.formattedSize}${entry.isTextEditable ? ' · editable' : ''}',
+        '${entry.formattedSize}${entry.isTextEditable ? context.tr(' · éditable', ' · editable') : ''}',
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       trailing: entry.isPrefix
@@ -853,7 +921,10 @@ class _ObjectRow extends StatelessWidget {
               children: [
                 if (onCopyUrl != null)
                   IconButton(
-                    tooltip: 'Copy Presigned URL',
+                    tooltip: context.tr(
+                      'Copier lien présigné',
+                      'Copy Presigned URL',
+                    ),
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
                       minWidth: 32,
@@ -878,19 +949,24 @@ class _ObjectRow extends StatelessWidget {
                   },
                   itemBuilder: (_) => [
                     if (onDownload != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'download',
-                        child: Text('Télécharger'),
+                        child: Text(context.tr('Télécharger', 'Download')),
                       ),
                     if (onCopyUrl != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'copy',
-                        child: Text('Copier lien présigné (15m)'),
+                        child: Text(
+                          context.tr(
+                            'Copier lien présigné (15m)',
+                            'Copy Presigned URL (15m)',
+                          ),
+                        ),
                       ),
                     if (onDelete != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'delete',
-                        child: Text('Supprimer'),
+                        child: Text(context.l10n.actionDelete),
                       ),
                   ],
                 ),
@@ -929,7 +1005,7 @@ class _PolicyRow extends StatelessWidget {
             .copyWith(color: Theme.of(context).colorScheme.onSurface),
       ),
       trailing: Text(
-        '${policy.label} ↻',
+        '${policy.localizedLabel(context.l10n)} ↻',
         style: NoklyrTheme.monoStyle(context, fontSize: 11)
             .copyWith(color: color, fontWeight: FontWeight.w600),
       ),

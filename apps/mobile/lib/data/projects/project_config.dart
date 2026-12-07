@@ -2,6 +2,167 @@ import 'package:noklyr/data/tools/tool_access.dart';
 import 'package:noklyr/data/tools/tool_rules.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 
+/// Groupes fonctionnels d'outils natifs activables/désactivables par projet.
+enum NativeToolGroup {
+  web,
+  ssh,
+  s3,
+  memory,
+  workspace,
+  sandbox,
+  companion,
+  minigames,
+  artifacts,
+  dynamicTools,
+  extensions,
+  automations,
+  cockpit;
+
+  String get label => switch (this) {
+    NativeToolGroup.web => 'Web & recherche',
+    NativeToolGroup.ssh => 'SSH & nœuds',
+    NativeToolGroup.s3 => 'Stockage S3',
+    NativeToolGroup.memory => 'Mémoire chiffrée',
+    NativeToolGroup.workspace => 'Workspace & fichiers (fs_*)',
+    NativeToolGroup.sandbox => 'Sandbox & prévisualisation',
+    NativeToolGroup.companion => 'Companion PC',
+    NativeToolGroup.minigames => 'Mini-jeux & Apps',
+    NativeToolGroup.artifacts => 'Artifacts globaux',
+    NativeToolGroup.dynamicTools => 'Outils dynamiques',
+    NativeToolGroup.extensions => 'Extensions',
+    NativeToolGroup.automations => 'Automatisations & rappels',
+    NativeToolGroup.cockpit => 'Cockpit, projets & assistants',
+  };
+
+  String get description => switch (this) {
+    NativeToolGroup.web => 'web_search, web_scrape',
+    NativeToolGroup.ssh => 'noklyr_list_nodes, noklyr_ssh_*, snippets, clés',
+    NativeToolGroup.s3 => 'noklyr_s3_*, buckets S3 (/s3)',
+    NativeToolGroup.memory => 'noklyr_memory_list / get / set',
+    NativeToolGroup.workspace => 'fs_ls, fs_read, fs_write, fs_edit, fs_delete…',
+    NativeToolGroup.sandbox => 'sandbox_exec, sandbox_test_ui, noklyr_preview_render',
+    NativeToolGroup.companion => 'Accès /companion et runtime companion',
+    NativeToolGroup.minigames => 'noklyr_*_minigame*',
+    NativeToolGroup.artifacts => 'noklyr_artifacts',
+    NativeToolGroup.dynamicTools => 'noklyr_create_tool, outils dynamiques',
+    NativeToolGroup.extensions => 'ext__*, noklyr_extension_list / install_deps',
+    NativeToolGroup.automations => 'noklyr_schedule_*, noklyr_*_automation*',
+    NativeToolGroup.cockpit => 'Projets, panneaux, assistants, serveurs MCP',
+  };
+}
+
+/// Noms d'outils natifs & motifs connus pour l'autocomplétion des règles.
+const List<String> kKnownToolRuleSuggestions = <String>[
+  'web_search',
+  'web_scrape',
+  'fs_*',
+  'fs_read',
+  'fs_write',
+  'fs_edit',
+  'fs_delete',
+  'fs_ls',
+  'fs_glob',
+  'fs_grep',
+  'sandbox_exec',
+  'sandbox_test_ui',
+  'sandbox_install_package',
+  'sandbox_list_packages',
+  'sandbox_remove_package',
+  'noklyr_preview_render',
+  'noklyr_ssh_*',
+  'noklyr_ssh_exec',
+  'noklyr_ssh_exec_readonly',
+  'noklyr_ssh_probe_metrics',
+  'noklyr_list_nodes',
+  'noklyr_s3_presign_url',
+  'noklyr_memory_list',
+  'noklyr_memory_get',
+  'noklyr_memory_set',
+  'noklyr_artifacts',
+  'noklyr_list_minigames',
+  'noklyr_create_minigame',
+  'noklyr_patch_minigame',
+  'noklyr_create_tool',
+  'noklyr_schedule_reminder',
+  'noklyr_schedule_background_check',
+  'noklyr_create_panel',
+  'noklyr_create_project',
+  'noklyr_extension_list',
+  'noklyr_extension_install_deps',
+  'ext__*',
+  'mcp__*',
+];
+
+/// Classifie un outil natif dans son [NativeToolGroup] (null pour MCP externe ou inconnu).
+NativeToolGroup? nativeToolGroupFor(
+  String name, {
+  HarnessToolSource? source,
+}) {
+  if (source == HarnessToolSource.externalMcp || name.startsWith('mcp__')) {
+    return null;
+  }
+  if (name.startsWith('ext__') || name.startsWith('noklyr_extension_')) {
+    return NativeToolGroup.extensions;
+  }
+  if (source == HarnessToolSource.dynamicScript ||
+      name == 'noklyr_create_tool' ||
+      name == 'noklyr_delete_tool') {
+    return NativeToolGroup.dynamicTools;
+  }
+  if (name == 'web_search' || name == 'web_scrape') {
+    return NativeToolGroup.web;
+  }
+  if (name.startsWith('fs_')) {
+    return NativeToolGroup.workspace;
+  }
+  if (name.startsWith('sandbox_') ||
+      name == 'invoke_script' ||
+      name == 'noklyr_preview_render') {
+    return NativeToolGroup.sandbox;
+  }
+  if (name.startsWith('companion_') || name.startsWith('noklyr_companion_')) {
+    return NativeToolGroup.companion;
+  }
+  if (name.startsWith('noklyr_ssh_') ||
+      name == 'noklyr_list_nodes' ||
+      name == 'noklyr_run_snippet' ||
+      name.contains('_ssh_group') ||
+      name == 'noklyr_add_node' ||
+      name == 'noklyr_accept_host_key' ||
+      name == 'noklyr_update_node' ||
+      name == 'noklyr_delete_node' ||
+      name == 'noklyr_add_snippet' ||
+      name == 'noklyr_delete_snippet' ||
+      name == 'noklyr_save_key' ||
+      name == 'noklyr_delete_key') {
+    return NativeToolGroup.ssh;
+  }
+  if (name.startsWith('noklyr_s3_') || name.contains('_s3_bucket')) {
+    return NativeToolGroup.s3;
+  }
+  if (name.startsWith('noklyr_memory_') || name.startsWith('memory_')) {
+    return NativeToolGroup.memory;
+  }
+  if (name.contains('minigame')) {
+    return NativeToolGroup.minigames;
+  }
+  if (name == 'noklyr_artifacts') {
+    return NativeToolGroup.artifacts;
+  }
+  if (name.startsWith('noklyr_schedule_') || name.contains('automation')) {
+    return NativeToolGroup.automations;
+  }
+  if (name.endsWith('_project') ||
+      name.endsWith('_projects') ||
+      name.contains('_panel') ||
+      name.endsWith('_panels') ||
+      name.endsWith('_assistant') ||
+      name.endsWith('_external_mcp')) {
+    return NativeToolGroup.cockpit;
+  }
+  return null;
+}
+
 /// Périmètre d'un compagnon (PC appairé) borné à un projet et à des chemins.
 class CompanionScope {
   const CompanionScope({
@@ -49,6 +210,7 @@ class ProjectConfig {
     Map<ToolAccessCategory, ToolPolicy> categoryPolicies =
         defaultCategoryPolicies,
     List<ToolRule> rules = const [],
+    Set<NativeToolGroup> disabledNativeToolGroups = const {},
     DateTime? updatedAt,
   }) : sshNodeIds = List.unmodifiable(sshNodeIds),
        s3ProfileIds = List.unmodifiable(s3ProfileIds),
@@ -57,6 +219,7 @@ class ProjectConfig {
        mcpToolAllowlist = Map.unmodifiable(mcpToolAllowlist),
        categoryPolicies = Map.unmodifiable(categoryPolicies),
        rules = List.unmodifiable(rules),
+       disabledNativeToolGroups = Set.unmodifiable(disabledNativeToolGroups),
        updatedAt = updatedAt ?? DateTime.now();
 
   final String projectId;
@@ -85,6 +248,7 @@ class ProjectConfig {
   /// Politique par catégorie (Lecture auto, Écriture/Exécution confirm).
   final Map<ToolAccessCategory, ToolPolicy> categoryPolicies;
   final List<ToolRule> rules;
+  final Set<NativeToolGroup> disabledNativeToolGroups;
   final DateTime updatedAt;
 
   static const Map<ToolAccessCategory, ToolPolicy> defaultCategoryPolicies =
@@ -122,6 +286,14 @@ class ProjectConfig {
     return allowed.contains(toolRemoteName);
   }
 
+  /// Vrai si le groupe d'outils natifs correspondant n'est pas désactivé.
+  bool allowsNativeTool(String toolName, {HarnessToolSource? source}) {
+    if (disabledNativeToolGroups.isEmpty) return true;
+    final group = nativeToolGroupFor(toolName, source: source);
+    if (group == null) return true;
+    return !disabledNativeToolGroups.contains(group);
+  }
+
   ToolRuleSet get ruleSet => ToolRuleSet(rules);
 
   ProjectConfig copyWith({
@@ -139,6 +311,7 @@ class ProjectConfig {
     Map<String, List<String>>? mcpToolAllowlist,
     Map<ToolAccessCategory, ToolPolicy>? categoryPolicies,
     List<ToolRule>? rules,
+    Set<NativeToolGroup>? disabledNativeToolGroups,
     DateTime? updatedAt,
   }) {
     return ProjectConfig(
@@ -156,6 +329,8 @@ class ProjectConfig {
       mcpToolAllowlist: mcpToolAllowlist ?? this.mcpToolAllowlist,
       categoryPolicies: categoryPolicies ?? this.categoryPolicies,
       rules: rules ?? this.rules,
+      disabledNativeToolGroups:
+          disabledNativeToolGroups ?? this.disabledNativeToolGroups,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -177,6 +352,9 @@ class ProjectConfig {
       for (final entry in categoryPolicies.entries) entry.key.name: entry.value.name,
     },
     'rules': rules.map((rule) => rule.toJson()).toList(),
+    'disabledNativeToolGroups': [
+      for (final group in disabledNativeToolGroups) group.name,
+    ],
     'updatedAt': updatedAt.toUtc().toIso8601String(),
   };
 
@@ -199,6 +377,9 @@ class ProjectConfig {
       mcpToolAllowlist: _allowlist(json['mcpToolAllowlist']),
       categoryPolicies: _categoryPolicies(json['categoryPolicies']),
       rules: _rules(json['rules']),
+      disabledNativeToolGroups: _disabledGroups(
+        json['disabledNativeToolGroups'],
+      ),
       updatedAt:
           DateTime.tryParse(json['updatedAt']?.toString() ?? '') ??
           DateTime.now(),
@@ -289,4 +470,14 @@ T? _enumByName<T extends Enum>(List<T> values, Object? raw) {
     if (item.name == value) return item;
   }
   return null;
+}
+
+Set<NativeToolGroup> _disabledGroups(Object? raw) {
+  if (raw is! List) return const {};
+  final groups = <NativeToolGroup>{};
+  for (final item in raw) {
+    final g = _enumByName(NativeToolGroup.values, item);
+    if (g != null) groups.add(g);
+  }
+  return groups;
 }

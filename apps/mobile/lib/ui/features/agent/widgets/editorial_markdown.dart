@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// Full GitHub Flavored Markdown renderer styled for Noklyr's monochrome theme.
@@ -97,7 +98,9 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
     Clipboard.setData(ClipboardData(text: href));
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text('Copied link: $href'),
+        content: Text(
+          context.tr('Lien copié : $href', 'Copied link: $href'),
+        ),
         duration: const Duration(milliseconds: 1400),
       ),
     );
@@ -388,9 +391,14 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
                     onTap: () {
                       Clipboard.setData(ClipboardData(text: rawCode));
                       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text('Copied to clipboard'),
-                          duration: Duration(milliseconds: 1200),
+                        SnackBar(
+                          content: Text(
+                            context.tr(
+                              'Copié dans le presse-papiers',
+                              'Copied to clipboard',
+                            ),
+                          ),
+                          duration: const Duration(milliseconds: 1200),
                         ),
                       );
                     },
@@ -664,7 +672,11 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
       height: 1.4,
     );
 
-    Widget buildCell(md.Element? cell, {required bool isHeader}) {
+    Widget buildCell(
+      md.Element? cell, {
+      required bool isHeader,
+      required bool constrainWidth,
+    }) {
       if (cell == null) {
         return const Padding(
           padding: EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -686,25 +698,31 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
         baseStyle: style,
         cs: cs,
       );
+      final child = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Text.rich(
+          TextSpan(style: style, children: spans),
+          textAlign: textAlign,
+        ),
+      );
+      if (!constrainWidth) return child;
       return ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 260),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          child: Text.rich(
-            TextSpan(style: style, children: spans),
-            textAlign: textAlign,
-          ),
-        ),
+        child: child,
       );
     }
 
-    final tableRows = <TableRow>[
+    List<TableRow> buildTableRows({required bool constrainWidth}) => <TableRow>[
       for (final row in headerRows)
         TableRow(
           decoration: BoxDecoration(color: cs.surfaceContainerHighest),
           children: [
             for (var c = 0; c < colCount; c++)
-              buildCell(c < row.length ? row[c] : null, isHeader: true),
+              buildCell(
+                c < row.length ? row[c] : null,
+                isHeader: true,
+                constrainWidth: constrainWidth,
+              ),
           ],
         ),
       for (var r = 0; r < bodyRows.length; r++)
@@ -719,29 +737,71 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
               buildCell(
                 c < bodyRows[r].length ? bodyRows[r][c] : null,
                 isHeader: false,
+                constrainWidth: constrainWidth,
               ),
           ],
         ),
     ];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: cs.outline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Table(
-          defaultColumnWidth: const IntrinsicColumnWidth(),
-          defaultVerticalAlignment: TableCellVerticalAlignment.top,
-          border: TableBorder.symmetric(
-            inside: BorderSide(color: cs.outline, width: 0.8),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fitToWidth =
+            colCount <= 3 &&
+            constraints.hasBoundedWidth &&
+            constraints.maxWidth >= 180;
+        if (fitToWidth) {
+          final colCharLengths = List.generate(colCount, (_) => <int>[]);
+          for (final row in [...headerRows, ...bodyRows]) {
+            for (var c = 0; c < colCount; c++) {
+              final len = c < row.length ? row[c].textContent.trim().length : 0;
+              colCharLengths[c].add(len);
+            }
+          }
+          final columnWidths = <int, TableColumnWidth>{};
+          for (var c = 0; c < colCount; c++) {
+            final lens = colCharLengths[c]..sort();
+            final median = lens.isEmpty ? 12 : lens[lens.length ~/ 2];
+            final weight = (median.clamp(6, 42) / 16.0).clamp(1.0, 2.4);
+            columnWidths[c] = FlexColumnWidth(weight);
+          }
+          return Container(
+            width: constraints.maxWidth,
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: cs.outline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Table(
+              columnWidths: columnWidths,
+              defaultVerticalAlignment: TableCellVerticalAlignment.top,
+              border: TableBorder.symmetric(
+                inside: BorderSide(color: cs.outline, width: 0.8),
+              ),
+              children: buildTableRows(constrainWidth: false),
+            ),
+          );
+        }
+
+        return Container(
+          decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: cs.outline),
           ),
-          children: tableRows,
-        ),
-      ),
+          clipBehavior: Clip.antiAlias,
+          child: _HorizontalScrollTable(
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              defaultVerticalAlignment: TableCellVerticalAlignment.top,
+              border: TableBorder.symmetric(
+                inside: BorderSide(color: cs.outline, width: 0.8),
+              ),
+              children: buildTableRows(constrainWidth: true),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -909,5 +969,93 @@ class _EditorialMarkdownState extends State<EditorialMarkdown> {
     }
 
     return spans;
+  }
+}
+
+class _HorizontalScrollTable extends StatefulWidget {
+  const _HorizontalScrollTable({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_HorizontalScrollTable> createState() => _HorizontalScrollTableState();
+}
+
+class _HorizontalScrollTableState extends State<_HorizontalScrollTable> {
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _canScrollRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(_updateCue);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateCue());
+  }
+
+  @override
+  void didUpdateWidget(covariant _HorizontalScrollTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateCue());
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.removeListener(_updateCue);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateCue() {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final next = pos.maxScrollExtent > 2 && pos.extentAfter > 2;
+    if (next != _canScrollRight) {
+      setState(() => _canScrollRight = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        _updateCue();
+        return false;
+      },
+      child: Stack(
+        children: [
+          Scrollbar(
+            controller: _scrollCtrl,
+            thumbVisibility: true,
+            child: SingleChildScrollView(
+              controller: _scrollCtrl,
+              scrollDirection: Axis.horizontal,
+              child: widget.child,
+            ),
+          ),
+          if (_canScrollRight)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: 18,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        cs.surface.withValues(alpha: 0),
+                        cs.surface.withValues(alpha: 0.9),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/workspace/code_formatter.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// Caractères insérables au curseur selon le langage détecté.
@@ -82,14 +83,20 @@ class EditorAccessoriesBar extends StatelessWidget {
                 _action(
                   context,
                   key: const ValueKey('editor-acc-tab'),
-                  tooltip: 'Insérer deux espaces',
+                  tooltip: context.tr(
+                    'Insérer deux espaces',
+                    'Insert two spaces',
+                  ),
                   label: 'Tab',
                   onPressed: onInsertTab,
                 ),
                 _action(
                   context,
                   key: const ValueKey('editor-acc-shift-tab'),
-                  tooltip: 'Retirer jusqu’à deux espaces avant le curseur',
+                  tooltip: context.tr(
+                    'Retirer jusqu’à deux espaces avant le curseur',
+                    'Remove up to two spaces before cursor',
+                  ),
                   label: '⇤',
                   onPressed: onOutdent,
                 ),
@@ -100,14 +107,14 @@ class EditorAccessoriesBar extends StatelessWidget {
                     children: [
                       IconButton(
                         key: const ValueKey('editor-acc-undo'),
-                        tooltip: 'Annuler',
+                        tooltip: context.tr('Annuler', 'Undo'),
                         visualDensity: VisualDensity.compact,
                         onPressed: value.canUndo ? undoController.undo : null,
                         icon: const Icon(Icons.undo, size: 18),
                       ),
                       IconButton(
                         key: const ValueKey('editor-acc-redo'),
-                        tooltip: 'Rétablir',
+                        tooltip: context.tr('Rétablir', 'Redo'),
                         visualDensity: VisualDensity.compact,
                         onPressed: value.canRedo ? undoController.redo : null,
                         icon: const Icon(Icons.redo, size: 18),
@@ -117,7 +124,7 @@ class EditorAccessoriesBar extends StatelessWidget {
                 ),
                 IconButton(
                   key: const ValueKey('editor-acc-search'),
-                  tooltip: 'Rechercher',
+                  tooltip: context.l10n.actionSearch,
                   visualDensity: VisualDensity.compact,
                   onPressed: onToggleSearch,
                   icon: const Icon(Icons.search, size: 18),
@@ -129,7 +136,7 @@ class EditorAccessoriesBar extends StatelessWidget {
                   _action(
                     context,
                     key: ValueKey('editor-char-$char'),
-                    tooltip: 'Insérer « $char »',
+                    tooltip: context.tr('Insérer « $char »', 'Insert "$char"'),
                     label: char,
                     onPressed: () => onInsert(char),
                     dense: true,
@@ -158,11 +165,14 @@ class EditorAccessoriesBar extends StatelessWidget {
                 context,
                 fontSize: 12,
               ).copyWith(color: cs.onSurface),
-              decoration: const InputDecoration(
-                hintText: 'Rechercher dans le fichier…',
+              decoration: InputDecoration(
+                hintText: context.tr(
+                  'Rechercher dans le fichier…',
+                  'Search in file…',
+                ),
                 isDense: true,
-                prefixIcon: Icon(Icons.search, size: 16),
-                contentPadding: EdgeInsets.symmetric(
+                prefixIcon: const Icon(Icons.search, size: 16),
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 8,
                   vertical: 8,
                 ),
@@ -176,21 +186,21 @@ class EditorAccessoriesBar extends StatelessWidget {
           ),
           IconButton(
             key: const ValueKey('editor-prev'),
-            tooltip: 'Occurrence précédente',
+            tooltip: context.tr('Occurrence précédente', 'Previous match'),
             visualDensity: VisualDensity.compact,
             onPressed: onPrevMatch,
             icon: const Icon(Icons.keyboard_arrow_up, size: 18),
           ),
           IconButton(
             key: const ValueKey('editor-next'),
-            tooltip: 'Occurrence suivante',
+            tooltip: context.tr('Occurrence suivante', 'Next match'),
             visualDensity: VisualDensity.compact,
             onPressed: onNextMatch,
             icon: const Icon(Icons.keyboard_arrow_down, size: 18),
           ),
           IconButton(
             key: const ValueKey('editor-search-close'),
-            tooltip: 'Fermer la recherche',
+            tooltip: context.tr('Fermer la recherche', 'Close search'),
             visualDensity: VisualDensity.compact,
             onPressed: onCloseSearch,
             icon: const Icon(Icons.close, size: 18),

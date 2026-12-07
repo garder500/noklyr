@@ -171,6 +171,24 @@ void main() {
       expect(names, containsAll(_fsToolNames));
     });
 
+    test('web_search et web_scrape sont exposés en File, Classic et Plan', () async {
+      for (final mode in [
+        ToolCallingMode.fileDriven,
+        ToolCallingMode.classic,
+      ]) {
+        final names = (await host.catalog(
+          _endpoint(mode),
+        )).map((t) => t.name).toSet();
+        expect(names, containsAll(['web_search', 'web_scrape']), reason: mode.label);
+      }
+
+      await vfs.runWithAccessLock(AgentViewModel.planAccessLock(), () async {
+        final planEp = _endpoint(ToolCallingMode.plan);
+        final planNames = (await host.catalog(planEp)).map((t) => t.name).toSet();
+        expect(planNames, containsAll(['web_search', 'web_scrape']));
+      });
+    });
+
     test('le SDK Code Mode expose noklyr.fs.* dans le prelude JS', () async {
       final codeEp = _endpoint(ToolCallingMode.code);
       final bindings = await codeHost.sdkBindings(codeEp);

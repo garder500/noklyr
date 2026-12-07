@@ -5,7 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/harness/code_mode/code_mode_catalog.dart';
 import 'package:noklyr/data/harness/code_mode/code_mode_trace.dart';
 import 'package:noklyr/data/harness/transcript.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
@@ -23,8 +26,10 @@ String formatPayload(String raw) {
 }
 
 /// Converts a snake_case tool name into a readable title (e.g. `ssh_exec` -> `SSH exec`).
-String humanizeToolName(String? raw) {
-  if (raw == null || raw.isEmpty) return 'Tool call';
+String humanizeToolName(String? raw, {BuildContext? context}) {
+  if (raw == null || raw.isEmpty) {
+    return context?.tr('Appel outil', 'Tool call') ?? 'Appel outil';
+  }
   final cleaned = raw
       .replaceFirst(RegExp(r'^noklyr_'), '')
       .replaceFirst(RegExp(r'^mcp_[^_]+_'), '');
@@ -50,6 +55,20 @@ String summarizeToolArgs(String? toolInput, String? toolTarget) {
   try {
     final decoded = jsonDecode(toolInput);
     if (decoded is Map<String, dynamic> && decoded.isNotEmpty) {
+      if (decoded.containsKey('ecosystem') &&
+          (decoded.containsKey('package') || decoded.containsKey('url'))) {
+        final eco =
+            PackageEcosystem.fromName(decoded['ecosystem']) ??
+            PackageEcosystem.python;
+        return PackageManagerService.describeInstallTarget(
+          ecosystem: eco,
+          packageName:
+              decoded['package']?.toString() ?? decoded['name']?.toString(),
+          url: decoded['url']?.toString(),
+          registry: decoded['registry']?.toString(),
+          version: decoded['version']?.toString(),
+        ).toSummaryString();
+      }
       return decoded.keys.take(4).join(', ');
     }
   } catch (_) {
@@ -64,9 +83,11 @@ String summarizeToolArgs(String? toolInput, String? toolTarget) {
 void _copyText(BuildContext context, String text) {
   Clipboard.setData(ClipboardData(text: text));
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('Copied to clipboard'),
-      duration: Duration(milliseconds: 1200),
+    SnackBar(
+      content: Text(
+        context.tr('Copié dans le presse-papiers', 'Copied to clipboard'),
+      ),
+      duration: const Duration(milliseconds: 1200),
     ),
   );
 }
@@ -195,7 +216,7 @@ class EditorialUserCard extends StatelessWidget {
           Row(
             children: [
               Text(
-                'You',
+                context.tr('Vous', 'You'),
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
@@ -364,7 +385,9 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                       pendingKey.fingerprint,
                     ),
             icon: const Icon(Icons.verified_user_outlined, size: 15),
-            label: const Text("Accepter la clé d'hôte"),
+            label: Text(
+              context.tr("Accepter la clé d'hôte", 'Accept host key'),
+            ),
             style: OutlinedButton.styleFrom(
               visualDensity: VisualDensity.compact,
               textStyle: const TextStyle(fontSize: 12),
@@ -461,7 +484,7 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                       if (msg.toolInput != null &&
                           msg.toolInput!.trim().isNotEmpty) ...[
                         _PayloadSection(
-                          label: 'SENT',
+                          label: context.tr('ENVOYÉ', 'SENT'),
                           content: formatPayload(msg.toolInput!),
                           maxHeight: 180,
                         ),
@@ -472,13 +495,13 @@ class _CollapsibleToolInspectorState extends State<CollapsibleToolInspector> {
                       if (msg.toolOutput != null &&
                           msg.toolOutput!.trim().isNotEmpty)
                         _PayloadSection(
-                          label: 'RETURNED',
+                          label: context.tr('RÉSULTAT', 'RETURNED'),
                           content: formatPayload(msg.toolOutput!),
                           maxHeight: 240,
                         )
                       else if (isRunning)
                         Text(
-                          'Executing...',
+                          context.tr('Exécution…', 'Executing...'),
                           style: NoklyrTheme.monoStyle(
                             context,
                             fontSize: 11,
@@ -595,9 +618,11 @@ class EditorialApprovalInspector extends StatelessWidget {
     };
     final isCodeExec = message.toolName == CodeModeCatalog.executeToolName;
     final codeInput = isCodeExec ? _extractCodeInput(message.toolInput) : null;
-    final title = isCodeExec ? 'Execute JS' : humanizeToolName(message.toolName);
+    final title = isCodeExec
+        ? context.tr('Exécuter JS', 'Execute JS')
+        : humanizeToolName(message.toolName, context: context);
     final summary = isCodeExec
-        ? 'sandbox script'
+        ? context.tr('script sandbox', 'sandbox script')
         : summarizeToolArgs(message.toolInput, message.toolTarget);
 
     return Container(
@@ -649,7 +674,7 @@ class EditorialApprovalInspector extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   status == ApprovalStatus.pending
-                      ? 'CONFIRM'
+                      ? context.tr('CONFIRMER', 'CONFIRM')
                       : status.name.toUpperCase(),
                   style: NoklyrTheme.monoStyle(
                     context,
@@ -666,14 +691,14 @@ class EditorialApprovalInspector extends StatelessWidget {
               children: [
                 if (codeInput != null && codeInput.trim().isNotEmpty)
                   _PayloadSection(
-                    label: 'SCRIPT (JS)',
+                    label: context.tr('SCRIPT (JS)', 'SCRIPT (JS)'),
                     content: codeInput,
                     maxHeight: 200,
                   )
                 else if (message.toolInput != null &&
                     message.toolInput!.trim().isNotEmpty)
                   _PayloadSection(
-                    label: 'SENT',
+                    label: context.tr('ENVOYÉ', 'SENT'),
                     content: formatPayload(message.toolInput!),
                     maxHeight: 160,
                   ),
@@ -684,14 +709,14 @@ class EditorialApprovalInspector extends StatelessWidget {
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () => onDecide(false),
-                          child: const Text('Deny'),
+                          child: Text(context.l10n.actionDeny),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: FilledButton(
                           onPressed: () => onDecide(true),
-                          child: const Text('Approve'),
+                          child: Text(context.l10n.actionApprove),
                         ),
                       ),
                     ],
@@ -753,9 +778,15 @@ class _CodeExecutionCardState extends State<CodeExecutionCard> {
     final dur = _formatMs(trace?.durationMs);
     final headerText = isRunning
         ? (calls.isEmpty
-            ? 'Code · Running…'
-            : 'Code · ${calls.length} call${calls.length == 1 ? '' : 's'}…')
-        : 'Code · ${calls.length} call${calls.length == 1 ? '' : 's'}${dur.isEmpty ? '' : ' · $dur'}';
+            ? context.tr('Code · Exécution…', 'Code · Running…')
+            : context.tr(
+                'Code · ${calls.length} appel${calls.length == 1 ? '' : 's'}…',
+                'Code · ${calls.length} call${calls.length == 1 ? '' : 's'}…',
+              ))
+        : context.tr(
+            'Code · ${calls.length} appel${calls.length == 1 ? '' : 's'}${dur.isEmpty ? '' : ' · $dur'}',
+            'Code · ${calls.length} call${calls.length == 1 ? '' : 's'}${dur.isEmpty ? '' : ' · $dur'}',
+          );
 
     final code = _extractCode(msg.toolInput);
 
@@ -890,7 +921,7 @@ class _CodeExecutionCardState extends State<CodeExecutionCard> {
                 ],
                 if (msg.toolOutput != null && msg.toolOutput!.trim().isNotEmpty)
                   _PayloadSection(
-                    label: 'RETURNED',
+                    label: context.tr('RÉSULTAT', 'RETURNED'),
                     content: formatPayload(msg.toolOutput!),
                     maxHeight: 240,
                   ),
@@ -916,7 +947,7 @@ class SearchToolsPill extends StatefulWidget {
 class _SearchToolsPillState extends State<SearchToolsPill> {
   bool _expanded = false;
 
-  String _summary() {
+  String _summary(BuildContext context) {
     String q = '';
     String ns = '';
     try {
@@ -932,8 +963,13 @@ class _SearchToolsPillState extends State<SearchToolsPill> {
     ].join(' ');
     final out = widget.message.toolOutput ?? '';
     final m = RegExp(r'^// Matched (\d+)').firstMatch(out);
-    final countHint = m != null ? ' → ${m.group(1)} match(es)' : '';
-    return 'Search tools${label.isEmpty ? '' : ' · $label'}$countHint';
+    final countHint = m != null
+        ? context.tr(
+            ' → ${m.group(1)} résultat(s)',
+            ' → ${m.group(1)} match(es)',
+          )
+        : '';
+    return '${context.tr('Recherche d’outils', 'Search tools')}${label.isEmpty ? '' : ' · $label'}$countHint';
   }
 
   @override
@@ -956,7 +992,7 @@ class _SearchToolsPillState extends State<SearchToolsPill> {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    _summary(),
+                    _summary(context),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
@@ -977,7 +1013,7 @@ class _SearchToolsPillState extends State<SearchToolsPill> {
         if (_expanded && msg.toolOutput != null) ...[
           const SizedBox(height: 6),
           _PayloadSection(
-            label: 'SIGNATURES',
+            label: context.tr('SIGNATURES', 'SIGNATURES'),
             content: msg.toolOutput!,
             maxHeight: 200,
           ),
@@ -1012,6 +1048,8 @@ class DockedAgentComposer extends StatelessWidget {
     this.modelLabel,
     this.executionModeLabel,
     this.toolModeLabel,
+    this.toolsEnabled,
+    this.onToggleToolsEnabled,
     this.contextPercent,
     this.onTapModel,
     this.onCycleMode,
@@ -1056,6 +1094,10 @@ class DockedAgentComposer extends StatelessWidget {
   /// Mode d'outils courant ; `Plan` verrouille la feuille en lecture seule.
   final String? toolModeLabel;
 
+  /// Si renseigné, affiche un interrupteur global Outils activés/désactivés.
+  final bool? toolsEnabled;
+  final ValueChanged<bool>? onToggleToolsEnabled;
+
   /// Usage du contexte en %, rappelé dans la feuille `+`.
   final int? contextPercent;
 
@@ -1082,8 +1124,8 @@ class DockedAgentComposer extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             color: cs.surface,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: cs.outline.withValues(alpha: 0.8)),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: cs.outline.withValues(alpha: 0.7)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1169,15 +1211,15 @@ class DockedAgentComposer extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Options du message',
+                ctx.l10n.composerOptionsTitle,
                 style: Theme.of(ctx).textTheme.titleMedium,
               ),
-              section('PIÈCES JOINTES'),
+              section(ctx.l10n.composerSectionAttachments.toUpperCase()),
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.image_outlined, size: 20),
-                title: const Text('Image'),
+                title: Text(ctx.l10n.composerAttachmentImage),
                 onTap: () => Navigator.pop(ctx, 'image'),
               ),
               ListTile(
@@ -1185,7 +1227,7 @@ class DockedAgentComposer extends StatelessWidget {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.attach_file, size: 20),
-                title: const Text('Fichier'),
+                title: Text(ctx.l10n.composerAttachmentFile),
                 onTap: () => Navigator.pop(ctx, 'file'),
               ),
               if (onToggleVoice != null)
@@ -1197,12 +1239,37 @@ class DockedAgentComposer extends StatelessWidget {
                     size: 20,
                   ),
                   title: Text(
-                    isListening ? 'Arrêter la dictée' : 'Dictée vocale',
+                    isListening
+                        ? ctx.l10n.composerVoiceStop
+                        : ctx.l10n.composerVoiceStart,
                   ),
                   onTap: () => Navigator.pop(ctx, 'voice'),
                 ),
-              if (onSelectExecutionMode != null || onCycleMode != null) ...[
-                section('MODE D’EXÉCUTION'),
+              if (toolsEnabled != null && onToggleToolsEnabled != null) ...[
+                section(ctx.l10n.composerSectionCapabilities.toUpperCase()),
+                SwitchListTile(
+                  key: const Key('composer-toggle-tools'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(
+                    toolsEnabled!
+                        ? Icons.build_circle_outlined
+                        : Icons.chat_bubble_outline,
+                    size: 20,
+                  ),
+                  title: Text(
+                    toolsEnabled!
+                        ? ctx.l10n.composerToolsEnabled
+                        : ctx.l10n.composerToolsDisabled,
+                  ),
+                  value: toolsEnabled!,
+                  onChanged: (next) =>
+                      Navigator.pop(ctx, next ? 'tools:on' : 'tools:off'),
+                ),
+              ],
+              if ((toolsEnabled ?? true) &&
+                  (onSelectExecutionMode != null || onCycleMode != null)) ...[
+                section(ctx.l10n.composerSectionExecutionMode.toUpperCase()),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -1213,22 +1280,23 @@ class DockedAgentComposer extends StatelessWidget {
                       AgentExecutionMode.ask,
                     ])
                       choice(
-                        mode.label,
+                        mode.localizedLabel(ctx),
                         !planActive && executionModeLabel == mode.label,
                         'exec:${mode.name}',
                       ),
                     // Le mode Plan est persisté comme mode d'outils (lecture
                     // seule) : il partage donc la liste d'exécution.
                     choice(
-                      ToolCallingMode.plan.label,
+                      ToolCallingMode.plan.localizedLabel(ctx),
                       planActive,
                       'exec:${ToolCallingMode.plan.name}',
                     ),
                   ],
                 ),
               ],
-              if (onSelectToolMode != null || onToggleToolMode != null) ...[
-                section('MODE D’OUTILS'),
+              if ((toolsEnabled ?? true) &&
+                  (onSelectToolMode != null || onToggleToolMode != null)) ...[
+                section(ctx.l10n.composerSectionToolMode.toUpperCase()),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -1239,7 +1307,7 @@ class DockedAgentComposer extends StatelessWidget {
                       ToolCallingMode.classic,
                     ])
                       choice(
-                        mode.label,
+                        mode.localizedLabel(ctx),
                         toolModeLabel == mode.label,
                         'tool:${mode.name}',
                       ),
@@ -1252,7 +1320,7 @@ class DockedAgentComposer extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.hub_outlined, size: 20),
-                  title: const Text('Serveurs MCP'),
+                  title: Text(ctx.l10n.composerMcpServers),
                   onTap: () => Navigator.pop(ctx, 'mcp'),
                 ),
               if (onTapModel != null && modelLabel != null)
@@ -1260,7 +1328,9 @@ class DockedAgentComposer extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.memory, size: 20),
-                  title: Text('Modèle · $modelLabel'),
+                  title: Text(
+                    ctx.tr('Modèle · $modelLabel', 'Model · $modelLabel'),
+                  ),
                   onTap: () => Navigator.pop(ctx, 'model'),
                 ),
               if (onTapContext != null)
@@ -1268,7 +1338,7 @@ class DockedAgentComposer extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.donut_large, size: 20),
-                  title: Text('Contexte · $pct%'),
+                  title: Text(ctx.tr('Contexte · $pct%', 'Context · $pct%')),
                   onTap: () => Navigator.pop(ctx, 'context'),
                 ),
             ],
@@ -1290,6 +1360,10 @@ class DockedAgentComposer extends StatelessWidget {
         onTapModel?.call();
       case 'context':
         onTapContext?.call();
+      case 'tools:on':
+        onToggleToolsEnabled?.call(true);
+      case 'tools:off':
+        onToggleToolsEnabled?.call(false);
       case 'exec:plan':
         if (onSelectToolMode != null) {
           onSelectToolMode!(ToolCallingMode.plan);
@@ -1314,40 +1388,49 @@ class DockedAgentComposer extends StatelessWidget {
   }
 }
 
+enum _ComposerButtonTone { tonal, ghost, primary }
+
 class _ComposerIconButton extends StatelessWidget {
   const _ComposerIconButton({
     super.key,
     required this.tooltip,
     required this.icon,
     required this.onPressed,
-    this.highlighted = false,
+    this.tone = _ComposerButtonTone.tonal,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onPressed;
-  final bool highlighted;
+  final _ComposerButtonTone tone;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final (Color bg, Color fg) = switch (tone) {
+      _ComposerButtonTone.primary => (cs.primary, cs.onPrimary),
+      _ComposerButtonTone.tonal => (
+        cs.surfaceContainerHighest.withValues(alpha: 0.75),
+        cs.onSurface,
+      ),
+      _ComposerButtonTone.ghost => (Colors.transparent, cs.onSurfaceVariant),
+    };
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onPressed,
-        child: Container(
-          width: 34,
-          height: 32,
-          decoration: BoxDecoration(
-            color: highlighted ? cs.primary : cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: highlighted ? cs.primary : cs.outline),
-          ),
-          child: Icon(
-            icon,
-            size: 16,
-            color: highlighted ? cs.onPrimary : cs.onSurfaceVariant,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: bg,
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 20, color: fg),
           ),
         ),
       ),
@@ -1429,26 +1512,38 @@ class _ComposerInputBarState extends State<_ComposerInputBar> {
       focusNode: _focus,
       minLines: 1,
       maxLines: 6,
+      textAlignVertical: TextAlignVertical.center,
       textInputAction: TextInputAction.newline,
       textCapitalization: TextCapitalization.sentences,
-      style: TextStyle(fontSize: 14, color: cs.onSurface),
+      style: TextStyle(fontSize: 15, height: 1.3, color: cs.onSurface),
       decoration: InputDecoration(
-        hintText: 'Votre message',
-        hintStyle: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+        hintText: context.l10n.composerMessageHint,
+        hintStyle: TextStyle(
+          fontSize: 15,
+          height: 1.3,
+          color: cs.onSurfaceVariant,
+        ),
+        filled: false,
+        fillColor: Colors.transparent,
+        hoverColor: Colors.transparent,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
         isDense: true,
-        contentPadding: const EdgeInsets.fromLTRB(8, 9, 8, 9),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       ),
     );
   }
 
   Widget _sendButton() => _ComposerIconButton(
     key: const Key('composer-send'),
-    tooltip: widget.isStreaming ? 'Arrêter' : 'Envoyer',
+    tooltip: widget.isStreaming
+        ? context.tr('Arrêter', 'Stop')
+        : context.tr('Envoyer', 'Send'),
     icon: widget.isStreaming ? Icons.stop_rounded : Icons.arrow_upward_rounded,
-    highlighted: !widget.isStreaming,
+    tone: widget.isStreaming
+        ? _ComposerButtonTone.tonal
+        : _ComposerButtonTone.primary,
     onPressed: widget.isStreaming ? widget.onStop : widget.onSend,
   );
 
@@ -1457,9 +1552,13 @@ class _ComposerInputBarState extends State<_ComposerInputBar> {
     if (voice == null) return null;
     return _ComposerIconButton(
       key: const Key('composer-voice'),
-      tooltip: widget.isListening ? 'Arrêter la dictée' : 'Dictée vocale',
+      tooltip: widget.isListening
+          ? context.l10n.composerVoiceStop
+          : context.l10n.composerVoiceStart,
       icon: widget.isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
-      highlighted: widget.isListening,
+      tone: widget.isListening
+          ? _ComposerButtonTone.primary
+          : _ComposerButtonTone.ghost,
       onPressed: voice,
     );
   }
@@ -1469,24 +1568,28 @@ class _ComposerInputBarState extends State<_ComposerInputBar> {
     if (label == null || label.isEmpty) return const SizedBox.shrink();
     return Flexible(
       child: Tooltip(
-        message: 'Modèle et assistant',
-        child: InkWell(
-          key: const Key('composer-model'),
-          borderRadius: BorderRadius.circular(14),
-          onTap: widget.onTapModel ?? widget.onOpenTools,
-          child: Container(
-            margin: const EdgeInsets.only(left: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: cs.outline.withValues(alpha: 0.6)),
-            ),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        message: context.tr('Modèle et assistant', 'Model & assistant'),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: const Key('composer-model'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: widget.onTapModel ?? widget.onOpenTools,
+            child: Container(
+              height: 36,
+              alignment: Alignment.center,
+              margin: const EdgeInsets.only(left: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
             ),
           ),
         ),
@@ -1502,17 +1605,21 @@ class _ComposerInputBarState extends State<_ComposerInputBar> {
     if (!_writing) {
       // Repos : une seule rangée, le champ occupe l'espace libre.
       return Padding(
-        padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+        padding: const EdgeInsets.all(6),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             _ComposerIconButton(
               key: const Key('composer-plus'),
-              tooltip: 'Pièces jointes, modes et MCP',
+              tooltip: context.tr(
+                'Pièces jointes, modes et MCP',
+                'Attachments, modes & MCP',
+              ),
               icon: Icons.add_rounded,
+              tone: _ComposerButtonTone.tonal,
               onPressed: widget.onOpenTools,
             ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 4),
             Expanded(child: _field(cs)),
             if (voice != null) ...[const SizedBox(width: 4), voice],
             const SizedBox(width: 4),
@@ -1524,27 +1631,32 @@ class _ComposerInputBarState extends State<_ComposerInputBar> {
 
     // Frappe : champ sur sa ligne, contrôles en dessous.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
             child: _field(cs),
           ),
           const SizedBox(height: 6),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               _ComposerIconButton(
                 key: const Key('composer-plus'),
-                tooltip: 'Pièces jointes, modes et MCP',
+                tooltip: context.tr(
+                  'Pièces jointes, modes et MCP',
+                  'Attachments, modes & MCP',
+                ),
                 icon: Icons.add_rounded,
+                tone: _ComposerButtonTone.tonal,
                 onPressed: widget.onOpenTools,
               ),
               _modelPill(cs),
               const Spacer(),
-              if (voice != null) ...[voice, const SizedBox(width: 6)],
+              if (voice != null) ...[voice, const SizedBox(width: 4)],
               _sendButton(),
             ],
           ),
@@ -1584,8 +1696,14 @@ class _CompactionDividerState extends State<CompactionDivider> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Text(
                     isMaskCompaction(widget.message)
-                        ? 'Tool outputs pruned · zero-LLM save ${_open ? '▴' : '▾'}'
-                        : 'Context compacted · earlier turns summarized ${_open ? '▴' : '▾'}',
+                        ? context.tr(
+                            'Sorties outils élaguées · économie sans LLM ${_open ? '▴' : '▾'}',
+                            'Tool outputs pruned · zero-LLM save ${_open ? '▴' : '▾'}',
+                          )
+                        : context.tr(
+                            'Contexte compacté · tours précédents résumés ${_open ? '▴' : '▾'}',
+                            'Context compacted · earlier turns summarized ${_open ? '▴' : '▾'}',
+                          ),
                     style: NoklyrTheme.monoStyle(
                       context,
                       fontSize: 10,

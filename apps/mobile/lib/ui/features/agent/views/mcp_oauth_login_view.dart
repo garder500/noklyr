@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mcp_oauth_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -51,7 +52,10 @@ class _McpOAuthLoginViewState extends State<McpOAuthLoginView> {
             // A missing image or favicon must not hide a working login page.
             if (error.isForMainFrame == false || !mounted) return;
             setState(() {
-              _error = 'Chargement impossible : ${error.description}';
+              _error = context.tr(
+                'Chargement impossible : ${error.description}',
+                'Unable to load page: ${error.description}',
+              );
             });
           },
           onNavigationRequest: (request) {
@@ -106,15 +110,20 @@ class _McpOAuthLoginViewState extends State<McpOAuthLoginView> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          tooltip: 'Retour',
+          tooltip: context.l10n.actionBack,
           icon: const Icon(Icons.arrow_back),
           onPressed: _goBack,
         ),
-        title: const Text('Connexion au serveur MCP'),
+        title: Text(
+          context.tr('Connexion au serveur MCP', 'MCP Server Sign-in'),
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: TextButton(onPressed: _cancel, child: const Text('Annuler')),
+            child: TextButton(
+              onPressed: _cancel,
+              child: Text(context.l10n.actionCancel),
+            ),
           ),
         ],
       ),
@@ -144,7 +153,7 @@ class _McpOAuthLoginViewState extends State<McpOAuthLoginView> {
                     OutlinedButton.icon(
                       onPressed: _retry,
                       icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('Réessayer'),
+                      label: Text(context.l10n.actionRetry),
                     ),
                   ],
                 ),

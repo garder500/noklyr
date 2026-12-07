@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/local_model_download_manager.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_fields.dart';
@@ -124,8 +125,14 @@ class _LocalModelsSectionState extends State<LocalModelsSection> {
         providerTextField(
           context,
           controller: widget.hfTokenCtrl,
-          label: 'Jeton HuggingFace (facultatif)',
-          hint: 'Inutile pour Gemma 4 / Qwen LiteRT-LM',
+          label: context.tr(
+            'Jeton HuggingFace (facultatif)',
+            'HuggingFace token (optional)',
+          ),
+          hint: context.tr(
+            'Inutile pour Gemma 4 / Qwen LiteRT-LM',
+            'Not needed for Gemma 4 / Qwen LiteRT-LM',
+          ),
           obscure: true,
         ),
         const SizedBox(height: 10),
@@ -167,7 +174,10 @@ class _LocalModelsSectionState extends State<LocalModelsSection> {
               Expanded(
                 child: Text(
                   widget.urlCtrl.text.trim().isEmpty
-                      ? 'Aucun fichier de modèle sélectionné'
+                      ? context.tr(
+                          'Aucun fichier de modèle sélectionné',
+                          'No model file selected',
+                        )
                       : widget.urlCtrl.text,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -180,7 +190,7 @@ class _LocalModelsSectionState extends State<LocalModelsSection> {
               const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: _pickFile,
-                child: const Text('Choisir un fichier'),
+                child: Text(context.tr('Choisir un fichier', 'Choose file')),
               ),
             ],
           ),
@@ -246,10 +256,10 @@ class _LocalModelsSectionState extends State<LocalModelsSection> {
                     ),
                     minimumSize: Size.zero,
                   ),
-                  child: const Text('Utiliser'),
+                  child: Text(context.tr('Utiliser', 'Use')),
                 ),
                 IconButton(
-                  tooltip: 'Supprimer le fichier',
+                  tooltip: context.tr('Supprimer le fichier', 'Delete file'),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(Icons.delete_outline, size: 18),
                   onPressed: () async {
@@ -263,7 +273,7 @@ class _LocalModelsSectionState extends State<LocalModelsSection> {
                 OutlinedButton(
                   onPressed: _manager.cancelActive,
                   style: buttonStyle,
-                  child: const Text('Annuler'),
+                  child: Text(context.l10n.actionCancel),
                 )
               else
                 OutlinedButton(
@@ -276,7 +286,7 @@ class _LocalModelsSectionState extends State<LocalModelsSection> {
                           hfToken: widget.hfTokenCtrl.text.trim(),
                         ),
                   style: buttonStyle,
-                  child: const Text('Télécharger'),
+                  child: Text(context.tr('Télécharger', 'Download')),
                 ),
             ],
           ),

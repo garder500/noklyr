@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/workspace/views/workspace_files_view.dart'
@@ -55,15 +56,20 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
 
   Future<void> _copy(VfsEntry entry) async {
     final messenger = ScaffoldMessenger.of(context);
+    final copiedMsg = context.tr(
+      'Markdown copié dans le presse-papiers.',
+      'Markdown copied to clipboard.',
+    );
+    final failPrefix = context.tr('Copie impossible : ', 'Copy failed: ');
     try {
       final result = await widget.vfs.read(entry.path);
       await Clipboard.setData(ClipboardData(text: result.content));
       messenger.showSnackBar(
-        const SnackBar(content: Text('Markdown copié dans le presse-papiers.')),
+        SnackBar(content: Text(copiedMsg)),
       );
     } on Object catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Copie impossible : $e')),
+        SnackBar(content: Text('$failPrefix$e')),
       );
     }
   }
@@ -82,10 +88,10 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Plans'),
+        title: Text(context.l10n.workspacePlansTitle),
         actions: [
           IconButton(
-            tooltip: 'Rafraîchir',
+            tooltip: context.l10n.actionRefresh,
             onPressed: _refresh,
             icon: const Icon(Icons.refresh, size: 20),
           ),
@@ -108,7 +114,7 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
                   padding: const EdgeInsets.fromLTRB(16, 60, 16, 16),
                   children: [
                     Text(
-                      'Plans illisibles',
+                      context.tr('Plans illisibles', 'Unable to load plans'),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
@@ -135,7 +141,7 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Aucun plan',
+                      context.tr('Aucun plan', 'No plans'),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
@@ -143,8 +149,12 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Les plans Markdown écrits dans /plans par l’agent '
-                      'apparaissent ici.',
+                      context.tr(
+                        'Les plans Markdown écrits dans /plans par l’agent '
+                        'apparaissent ici.',
+                        'Markdown plans written by the agent in /plans '
+                        'appear here.',
+                      ),
                       textAlign: TextAlign.center,
                       style: Theme.of(
                         context,
@@ -196,7 +206,10 @@ class _WorkspacePlansViewState extends State<WorkspacePlansView> {
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Copier le Markdown',
+                          tooltip: context.tr(
+                            'Copier le Markdown',
+                            'Copy Markdown',
+                          ),
                           onPressed: () => _copy(entry),
                           icon: const Icon(Icons.copy_all_outlined, size: 18),
                         ),
@@ -233,10 +246,14 @@ class _PlanSheetState extends State<_PlanSheet> {
   }
 
   Future<void> _copy(String markdown) async {
+    final copiedMsg = context.tr(
+      'Markdown copié dans le presse-papiers.',
+      'Markdown copied to clipboard.',
+    );
     await Clipboard.setData(ClipboardData(text: markdown));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Markdown copié dans le presse-papiers.')),
+      SnackBar(content: Text(copiedMsg)),
     );
   }
 
@@ -274,7 +291,7 @@ class _PlanSheetState extends State<_PlanSheet> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Fermer',
+                      tooltip: context.l10n.actionClose,
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close, size: 18),
                     ),
@@ -300,7 +317,10 @@ class _PlanSheetState extends State<_PlanSheet> {
                         : error != null
                         ? SingleChildScrollView(
                             child: Text(
-                              'Lecture impossible : $error',
+                              context.tr(
+                                'Lecture impossible : $error',
+                                'Unable to read: $error',
+                              ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           )
@@ -324,7 +344,9 @@ class _PlanSheetState extends State<_PlanSheet> {
                             ? null
                             : () => _copy(markdown),
                         icon: const Icon(Icons.copy_all_outlined, size: 16),
-                        label: const Text('Copier le Markdown'),
+                        label: Text(
+                          context.tr('Copier le Markdown', 'Copy Markdown'),
+                        ),
                       ),
                     ),
                   ],

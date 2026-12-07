@@ -79,6 +79,14 @@ void main() {
         classifyTool(_tool('device_set_alarm')),
         ToolAccessCategory.exec,
       );
+      expect(
+        classifyTool(_tool('web_search')),
+        ToolAccessCategory.read,
+      );
+      expect(
+        classifyTool(_tool('web_scrape')),
+        ToolAccessCategory.read,
+      );
     });
 
     test('un outil natif inconnu tombe dans exec', () {

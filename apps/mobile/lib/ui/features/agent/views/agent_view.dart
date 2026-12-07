@@ -14,6 +14,8 @@ import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/data/skills/skill_models.dart';
 import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -313,10 +315,11 @@ class _AgentViewState extends State<AgentView> {
       return;
     }
 
+    final speechLocale = context.speechLocale;
     setState(() => _isListening = true);
     try {
       final transcript = (await voice.listenOnce(
-        locale: 'fr-FR',
+        locale: speechLocale,
         allowedLocales: const ['fr-FR', 'en-US'],
       )).trim();
       if (!mounted) return;
@@ -341,7 +344,12 @@ class _AgentViewState extends State<AgentView> {
       setState(() => _isListening = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Dictée vocale indisponible : $e'),
+          content: Text(
+            context.tr(
+              'Dictée vocale indisponible : $e',
+              'Voice dictation unavailable: $e',
+            ),
+          ),
           duration: const Duration(milliseconds: 2400),
         ),
       );
@@ -434,7 +442,14 @@ class _AgentViewState extends State<AgentView> {
     await widget.viewModel.setDefaultEndpoint(endpoint.id);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Assistant par défaut : ${endpoint.label}')),
+      SnackBar(
+        content: Text(
+          context.tr(
+            'Assistant par défaut : ${endpoint.label}',
+            'Default assistant: ${endpoint.label}',
+          ),
+        ),
+      ),
     );
   }
 
@@ -442,19 +457,23 @@ class _AgentViewState extends State<AgentView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer l’assistant ?'),
+        title: Text(ctx.tr('Supprimer l’assistant ?', 'Delete assistant?')),
         content: Text(
-          '« ${endpoint.label} » et ses conversations seront supprimés. '
-          'Cette action est irréversible.',
+          ctx.tr(
+            '« ${endpoint.label} » et ses conversations seront supprimés. '
+            'Cette action est irréversible.',
+            '"${endpoint.label}" and its conversations will be deleted. '
+            'This cannot be undone.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Supprimer'),
+            child: Text(ctx.l10n.actionDelete),
           ),
         ],
       ),
@@ -481,18 +500,18 @@ class _AgentViewState extends State<AgentView> {
           ),
           ListTile(
             leading: const Icon(Icons.edit_outlined),
-            title: const Text('Modifier'),
+            title: Text(ctx.l10n.actionEdit),
             onTap: () => Navigator.of(ctx).pop('edit'),
           ),
           ListTile(
             leading: const Icon(Icons.star_outline),
-            title: const Text('Définir par défaut'),
+            title: Text(ctx.tr('Définir par défaut', 'Set as default')),
             enabled: !isDefault,
             onTap: () => Navigator.of(ctx).pop('default'),
           ),
           ListTile(
             leading: const Icon(Icons.delete_outline),
-            title: const Text('Supprimer'),
+            title: Text(ctx.l10n.actionDelete),
             onTap: () => Navigator.of(ctx).pop('delete'),
           ),
         ],
@@ -531,7 +550,7 @@ class _AgentViewState extends State<AgentView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Assistant & modèle',
+              ctx.tr('Assistant & modèle', 'Assistant & model'),
               style: Theme.of(ctx).textTheme.titleMedium,
             ),
             const SizedBox(height: 6),
@@ -551,7 +570,10 @@ class _AgentViewState extends State<AgentView> {
                     if (widget.viewModel.isDefaultEndpoint(ep.id))
                       Icon(Icons.star, size: 14, color: cs.primary),
                     IconButton(
-                      tooltip: 'Gérer cet assistant',
+                      tooltip: ctx.tr(
+                        'Gérer cet assistant',
+                        'Manage this assistant',
+                      ),
                       icon: const Icon(Icons.more_horiz, size: 18),
                       onPressed: () => Navigator.pop(ctx, 'manage:${ep.id}'),
                     ),
@@ -565,14 +587,14 @@ class _AgentViewState extends State<AgentView> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.memory, size: 20),
-                title: const Text('Changer de modèle'),
+                title: Text(ctx.tr('Changer de modèle', 'Switch model')),
                 onTap: () => Navigator.pop(ctx, 'model'),
               ),
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.add, size: 20),
-              title: const Text('Nouvel assistant'),
+              title: Text(ctx.tr('Nouvel assistant', 'New assistant')),
               onTap: () => Navigator.pop(ctx, 'new'),
             ),
           ],
@@ -634,7 +656,15 @@ class _AgentViewState extends State<AgentView> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok ? 'Context compacted · earlier turns summarized' : 'Nothing to compact yet (need at least 2 turns or multiple tool steps)',
+          ok
+              ? context.tr(
+                  'Contexte compacté · tours précédents résumés',
+                  'Context compacted · earlier turns summarized',
+                )
+              : context.tr(
+                  'Rien à compacter (il faut au moins 2 tours ou plusieurs outils)',
+                  'Nothing to compact yet (need at least 2 turns or multiple tool steps)',
+                ),
         ),
         duration: const Duration(milliseconds: 2200),
       ),
@@ -712,12 +742,20 @@ class _AgentViewState extends State<AgentView> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Context', style: Theme.of(ctx).textTheme.titleMedium),
+                  Text(
+                    ctx.tr('Contexte', 'Context'),
+                    style: Theme.of(ctx).textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 10),
                   Text(
-                    'Last prompt: ${ContextMeter.short(used)} / '
-                    '${ContextMeter.short(window)} tokens '
-                    '(${ContextMeter.percent(conv, ep)}%)',
+                    ctx.tr(
+                      'Dernier prompt : ${ContextMeter.short(used)} / '
+                      '${ContextMeter.short(window)} tokens '
+                      '(${ContextMeter.percent(conv, ep)}%)',
+                      'Last prompt: ${ContextMeter.short(used)} / '
+                      '${ContextMeter.short(window)} tokens '
+                      '(${ContextMeter.percent(conv, ep)}%)',
+                    ),
                     style: mono,
                   ),
                   const SizedBox(height: 6),
@@ -731,20 +769,33 @@ class _AgentViewState extends State<AgentView> {
                   if (savings.totalSavedTokens > 0) ...[
                     const SizedBox(height: 6),
                     Text(
-                      'Token savings: ~${ContextMeter.short(savings.totalSavedTokens)} tok '
-                      '(cache:${ContextMeter.short(savings.cacheReadTokens)} · '
-                      'compact:${ContextMeter.short(savings.compressionSavedTokens)} · '
-                      'pruned:${ContextMeter.short(savings.prunedSavedTokens)})',
+                      ctx.tr(
+                        'Économie de tokens : ~${ContextMeter.short(savings.totalSavedTokens)} tok '
+                        '(cache:${ContextMeter.short(savings.cacheReadTokens)} · '
+                        'compact:${ContextMeter.short(savings.compressionSavedTokens)} · '
+                        'élagués:${ContextMeter.short(savings.prunedSavedTokens)})',
+                        'Token savings: ~${ContextMeter.short(savings.totalSavedTokens)} tok '
+                        '(cache:${ContextMeter.short(savings.cacheReadTokens)} · '
+                        'compact:${ContextMeter.short(savings.compressionSavedTokens)} · '
+                        'pruned:${ContextMeter.short(savings.prunedSavedTokens)})',
+                      ),
                       style: mono.copyWith(color: sem.success),
                     ),
                   ],
                   const SizedBox(height: 8),
                   Text(
-                    'Window: ${(ep.contextWindow ?? 0) > 0
-                        ? 'set on this assistant'
-                        : isLocal
-                        ? 'on-device engine'
-                        : 'automatic for ${ep.model ?? 'this model'}'}',
+                    ctx.tr(
+                      'Fenêtre : ${(ep.contextWindow ?? 0) > 0
+                          ? 'définie sur cet assistant'
+                          : isLocal
+                          ? 'moteur embarqué'
+                          : 'automatique pour ${ep.model ?? 'ce modèle'}'}',
+                      'Window: ${(ep.contextWindow ?? 0) > 0
+                          ? 'set on this assistant'
+                          : isLocal
+                          ? 'on-device engine'
+                          : 'automatic for ${ep.model ?? 'this model'}'}',
+                    ),
                     style: mono,
                   ),
                   if (isLocal) ...[
@@ -756,10 +807,19 @@ class _AgentViewState extends State<AgentView> {
                   ],
                   Text(
                     isLocal
-                        ? 'On-device prompts are fitted automatically (no auto-compaction).'
+                        ? ctx.tr(
+                            'Les prompts locaux sont ajustés automatiquement (pas d’auto-compaction).',
+                            'On-device prompts are fitted automatically (no auto-compaction).',
+                          )
                         : autoCompact
-                        ? 'Auto-compaction at $thresholdPct% (${ContextMeter.short(triggerTokens)} tok): older turns are summarized by the model, they stay visible here.'
-                        : 'Auto-compaction is off (older turns are only summarized when you tap Compact now).',
+                        ? ctx.tr(
+                            'Auto-compaction à $thresholdPct% (${ContextMeter.short(triggerTokens)} tok) : les anciens tours sont résumés mais restent visibles ici.',
+                            'Auto-compaction at $thresholdPct% (${ContextMeter.short(triggerTokens)} tok): older turns are summarized by the model, they stay visible here.',
+                          )
+                        : ctx.tr(
+                            'Auto-compaction désactivée (résumé manuel uniquement via Compacter maintenant).',
+                            'Auto-compaction is off (older turns are only summarized when you tap Compact now).',
+                          ),
                     style: mono,
                   ),
                   const SizedBox(height: 14),
@@ -768,9 +828,15 @@ class _AgentViewState extends State<AgentView> {
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setModalState(() {}),
                     decoration: InputDecoration(
-                      labelText: 'Context window (tokens)',
+                      labelText: ctx.tr(
+                        'Fenêtre de contexte (tokens)',
+                        'Context window (tokens)',
+                      ),
                       hintText: 'auto (${ContextMeter.short(defaultWindow)})',
-                      helperText: 'Leave empty for automatic',
+                      helperText: ctx.tr(
+                        'Laisser vide pour automatique',
+                        'Leave empty for automatic',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -805,24 +871,24 @@ class _AgentViewState extends State<AgentView> {
                   ),
                   if (!isLocal) ...[
                     const SizedBox(height: 12),
-                    Text('Response style', style: mono),
+                    Text(ctx.tr('Style de réponse', 'Response style'), style: mono),
                     const SizedBox(height: 6),
                     SizedBox(
                       width: double.infinity,
                       child: SegmentedButton<ResponseStyle>(
                         showSelectedIcon: false,
-                        segments: const [
+                        segments: [
                           ButtonSegment(
                             value: ResponseStyle.concise,
-                            label: Text('Concise'),
+                            label: Text(ResponseStyle.concise.localizedLabel(ctx)),
                           ),
                           ButtonSegment(
                             value: ResponseStyle.normal,
-                            label: Text('Normal'),
+                            label: Text(ResponseStyle.normal.localizedLabel(ctx)),
                           ),
                           ButtonSegment(
                             value: ResponseStyle.detailed,
-                            label: Text('Detailed'),
+                            label: Text(ResponseStyle.detailed.localizedLabel(ctx)),
                           ),
                         ],
                         selected: {responseStyle},
@@ -834,11 +900,17 @@ class _AgentViewState extends State<AgentView> {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      title: const Text('Auto-compaction'),
+                      title: Text(ctx.tr('Auto-compaction', 'Auto-compaction')),
                       subtitle: Text(
                         autoCompact
-                            ? 'At $thresholdPct% (${ContextMeter.short(triggerTokens)} tokens) + on overflow'
-                            : 'Disabled · manual compact only',
+                            ? ctx.tr(
+                                'À $thresholdPct% (${ContextMeter.short(triggerTokens)} tokens) + sur dépassement',
+                                'At $thresholdPct% (${ContextMeter.short(triggerTokens)} tokens) + on overflow',
+                              )
+                            : ctx.tr(
+                                'Désactivée · compaction manuelle uniquement',
+                                'Disabled · manual compact only',
+                              ),
                         style: mono,
                       ),
                       value: autoCompact,
@@ -882,10 +954,19 @@ class _AgentViewState extends State<AgentView> {
                     TextField(
                       controller: compactionModelCtrl,
                       style: mono.copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Compaction model (optional)',
-                        hintText: 'same as assistant (e.g. deepseek-chat)',
-                        helperText: 'Use a cheaper/faster model to summarize older turns',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr(
+                          'Modèle de compaction (optionnel)',
+                          'Compaction model (optional)',
+                        ),
+                        hintText: ctx.tr(
+                          'identique à l’assistant (ex. deepseek-chat)',
+                          'same as assistant (e.g. deepseek-chat)',
+                        ),
+                        helperText: ctx.tr(
+                          'Utiliser un modèle plus rapide/économique pour résumer',
+                          'Use a cheaper/faster model to summarize older turns',
+                        ),
                       ),
                     ),
                   ],
@@ -893,11 +974,19 @@ class _AgentViewState extends State<AgentView> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text('WebView visual preview'),
+                    title: Text(
+                      ctx.tr('Aperçu visuel WebView', 'WebView visual preview'),
+                    ),
                     subtitle: Text(
                       visionEndpoint != null
-                          ? 'Reviewer: ${visionEndpoint.label}'
-                          : 'Reviewer: same assistant (${ep.visionModel?.isNotEmpty == true ? ep.visionModel : (ep.model ?? ep.kind.shortTag)})',
+                          ? ctx.tr(
+                              'Relecteur : ${visionEndpoint.label}',
+                              'Reviewer: ${visionEndpoint.label}',
+                            )
+                          : ctx.tr(
+                              'Relecteur : même assistant (${ep.visionModel?.isNotEmpty == true ? ep.visionModel : (ep.model ?? ep.kind.shortTag)})',
+                              'Reviewer: same assistant (${ep.visionModel?.isNotEmpty == true ? ep.visionModel : (ep.model ?? ep.kind.shortTag)})',
+                            ),
                       style: mono,
                     ),
                     value: enableVisualPreview,
@@ -909,11 +998,19 @@ class _AgentViewState extends State<AgentView> {
                     TextField(
                       controller: visionModelCtrl,
                       style: mono.copyWith(color: cs.onSurface),
-                      decoration: const InputDecoration(
-                        labelText: 'Vision model (optional)',
-                        hintText: 'e.g. gpt-4o, claude-sonnet-4-5',
-                        helperText:
-                            'Pick dedicated Vision Assistant in "Edit assistant"',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr(
+                          'Modèle Vision (optionnel)',
+                          'Vision model (optional)',
+                        ),
+                        hintText: ctx.tr(
+                          'ex. gpt-4o, claude-sonnet-4-5',
+                          'e.g. gpt-4o, claude-sonnet-4-5',
+                        ),
+                        helperText: ctx.tr(
+                          'Choisir un assistant Vision dédié dans « Modifier l’assistant »',
+                          'Pick dedicated Vision Assistant in "Edit assistant"',
+                        ),
                       ),
                     ),
                   ],
@@ -922,10 +1019,19 @@ class _AgentViewState extends State<AgentView> {
                     controller: maxStepsCtrl,
                     keyboardType: TextInputType.number,
                     style: mono.copyWith(color: cs.onSurface),
-                    decoration: const InputDecoration(
-                      labelText: 'Safety step limit (0 = unlimited)',
-                      hintText: 'unlimited (stop / anti-loop active)',
-                      helperText: 'Leave empty or 0 for unlimited turns with loop guard',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Limite d’étapes de sécurité (0 = illimité)',
+                        'Safety step limit (0 = unlimited)',
+                      ),
+                      hintText: ctx.tr(
+                        'illimité (stop / anti-boucle actif)',
+                        'unlimited (stop / anti-loop active)',
+                      ),
+                      helperText: ctx.tr(
+                        'Laisser vide ou 0 pour tours illimités avec garde-fou anti-boucle',
+                        'Leave empty or 0 for unlimited turns with loop guard',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -938,7 +1044,9 @@ class _AgentViewState extends State<AgentView> {
                             _triggerManualCompaction();
                           },
                           icon: const Icon(Icons.compress, size: 18),
-                          label: const Text('Compact now'),
+                          label: Text(
+                            ctx.tr('Compacter', 'Compact now'),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -970,7 +1078,7 @@ class _AgentViewState extends State<AgentView> {
                             );
                             Navigator.pop(ctx);
                           },
-                          child: const Text('Save'),
+                          child: Text(ctx.l10n.actionSave),
                         ),
                       ),
                     ],
@@ -1040,16 +1148,22 @@ class _AgentViewState extends State<AgentView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Select Model (${ep.label})',
+                ctx.tr(
+                  'Choisir un modèle (${ep.label})',
+                  'Select Model (${ep.label})',
+                ),
                 style: Theme.of(ctx).textTheme.titleMedium,
               ),
               const SizedBox(height: 10),
               TextField(
                 onChanged: (v) => setModalState(() => filter = v),
                 style: NoklyrTheme.monoStyle(ctx, fontSize: 12),
-                decoration: const InputDecoration(
-                  hintText: 'Filter models...',
-                  prefixIcon: Icon(Icons.search, size: 18),
+                decoration: InputDecoration(
+                  hintText: ctx.tr(
+                    'Filtrer les modèles…',
+                    'Filter models...',
+                  ),
+                  prefixIcon: const Icon(Icons.search, size: 18),
                 ),
               ),
               const SizedBox(height: 10),
@@ -1168,6 +1282,7 @@ class _AgentViewState extends State<AgentView> {
         builder: (_) => SandboxRuntimesView(
           runtimeManager: mgr,
           scriptRunner: widget.viewModel.sandboxService?.scriptRunner,
+          packageManager: widget.viewModel.toolsRegistry.packageManager,
         ),
       ),
     );
@@ -1184,8 +1299,13 @@ class _AgentViewState extends State<AgentView> {
       _inputCtrl.clear();
       if (goal.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Décris ton objectif : /plan <ce que tu veux faire>'),
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Décris ton objectif : /plan <ce que tu veux faire>',
+                'Describe your goal: /plan <what you want to do>',
+              ),
+            ),
           ),
         );
         return;
@@ -1222,7 +1342,7 @@ class _AgentViewState extends State<AgentView> {
       child: Tooltip(
         message:
             '${endpoint.label} · ${endpoint.model ?? endpoint.kind.shortTag}'
-            ' — changer d’assistant ou de modèle',
+            ' — ${context.tr('changer d’assistant ou de modèle', 'switch assistant or model')}',
         child: InkWell(
           key: const Key('composer-model'),
           borderRadius: BorderRadius.circular(7),
@@ -1262,19 +1382,21 @@ class _AgentViewState extends State<AgentView> {
     );
   }
 
-  /// Jauge discrète `N% · used/window`, toujours visible, tap → feuille contexte.
+  /// Jauge discrète `N% · used/window` (ou `N% · used` sur en-tête étroit), tap → feuille contexte.
   Widget _contextGauge(
     BuildContext context,
     AgentEndpoint endpoint,
-    AgentConversation? conversation,
-  ) {
+    AgentConversation? conversation, {
+    bool compact = false,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final sem = NoklyrTheme.semantic(context);
     final pct = ContextMeter.percent(conversation, endpoint);
     final used = conversation?.contextPromptTokens ?? 0;
     final window = ContextMeter.windowFor(endpoint);
-    final label =
+    final fullLabel =
         '$pct% · ${ContextMeter.short(used)}/${ContextMeter.short(window)}';
+    final label = compact ? '$pct% · ${ContextMeter.short(used)}' : fullLabel;
     final threshold = endpoint.kind == AgentBackendKind.localOnDevice
         ? 100
         : endpoint.autoCompactEnabled
@@ -1282,8 +1404,10 @@ class _AgentViewState extends State<AgentView> {
         : 80;
     return Tooltip(
       key: const Key('agent-header-context'),
-      message:
-          'Contexte : $label · toucher pour la fenêtre, le cache et le compactage',
+      message: context.tr(
+        'Contexte : $fullLabel · toucher pour la fenêtre, le cache et le compactage',
+        'Context: $fullLabel · tap for window, cache, and compaction',
+      ),
       child: InkWell(
         key: const Key('composer-context'),
         borderRadius: BorderRadius.circular(7),
@@ -1342,7 +1466,7 @@ class _AgentViewState extends State<AgentView> {
               leading: endpoint == null
                   ? null
                   : IconButton(
-                      tooltip: 'Conversations',
+                      tooltip: context.tr('Conversations', 'Conversations'),
                       onPressed: _showConversationsSheet,
                       icon: const Icon(Icons.menu, size: 20),
                     ),
@@ -1350,32 +1474,48 @@ class _AgentViewState extends State<AgentView> {
               // contexte. La timeline récupère la hauteur des anciennes cartes
               // d'endpoints et de la barre de télémétrie.
               title: endpoint == null
-                  ? const Text('Agent')
-                  : Row(
-                      children: [
-                        Expanded(
-                          child: _assistantPill(
-                            context,
-                            convEndpoint ?? endpoint,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        if (_projectStore != null) ...[
-                          ActiveProjectPill(
-                            key: _projectPillKey,
-                            store: _projectStore,
-                            onManage: _openProjects,
-                            onChanged: _onProjectChanged,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        _contextGauge(context, convEndpoint ?? endpoint, conv),
-                      ],
+                  ? Text(context.l10n.navAgent)
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final hasProject = _projectStore != null;
+                        final compactGauge =
+                            hasProject && constraints.maxWidth < 290;
+                        final pillMaxWidth = hasProject
+                            ? (constraints.maxWidth * 0.35).clamp(44.0, 92.0)
+                            : 0.0;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: _assistantPill(
+                                context,
+                                convEndpoint ?? endpoint,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            if (_projectStore != null) ...[
+                              ActiveProjectPill(
+                                key: _projectPillKey,
+                                store: _projectStore,
+                                maxWidth: pillMaxWidth,
+                                onManage: _openProjects,
+                                onChanged: _onProjectChanged,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            _contextGauge(
+                              context,
+                              convEndpoint ?? endpoint,
+                              conv,
+                              compact: compactGauge,
+                            ),
+                          ],
+                        );
+                      },
                     ),
               actions: [
                 PopupMenuButton<String>(
                   key: const Key('agent-header-menu'),
-                  tooltip: 'Plus d’options',
+                  tooltip: context.tr('Plus d’options', 'More options'),
                   icon: const Icon(Icons.more_vert, size: 20),
                   onSelected: (value) {
                     switch (value) {
@@ -1427,32 +1567,44 @@ class _AgentViewState extends State<AgentView> {
                           style: NoklyrTheme.monoStyle(context, fontSize: 10),
                         ),
                       ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'conversations',
-                      child: Text('Conversations'),
+                      child: Text(context.tr('Conversations', 'Conversations')),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'new_thread',
-                      child: Text('Nouveau fil'),
+                      child: Text(context.tr('Nouveau fil', 'New thread')),
                     ),
                     if (endpoint != null) ...[
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'edit_agent',
-                        child: Text('Réglages de l’assistant'),
+                        child: Text(
+                          context.tr(
+                            'Réglages de l’assistant',
+                            'Assistant settings',
+                          ),
+                        ),
                       ),
                       const PopupMenuDivider(),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'new_agent',
-                        child: Text('Nouvel assistant'),
+                        child: Text(
+                          context.tr('Nouvel assistant', 'New assistant'),
+                        ),
                       ),
                       if (endpoint.kind != AgentBackendKind.remoteGateway)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'switch_model',
-                          child: Text('Changer de modèle (récupérer)'),
+                          child: Text(
+                            context.tr(
+                              'Changer de modèle (récupérer)',
+                              'Switch model (fetch)',
+                            ),
+                          ),
                         ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'mcp',
-                        child: Text('Serveurs MCP externes'),
+                        child: Text(context.l10n.mcpTitle),
                       ),
                       if (widget.viewModel.soulService != null)
                         const PopupMenuItem(
@@ -1465,27 +1617,40 @@ class _AgentViewState extends State<AgentView> {
                           child: Text('Skills (Claude Code)'),
                         ),
                       if (widget.viewModel.sandboxRuntimeManager != null)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'runtimes',
-                          child: Text('Runtimes Sandbox'),
+                          child: Text(
+                            context.tr('Runtimes Sandbox', 'Sandbox Runtimes'),
+                          ),
                         ),
                       if (widget.artifactsRepository != null)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'artifacts',
-                          child: Text('Artifacts globaux'),
+                          child: Text(
+                            context.tr('Artifacts globaux', 'Global Artifacts'),
+                          ),
                         ),
                       const PopupMenuDivider(),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'compact',
-                        child: Text('Compacter le contexte'),
+                        child: Text(
+                          context.tr('Compacter le contexte', 'Compact context'),
+                        ),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'clear',
-                        child: Text('Effacer le fil'),
+                        child: Text(
+                          context.tr('Effacer le fil', 'Clear thread'),
+                        ),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'delete',
-                        child: Text("Supprimer l'assistant"),
+                        child: Text(
+                          context.tr(
+                            "Supprimer l'assistant",
+                            'Delete assistant',
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -1502,9 +1667,9 @@ class _AgentViewState extends State<AgentView> {
                   ? NoklyrEmptyState(
                       icon: Icons.hub_outlined,
                       badge: 'OpenAI · Anthropic · Local · WS',
-                      title: 'No assistant configured',
-                      subtitle: 'Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.',
-                      actionLabel: '+ Add Assistant',
+                      title: context.l10n.agentNoAssistantTitle,
+                      subtitle: context.l10n.agentNoAssistantSubtitle,
+                      actionLabel: context.l10n.agentAddAssistantButton,
                       onAction: _openAddEndpoint,
                     )
                   : Column(
@@ -1518,7 +1683,7 @@ class _AgentViewState extends State<AgentView> {
                                     padding: const EdgeInsets.all(24),
                                     child: Text(
                                       '${endpoint.label} (${endpoint.model ?? endpoint.kind.shortTag})\n'
-                                      'Mode : ${endpoint.executionMode.label}${endpoint.usesFileDrivenMode ? ' · File-Driven' : (endpoint.usesCodeMode ? ' · Mode code' : '')} · ${tools.length} outils prêts',
+                                      '${endpoint.enableTools ? '${context.tr('Mode', 'Mode')} : ${endpoint.executionMode.localizedLabel(context)}${endpoint.usesFileDrivenMode ? ' · File-Driven' : (endpoint.usesCodeMode ? context.tr(' · Mode code', ' · Code mode') : '')} · ${tools.length} ${context.tr('outils prêts', 'tools ready')}' : context.tr('Chat pur · outils désactivés', 'Pure chat · tools disabled')}',
                                       textAlign: TextAlign.center,
                                       style: NoklyrTheme.monoStyle(
                                         context,
@@ -1576,8 +1741,11 @@ class _AgentViewState extends State<AgentView> {
                                                 Icons.history,
                                                 size: 15,
                                               ),
-                                              label: const Text(
-                                                'Messages précédents',
+                                              label: Text(
+                                                context.tr(
+                                                  'Messages précédents',
+                                                  'Previous messages',
+                                                ),
                                               ),
                                             ),
                                           );
@@ -1605,7 +1773,10 @@ class _AgentViewState extends State<AgentView> {
                                                 (index ==
                                                         lastTurnWithOutputIdx &&
                                                     totalTok > 0)
-                                                ? 'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache'
+                                                ? context.tr(
+                                                    'Σ ${ContextMeter.short(totalTok)} tok facturés · ${conv?.cacheHitPercent ?? 0}% cache',
+                                                    'Σ ${ContextMeter.short(totalTok)} tok billed · ${conv?.cacheHitPercent ?? 0}% cache',
+                                                  )
                                                 : null,
                                             onApprovalDecision: (app, ok) =>
                                                 widget.viewModel
@@ -1648,11 +1819,17 @@ class _AgentViewState extends State<AgentView> {
                                             },
                                             onAcceptHostKey: (node, fingerprint) {
                                               widget.viewModel.sendPrompt(
-                                                "Accepte la clé d'hôte de $node "
-                                                '(empreinte $fingerprint) avec '
-                                                'noklyr_accept_host_key, puis '
-                                                'relance la commande qui a '
-                                                'échoué.',
+                                                context.tr(
+                                                  "Accepte la clé d'hôte de $node "
+                                                  '(empreinte $fingerprint) avec '
+                                                  'noklyr_accept_host_key, puis '
+                                                  'relance la commande qui a '
+                                                  'échoué.',
+                                                  'Accept the host key for $node '
+                                                  '(fingerprint $fingerprint) using '
+                                                  'noklyr_accept_host_key, then '
+                                                  'retry the failed command.',
+                                                ),
                                               );
                                             },
                                           ),
@@ -1739,6 +1916,14 @@ class _AgentViewState extends State<AgentView> {
                           toolModeLabel: supportsToolModes
                               ? endpoint.toolCallingMode.label
                               : null,
+                          toolsEnabled:
+                              endpoint.kind == AgentBackendKind.remoteGateway
+                              ? null
+                              : endpoint.enableTools,
+                          onToggleToolsEnabled:
+                              endpoint.kind == AgentBackendKind.remoteGateway
+                              ? null
+                              : widget.viewModel.setToolsEnabled,
                           contextPercent: ContextMeter.percent(conv, endpoint),
                           isStreaming: widget.viewModel.isStreaming,
                           pendingAttachments: _pendingAttachments,

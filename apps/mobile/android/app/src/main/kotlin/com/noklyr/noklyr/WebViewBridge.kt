@@ -91,6 +91,7 @@ class WebViewBridge(
                 val argsJson = call.argument<String>("argsJson") ?: "{}"
                 val timeoutMs = (call.argument<Int>("timeoutMs") ?: 15000).coerceIn(1000, 60000)
                 val workspaceDir = call.argument<String>("workspaceDir")?.takeIf { it.isNotBlank() }
+                val jsPackagesDir = call.argument<String>("jsPackagesDir")?.takeIf { it.isNotBlank() }
                 val cwd = call.argument<String>("cwd")?.takeIf { it.isNotBlank() } ?: "/"
                 val useFastIsolate = call.argument<Boolean>("useFastIsolate") ?: true
                 val readOnly = call.argument<Boolean>("readOnly") ?: false
@@ -106,6 +107,7 @@ class WebViewBridge(
                     argsJson = argsJson,
                     timeoutMs = timeoutMs.toLong(),
                     workspaceDir = workspaceDir,
+                    jsPackagesDir = jsPackagesDir,
                     cwd = cwd,
                     useFastIsolate = useFastIsolate,
                     readOnly = readOnly,
@@ -174,6 +176,7 @@ class WebViewBridge(
                 val waitMs = (call.argument<Int>("waitMs") ?: 700).coerceIn(100, 5000)
                 val evalJs = call.argument<String>("evalJs")?.takeIf { it.isNotBlank() }
                 val workspaceDir = call.argument<String>("workspaceDir")?.takeIf { it.isNotBlank() }
+                val jsPackagesDir = call.argument<String>("jsPackagesDir")?.takeIf { it.isNotBlank() }
                 val allowedSubfolder = call.argument<String>("allowedSubfolder")?.takeIf { it.isNotBlank() }
                 val basePath = call.argument<String>("basePath")?.takeIf { it.isNotBlank() } ?: "/"
                 val bgColor = call.argument<Number>("backgroundColor")?.toInt() ?: 0xFF0A0A0A.toInt()
@@ -191,6 +194,7 @@ class WebViewBridge(
                     waitMs = waitMs.toLong(),
                     evalJs = evalJs,
                     workspaceDir = workspaceDir,
+                    jsPackagesDir = jsPackagesDir,
                     allowedSubfolder = allowedSubfolder,
                     basePath = basePath,
                     backgroundColor = bgColor,
@@ -341,6 +345,7 @@ class WebViewBridge(
         argsJson: String,
         timeoutMs: Long,
         workspaceDir: String?,
+        jsPackagesDir: String?,
         cwd: String,
         useFastIsolate: Boolean,
         readOnly: Boolean,
@@ -349,6 +354,7 @@ class WebViewBridge(
         if (workspaceDir == null &&
             useFastIsolate &&
             !script.contains("await") &&
+            !script.contains("noklyrImport") &&
             isJsSandboxSupported()
         ) {
             Thread {
@@ -481,12 +487,12 @@ class WebViewBridge(
                     }
                     // Fall back cleanly to WebView V8 below when fast isolate fails to spin up.
                 }
-                evalJsInWebView(sessionId, script, argsJson, timeoutMs, workspaceDir, cwd, readOnly, result)
+                evalJsInWebView(sessionId, script, argsJson, timeoutMs, workspaceDir, jsPackagesDir, cwd, readOnly, result)
             }.start()
             return
         }
 
-        evalJsInWebView(sessionId, script, argsJson, timeoutMs, workspaceDir, cwd, readOnly, result)
+        evalJsInWebView(sessionId, script, argsJson, timeoutMs, workspaceDir, jsPackagesDir, cwd, readOnly, result)
     }
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
@@ -496,6 +502,7 @@ class WebViewBridge(
         argsJson: String,
         timeoutMs: Long,
         workspaceDir: String?,
+        jsPackagesDir: String?,
         cwd: String,
         readOnly: Boolean,
         result: MethodChannel.Result,
@@ -517,6 +524,17 @@ class WebViewBridge(
                     "NoklyrFs",
                 )
             }
+            val jsPackagesFile = jsPackagesDir?.let { File(it) }?.takeIf { it.exists() }
+            val jsIndexRaw = try {
+                val idx = jsPackagesFile?.let { File(it, ".index.json") }
+                if (idx != null && idx.isFile) {
+                    JSONObject(idx.readText(Charsets.UTF_8)).toString()
+                } else {
+                    "{}"
+                }
+            } catch (_: Exception) {
+                "{}"
+            }
 
             webView.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -524,7 +542,18 @@ class WebViewBridge(
                     request: WebResourceRequest?,
                 ): WebResourceResponse? {
                     val reqUrl = request?.url ?: return null
-                    if (reqUrl.scheme?.lowercase() in setOf("http", "https")) {
+                    val scheme = reqUrl.scheme?.lowercase()
+                    val host = reqUrl.host?.lowercase()
+                    if (scheme == "https" && host == "noklyr.local") {
+                        val path = reqUrl.encodedPath ?: (reqUrl.path ?: "/")
+                        if (path.startsWith("/__packages/js/") && jsPackagesFile != null) {
+                            val rel = path.removePrefix("/__packages/js/")
+                            return WorkspaceFsBridge.serveConfinedLocalFile(jsPackagesFile, rel)
+                                ?: WorkspaceFsBridge.forbiddenResponse(404, "Missing JS package asset")
+                        }
+                        return WorkspaceFsBridge.forbiddenResponse(403, "Forbidden")
+                    }
+                    if (scheme in setOf("http", "https")) {
                         return WorkspaceFsBridge.forbiddenResponse()
                     }
                     return null
@@ -598,6 +627,7 @@ class WebViewBridge(
 
             val safeArgs = JSONObject.quote(argsJson).replace("</", "<\\/")
             val safeScript = JSONObject.quote(script).replace("</", "<\\/")
+            val safePkgIndex = JSONObject.quote(jsIndexRaw).replace("</", "<\\/")
             val hasFs = workspaceFile != null
             val html = """
                 <!doctype html>
@@ -613,6 +643,27 @@ class WebViewBridge(
                     const passed = !!cond;
                     assertions.push({ ok: passed, message: String(msg || (passed ? 'ok' : 'assertion failed')) });
                     if (!passed) throw new Error('AssertionError: ' + (msg || 'assertion failed'));
+                  };
+                  const __pkgIndex = JSON.parse($safePkgIndex);
+                  globalThis.noklyrImport = async (pkg) => {
+                    const key = String(pkg || '').trim();
+                    if (!key) throw new Error('Package name is required for noklyrImport()');
+                    const lower = key.toLowerCase();
+                    const slug = lower.replace(/@/g, '').replace(/\//g, '__').replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+                    let rel = __pkgIndex[key] || __pkgIndex[lower] || __pkgIndex[slug];
+                    if (!rel) {
+                      rel = (lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.wasm'))
+                        ? key.replace(/^\/+/, '')
+                        : (slug + '/index.mjs');
+                    }
+                    const url = 'https://noklyr.local/__packages/js/' + rel;
+                    if (rel.toLowerCase().endsWith('.wasm')) {
+                      const resp = await fetch(url);
+                      if (!resp.ok) throw new Error('Failed to load WASM package ' + key + ' (HTTP ' + resp.status + ')');
+                      const bytes = await resp.arrayBuffer();
+                      return await WebAssembly.instantiate(bytes, {});
+                    }
+                    return await import(url);
                   };
                   if ($hasFs && typeof NoklyrFs !== 'undefined') {
                     globalThis.fs = {
@@ -771,6 +822,52 @@ class WebViewBridge(
             val cleanCwd = WorkspaceFsBridge.normalizeRel(cwd, baseRel = "/")
             val safeCwd = JSONObject.quote(cleanCwd)
             val hasFs = workspaceFile != null
+
+            val wheelsDir = File(pyDir, "wheels")
+            val wheelFiles = if (wheelsDir.isDirectory) {
+                wheelsDir.listFiles()
+                    ?.filter { it.isFile && (it.name.endsWith(".whl", ignoreCase = true) || it.name.endsWith(".zip", ignoreCase = true)) }
+                    ?.map { it.name }
+                    ?.sorted()
+                    ?: emptyList()
+            } else {
+                emptyList()
+            }
+            val installedLockPkgs = mutableListOf<String>()
+            val importToPkgObj = JSONObject()
+            try {
+                val lockFile = File(pyDir, "pyodide-lock.json")
+                if (lockFile.isFile) {
+                    val lockRoot = JSONObject(lockFile.readText(Charsets.UTF_8))
+                    val pkgsObj = lockRoot.optJSONObject("packages")
+                    if (pkgsObj != null) {
+                        val keys = pkgsObj.keys()
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val meta = pkgsObj.optJSONObject(key) ?: continue
+                            val fileName = meta.optString("file_name", "").trim()
+                            if (fileName.isEmpty()) continue
+                            val localFile = File(pyDir, fileName)
+                            if (localFile.isFile) {
+                                val pkgName = meta.optString("name", key).ifBlank { key }
+                                installedLockPkgs.add(pkgName)
+                                val importsArr = meta.optJSONArray("imports")
+                                if (importsArr != null) {
+                                    for (i in 0 until importsArr.length()) {
+                                        val imp = importsArr.optString(i, "").trim()
+                                        if (imp.isNotEmpty()) importToPkgObj.put(imp, pkgName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            val safeWheelListJson = JSONObject.quote(JSONArray(wheelFiles).toString()).replace("</", "<\\/")
+            val safeInstalledLockJson = JSONObject.quote(JSONArray(installedLockPkgs.sorted()).toString()).replace("</", "<\\/")
+            val safeImportMapJson = JSONObject.quote(importToPkgObj.toString()).replace("</", "<\\/")
+
             val html = """
                 <!doctype html>
                 <html><head>
@@ -786,6 +883,74 @@ class WebViewBridge(
                       stdout: (line) => stdoutLines.push(String(line)),
                       stderr: (line) => stderrLines.push(String(line)),
                     });
+                    const __wheelFiles = JSON.parse($safeWheelListJson);
+                    const __installedLock = JSON.parse($safeInstalledLockJson);
+                    const __importMap = JSON.parse($safeImportMapJson);
+                    const __loadedWheels = new Set();
+                    const __loadWheelFile = async (fileName) => {
+                      const clean = String(fileName || '').replace(/^\/+/, '').replace(/^wheels\//, '');
+                      if (!clean || __loadedWheels.has(clean)) return true;
+                      const url = 'https://noklyr.local/__pyodide/wheels/' + clean;
+                      try {
+                        await pyodide.loadPackage(url);
+                        __loadedWheels.add(clean);
+                        return true;
+                      } catch (_) {
+                        const resp = await fetch(url);
+                        if (!resp.ok) throw new Error('Missing wheel ' + clean + ' (HTTP ' + resp.status + ')');
+                        const bytes = new Uint8Array(await resp.arrayBuffer());
+                        try { pyodide.FS.mkdir('/tmp/noklyr_wheels'); } catch (_) {}
+                        try { pyodide.FS.mkdir('/tmp/noklyr_wheels_site'); } catch (_) {}
+                        const tmpZip = '/tmp/noklyr_wheels/' + clean;
+                        pyodide.FS.writeFile(tmpZip, bytes);
+                        pyodide.globals.set('__NOKLYR_WHEEL_ZIP', tmpZip);
+                        await pyodide.runPythonAsync(
+                          'import sys, zipfile\n' +
+                          'with zipfile.ZipFile(__NOKLYR_WHEEL_ZIP, "r") as _zf:\n' +
+                          '  _zf.extractall("/tmp/noklyr_wheels_site")\n' +
+                          'if "/tmp/noklyr_wheels_site" not in sys.path:\n' +
+                          '  sys.path.insert(0, "/tmp/noklyr_wheels_site")\n'
+                        );
+                        __loadedWheels.add(clean);
+                        return true;
+                      }
+                    };
+                    globalThis.noklyrLoadPackage = async (nameOrFile) => {
+                      const raw = String(nameOrFile || '').trim();
+                      if (!raw) throw new Error('Package name required');
+                      const base = raw.replace(/^wheels\//, '');
+                      if (__wheelFiles.includes(base)) {
+                        return await __loadWheelFile(base);
+                      }
+                      const lower = raw.toLowerCase();
+                      const matchWheel = __wheelFiles.find((w) => w.toLowerCase().startsWith(lower + '-') || w.toLowerCase() === lower);
+                      if (matchWheel) {
+                        return await __loadWheelFile(matchWheel);
+                      }
+                      await pyodide.loadPackage(raw);
+                      return true;
+                    };
+                    pyodide.registerJsModule('noklyr_packages', {
+                      list_wheels: () => __wheelFiles.slice(),
+                      list_installed: () => Array.from(new Set(__installedLock.concat(__wheelFiles))).sort(),
+                      load: (name) => globalThis.noklyrLoadPackage(name),
+                    });
+                    for (const wf of __wheelFiles) {
+                      try { await __loadWheelFile(wf); } catch (e) { stderrLines.push('[wheel] ' + wf + ': ' + String(e)); }
+                    }
+                    const __userScript = $safeScript;
+                    try {
+                      const pyCode = pyodide.pyimport('pyodide.code');
+                      const found = pyCode.find_imports(__userScript).toJs();
+                      const toLoad = [];
+                      for (const imp of found) {
+                        const pkg = __importMap[String(imp)];
+                        if (pkg && !toLoad.includes(pkg)) toLoad.push(pkg);
+                      }
+                      if (toLoad.length > 0) {
+                        await pyodide.loadPackage(toLoad);
+                      }
+                    } catch (_) {}
                     const baseline = {};
                     const b64ToBytes = (b64) => {
                       const bin = atob(b64);
@@ -832,7 +997,7 @@ class WebViewBridge(
                     pyodide.globals.set('__NOKLYR_ARGS_JSON', $safeArgs);
                     pyodide.globals.set('__NOKLYR_CWD', cwdPath);
                     await pyodide.runPythonAsync('import json, os\nos.chdir(__NOKLYR_CWD)\nNOKLYR_ARGS = json.loads(__NOKLYR_ARGS_JSON)\n');
-                    const out = await pyodide.runPythonAsync($safeScript);
+                    const out = await pyodide.runPythonAsync(__userScript);
                     if ($hasFs && !readOnlyFs && typeof NoklyrFs !== 'undefined') {
                       const syncOut = (fsDir, prefix) => {
                         for (const name of pyodide.FS.readdir(fsDir)) {
@@ -1156,6 +1321,7 @@ class WebViewBridge(
         waitMs: Long,
         evalJs: String?,
         workspaceDir: String?,
+        jsPackagesDir: String?,
         allowedSubfolder: String?,
         basePath: String,
         backgroundColor: Int,
@@ -1186,6 +1352,7 @@ class WebViewBridge(
             val contentRoot = activity?.findViewById<ViewGroup>(android.R.id.content)
 
             val workspaceFile = workspaceDir?.let { File(it) }?.takeIf { it.exists() }
+            val jsPackagesFile = jsPackagesDir?.let { File(it) }?.takeIf { it.exists() }
             val cleanBasePath = WorkspaceFsBridge.normalizeRel(basePath, baseRel = "/")
             val baseUrl = if (cleanBasePath == "/") {
                 "https://noklyr.local/"
@@ -1469,8 +1636,13 @@ class WebViewBridge(
                     val scheme = reqUrl.scheme?.lowercase()
                     val host = reqUrl.host?.lowercase()
                     if (scheme == "https" && host == "noklyr.local") {
+                        val rel = reqUrl.encodedPath ?: (reqUrl.path ?: "/")
+                        if (rel.startsWith("/__packages/js/") && jsPackagesFile != null) {
+                            val pkgRel = rel.removePrefix("/__packages/js/")
+                            return WorkspaceFsBridge.serveConfinedLocalFile(jsPackagesFile, pkgRel)
+                                ?: WorkspaceFsBridge.forbiddenResponse(404, "Missing JS package asset")
+                        }
                         if (workspaceFile != null && !allowedSubfolder.isNullOrBlank()) {
-                            val rel = reqUrl.encodedPath ?: (reqUrl.path ?: "/")
                             return WorkspaceFsBridge.serveConfinedSubfolder(
                                 workspaceRoot = workspaceFile,
                                 allowedSubfolderRel = allowedSubfolder,

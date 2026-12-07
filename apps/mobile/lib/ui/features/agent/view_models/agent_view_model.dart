@@ -464,6 +464,22 @@ class AgentViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Active ou désactive globalement l'accès aux outils pour l'assistant courant.
+  Future<void> setToolsEnabled(bool enabled) async {
+    final ep = selectedEndpoint;
+    if (ep == null ||
+        _isStreaming ||
+        ep.kind == AgentBackendKind.remoteGateway ||
+        ep.enableTools == enabled) {
+      return;
+    }
+    final updated = ep.copyWith(enableTools: enabled);
+    await _repository.updateEndpoint(updated);
+    _endpoints = await _repository.listEndpoints();
+    _activeTools = await _toolsRegistry.buildToolCatalog(updated);
+    notifyListeners();
+  }
+
   /// Démarre (ou reprend) un tour en Mode Plan pour [goal] : force le mode Plan
   /// sur l'assistant, amorce `/plans/<slug>.md` depuis le gabarit s'il manque,
   /// puis demande à l'agent d'y écrire le plan. Rien n'est exécuté.
@@ -632,6 +648,7 @@ class AgentViewModel extends ChangeNotifier {
     String? visionEndpointId,
     String? visionModel,
     bool enableVisualPreview = true,
+    bool enableTools = true,
   }) async {
     final created = await _repository.createEndpoint(
       label: label,
@@ -657,6 +674,7 @@ class AgentViewModel extends ChangeNotifier {
       visionEndpointId: visionEndpointId,
       visionModel: visionModel,
       enableVisualPreview: enableVisualPreview,
+      enableTools: enableTools,
     );
     _endpoints = await _repository.listEndpoints();
     _selectedEndpointId = created.id;
@@ -699,6 +717,7 @@ class AgentViewModel extends ChangeNotifier {
     String? visionModel,
     bool clearVisionModel = false,
     bool? enableVisualPreview,
+    bool? enableTools,
   }) async {
     final current = _endpoints.where((e) => e.id == id).firstOrNull;
     if (current == null) return null;
@@ -751,6 +770,7 @@ class AgentViewModel extends ChangeNotifier {
       visionEndpointId: resolvedVisionId,
       visionModel: resolvedVisionModel,
       enableVisualPreview: enableVisualPreview ?? current.enableVisualPreview,
+      enableTools: enableTools ?? current.enableTools,
     );
     await _repository.updateEndpoint(updated);
     _endpoints = await _repository.listEndpoints();
@@ -1024,8 +1044,13 @@ class AgentViewModel extends ChangeNotifier {
   Future<McpProbeResult> probeExternalMcpServer({
     required String url,
     String? authHeader,
+    ExternalMcpServer? existingServer,
   }) {
-    return _mcpClient.probeServer(url: url, authHeader: authHeader);
+    return _mcpClient.probeServer(
+      url: url,
+      authHeader: authHeader,
+      existingServer: existingServer,
+    );
   }
 
   /// Runs the OAuth 2.1 discovery + client registration and returns the
@@ -1035,11 +1060,13 @@ class AgentViewModel extends ChangeNotifier {
     String? manualClientId,
     String? manualClientSecret,
     List<String>? manualScopes,
+    String? wwwAuthenticate,
   }) => _mcpOAuth.begin(
     server,
     manualClientId: manualClientId,
     manualClientSecret: manualClientSecret,
     manualScopes: manualScopes,
+    wwwAuthenticate: wwwAuthenticate,
   );
 
   /// True when the last silent refresh for [serverId] hit a transient network error.

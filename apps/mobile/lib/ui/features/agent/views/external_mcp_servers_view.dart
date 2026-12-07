@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/mcp_oauth_models.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -49,12 +50,24 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
       final count = await widget.viewModel.syncExternalMcpServerTools(server);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$count outil(s) mis en cache depuis ${server.label}')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              '$count outil(s) mis en cache depuis ${server.label}',
+              '$count tool(s) cached from ${server.label}',
+            ),
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Discovery failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr('Échec de détection : $e', 'Discovery failed: $e'),
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _syncingServerId = null);
     }
@@ -74,27 +87,35 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
     }
   }
 
-  /// Libelles FR du cycle de politique (le model garde ses noms techniques).
-  String _policyLabel(ToolPolicy policy) => switch (policy) {
-    ToolPolicy.auto => 'AUTO',
-    ToolPolicy.confirm => 'CONFIRMER',
-    ToolPolicy.deny => 'REFUSER',
-  };
+  /// Libelles localises du cycle de politique (le model garde ses noms techniques).
+  String _policyLabel(BuildContext context, ToolPolicy policy) =>
+      switch (policy) {
+        ToolPolicy.auto => 'AUTO',
+        ToolPolicy.confirm => context.tr('CONFIRMER', 'CONFIRM'),
+        ToolPolicy.deny => context.tr('REFUSER', 'DENY'),
+      };
 
-  String _authSummary(ExternalMcpServer server) {
+  String _authSummary(BuildContext context, ExternalMcpServer server) {
     final oauthState = mcpOAuthStateOf(
       server,
       transientRefreshFailed:
           widget.viewModel.isMcpOAuthTransientlyFailed(server.id),
     );
-    if (oauthState != null) return mcpOAuthStateLabel(oauthState);
+    if (oauthState != null) {
+      return mcpOAuthStateLabel(oauthState, context: context);
+    }
     final headers = ExternalMcpClient.parseStoredHeaders(server.authHeader);
-    if (headers.isEmpty) return 'Aucune authentification';
+    if (headers.isEmpty) {
+      return context.tr('Aucune authentification', 'No authentication');
+    }
     if (headers.length == 1 &&
         headers.keys.first.toLowerCase() == 'authorization') {
       return 'Bearer';
     }
-    return '${headers.length} en-tete(s)';
+    return context.tr(
+      '${headers.length} en-tete(s)',
+      '${headers.length} header(s)',
+    );
   }
 
   /// Re-runs the OAuth flow for an already saved server.
@@ -117,18 +138,34 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
         request,
         redirect,
       );
+      final target = updated ?? server;
+      if (_cachedToolNames(target).isEmpty) {
+        try {
+          await widget.viewModel.syncExternalMcpServerTools(target);
+        } catch (_) {}
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${updated?.label ?? server.label} est connecté en OAuth.',
+            context.tr(
+              '${updated?.label ?? server.label} est connecté en OAuth.',
+              '${updated?.label ?? server.label} connected via OAuth.',
+            ),
           ),
         ),
       );
     } on McpOAuthException catch (e) {
       if (mounted) setState(() => _error = 'OAuth ${e.code} : ${e.message}');
     } catch (e) {
-      if (mounted) setState(() => _error = 'Connexion OAuth impossible : $e');
+      if (mounted) {
+        setState(
+          () => _error = context.tr(
+            'Connexion OAuth impossible : $e',
+            'OAuth sign-in failed: $e',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _oauthServerId = null);
     }
@@ -147,13 +184,26 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
         SnackBar(
           content: Text(
             ok
-                ? 'Jeton OAuth de ${server.label} renouvelé.'
-                : 'Impossible de renouveler sans reconnexion.',
+                ? context.tr(
+                    'Jeton OAuth de ${server.label} renouvelé.',
+                    'OAuth token for ${server.label} refreshed.',
+                  )
+                : context.tr(
+                    'Impossible de renouveler sans reconnexion.',
+                    'Unable to refresh without reconnecting.',
+                  ),
           ),
         ),
       );
     } catch (e) {
-      if (mounted) setState(() => _error = 'Refresh OAuth impossible : $e');
+      if (mounted) {
+        setState(
+          () => _error = context.tr(
+            'Refresh OAuth impossible : $e',
+            'OAuth refresh failed: $e',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _oauthServerId = null);
     }
@@ -168,7 +218,14 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
     try {
       await widget.viewModel.disconnectMcpOAuth(server.id);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Déconnexion OAuth impossible : $e');
+      if (mounted) {
+        setState(
+          () => _error = context.tr(
+            'Déconnexion OAuth impossible : $e',
+            'OAuth disconnect failed: $e',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _oauthServerId = null);
     }
@@ -182,7 +239,7 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
-        title: const Text('Serveurs MCP externes'),
+        title: Text(context.l10n.mcpTitle),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -221,9 +278,15 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                       ? NoklyrEmptyState(
                           icon: Icons.extension_outlined,
                           badge: 'Streamable HTTP · Auto-Detect',
-                          title: 'No external MCP servers',
-                          subtitle: 'Connect any remote or local MCP endpoint with optional auth, custom headers, or Claude / Antigravity JSON paste.',
-                          actionLabel: '+ Add MCP Server',
+                          title: context.tr(
+                            'Aucun serveur MCP externe',
+                            'No external MCP servers',
+                          ),
+                          subtitle: context.tr(
+                            'Connectez tout endpoint MCP distant ou local avec authentification optionnelle, en-têtes personnalisés ou import JSON Claude / Antigravity.',
+                            'Connect any remote or local MCP endpoint with optional auth, custom headers, or Claude / Antigravity JSON paste.',
+                          ),
+                          actionLabel: context.l10n.mcpAddServer,
                           onAction: () => _openAddOrEdit(),
                         )
                       : ListView.separated(
@@ -274,7 +337,7 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                             onTap: () => widget.viewModel
                                                 .cycleExternalMcpPolicy(s),
                                             child: Text(
-                                              '${_policyLabel(s.defaultPolicy)} ↻',
+                                              '${_policyLabel(context, s.defaultPolicy)} ↻',
                                               style:
                                                   NoklyrTheme.monoStyle(
                                                     context,
@@ -308,7 +371,7 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                             McpOAuthStateChip(state: oauthState)
                                           else
                                             Text(
-                                              _authSummary(s),
+                                              _authSummary(context, s),
                                               style:
                                                   NoklyrTheme.monoStyle(
                                                     context,
@@ -318,7 +381,10 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                                   ),
                                             ),
                                           Text(
-                                            '${toolNames.length} outil(s)',
+                                            context.tr(
+                                              '${toolNames.length} outil(s)',
+                                              '${toolNames.length} tool(s)',
+                                            ),
                                             style:
                                                 NoklyrTheme.monoStyle(
                                                   context,
@@ -371,89 +437,122 @@ class _ExternalMcpServersViewState extends State<ExternalMcpServersView> {
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
-                                          OutlinedButton(
-                                            onPressed: _syncingServerId == s.id
-                                                ? null
-                                                : () => _syncTools(s),
-                                            child: Text(
-                                              _syncingServerId == s.id
-                                                  ? 'Syncing...'
-                                                  : 'Decouvrir les outils',
-                                            ),
-                                          ),
-                                          if (oauthState ==
-                                              McpOAuthState.refreshable)
-                                            FilledButton(
-                                              onPressed: _oauthServerId == s.id
-                                                  ? null
-                                                  : () => _refreshToken(s),
-                                              child: const Text('Rafraîchir'),
-                                            ),
-                                          if (oauthState != null)
                                             OutlinedButton(
-                                              onPressed: _oauthServerId == s.id
+                                              onPressed: _syncingServerId == s.id
                                                   ? null
-                                                  : () => _reconnect(s),
+                                                  : () => _syncTools(s),
                                               child: Text(
-                                                _oauthServerId == s.id
-                                                    ? 'Connexion…'
-                                                    : 'Se reconnecter',
+                                                _syncingServerId == s.id
+                                                    ? context.tr(
+                                                        'Synchronisation…',
+                                                        'Syncing...',
+                                                      )
+                                                    : context.tr(
+                                                        'Decouvrir les outils',
+                                                        'Discover tools',
+                                                      ),
                                               ),
                                             ),
-                                          if (oauthState != null &&
-                                              s.oauth != null)
-                                            TextButton(
-                                              onPressed: _oauthServerId == s.id
-                                                  ? null
-                                                  : () => _disconnect(s),
-                                              child: const Text('Déconnecter'),
-                                            ),
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                s.enabled
-                                                    ? 'Active'
-                                                    : 'Disabled',
-                                                style:
-                                                    NoklyrTheme.monoStyle(
-                                                      context,
-                                                      fontSize: 10,
-                                                    ).copyWith(
-                                                      color:
-                                                          cs.onSurfaceVariant,
-                                                    ),
+                                            if (oauthState ==
+                                                McpOAuthState.refreshable)
+                                              FilledButton(
+                                                onPressed: _oauthServerId == s.id
+                                                    ? null
+                                                    : () => _refreshToken(s),
+                                                child: Text(
+                                                  context.tr(
+                                                    'Rafraîchir',
+                                                    'Refresh',
+                                                  ),
+                                                ),
                                               ),
-                                              Switch(
-                                                value: s.enabled,
-                                                onChanged: (v) => widget
-                                                    .viewModel
-                                                    .setMcpEnabled(s, v),
+                                            if (oauthState != null)
+                                              OutlinedButton(
+                                                onPressed: _oauthServerId == s.id
+                                                    ? null
+                                                    : () => _reconnect(s),
+                                                child: Text(
+                                                  _oauthServerId == s.id
+                                                      ? context.tr(
+                                                          'Connexion…',
+                                                          'Connecting…',
+                                                        )
+                                                      : context.tr(
+                                                          'Se reconnecter',
+                                                          'Reconnect',
+                                                        ),
+                                                ),
                                               ),
-                                              IconButton(
-                                                tooltip:
+                                            if (oauthState != null &&
+                                                s.oauth != null)
+                                              TextButton(
+                                                onPressed: _oauthServerId == s.id
+                                                    ? null
+                                                    : () => _disconnect(s),
+                                                child: Text(
+                                                  context.tr(
+                                                    'Déconnecter',
+                                                    'Disconnect',
+                                                  ),
+                                                ),
+                                              ),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  s.enabled
+                                                      ? context.tr(
+                                                          'Actif',
+                                                          'Active',
+                                                        )
+                                                      : context.tr(
+                                                          'Désactivé',
+                                                          'Disabled',
+                                                        ),
+                                                  style:
+                                                      NoklyrTheme.monoStyle(
+                                                        context,
+                                                        fontSize: 10,
+                                                      ).copyWith(
+                                                        color:
+                                                            cs.onSurfaceVariant,
+                                                      ),
+                                                ),
+                                                Switch(
+                                                  value: s.enabled,
+                                                  onChanged: (v) => widget
+                                                      .viewModel
+                                                      .setMcpEnabled(s, v),
+                                                ),
+                                                IconButton(
+                                                  tooltip: context.tr(
+                                                    'Modifier le serveur & les en-têtes',
                                                     'Edit server & headers',
-                                                icon: const Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 18,
+                                                  ),
+                                                  icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 18,
+                                                  ),
+                                                  onPressed: () =>
+                                                      _openAddOrEdit(s),
                                                 ),
-                                                onPressed: () =>
-                                                    _openAddOrEdit(s),
-                                              ),
-                                              IconButton(
-                                                tooltip: 'Delete server',
-                                                icon: const Icon(
-                                                  Icons.delete_outline,
-                                                  size: 18,
+                                                IconButton(
+                                                  tooltip: context.tr(
+                                                    'Supprimer le serveur',
+                                                    'Delete server',
+                                                  ),
+                                                  icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 18,
+                                                  ),
+                                                  onPressed: () => widget
+                                                      .viewModel
+                                                      .deleteExternalMcpServer(
+                                                        s.id,
+                                                      ),
                                                 ),
-                                                onPressed: () => widget
-                                                    .viewModel
-                                                    .deleteExternalMcpServer(
-                                                      s.id,
-                                                    ),
-                                              ),
-                                            ],
-                                          ),
+                                              ],
+                                            ),
                                         ],
                                       ),
                                     ],

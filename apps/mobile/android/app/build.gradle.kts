@@ -124,6 +124,9 @@ dependencies {
     implementation("androidx.camera:camera-mlkit-vision:1.6.2")
     // Offline Whisper ASR + spoken language detection (Translate Pro auto voice).
     implementation(files(sherpaOnnxAar))
+    // Google Play In-App Updates (flexible/immediate update prompts from Play Store).
+    implementation("com.google.android.play:app-update:2.1.0")
+    implementation("com.google.android.play:app-update-ktx:2.1.0")
 }
 
 // sherpa-onnx is only published as a GitHub release AAR (52 MB): fetched once

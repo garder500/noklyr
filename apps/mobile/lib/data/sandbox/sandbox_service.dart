@@ -62,29 +62,31 @@ class SandboxService {
   final AgentRepository? agentRepository;
 
   /// Resolves strict WebView subfolder confinement (`/minigames/<slug>`,
-  /// `/projects/<slug>`, or `/artifacts`) for a VFS preview file, blocking
-  /// `/SOUL.md`, `/MEMORY.md`, `/skills/`, `/plans/`, and virtual mounts.
+  /// `/projects/<slug>`, `/extensions/<slug>`, or `/artifacts`) for a VFS preview
+  /// file, blocking `/SOUL.md`, `/MEMORY.md`, `/skills/`, `/plans/`, and virtual mounts.
   static ({String allowedSubfolder, String basePath}) resolvePreviewConfinement(
     VfsPath filePath,
   ) {
     if (filePath.mountKind != VfsMountKind.workspace) {
       throw VfsException(
         VfsErrorCode.permissionDenied,
-        'WebView preview confinement only permits local /minigames/<slug>/, /projects/<slug>/, or /artifacts/ files.',
+        'WebView preview confinement only permits local /minigames/<slug>/, /projects/<slug>/, /extensions/<slug>/, or /artifacts/ files.',
         path: filePath.normalized,
       );
     }
     final segs = filePath.segments;
     final String allowedSubfolder;
     if (segs.length >= 3 &&
-        (segs[0] == 'minigames' || segs[0] == 'projects')) {
+        (segs[0] == 'minigames' ||
+            segs[0] == 'projects' ||
+            segs[0] == 'extensions')) {
       allowedSubfolder = '/${segs[0]}/${segs[1]}';
     } else if (segs.length >= 2 && segs[0] == 'artifacts') {
       allowedSubfolder = '/artifacts';
     } else {
       throw VfsException(
         VfsErrorCode.permissionDenied,
-        'WebView preview access denied for "${filePath.normalized}". Only /minigames/<slug>/, /projects/<slug>/, and /artifacts/ may be previewed.',
+        'WebView preview access denied for "${filePath.normalized}". Only /minigames/<slug>/, /projects/<slug>/, /extensions/<slug>/, and /artifacts/ may be previewed.',
         path: filePath.normalized,
       );
     }
@@ -115,7 +117,9 @@ class SandboxService {
 
     final subSegs = sub.segments;
     final validRoot = (subSegs.length >= 2 &&
-            (subSegs[0] == 'minigames' || subSegs[0] == 'projects')) ||
+            (subSegs[0] == 'minigames' ||
+                subSegs[0] == 'projects' ||
+                subSegs[0] == 'extensions')) ||
         (subSegs.isNotEmpty && subSegs[0] == 'artifacts');
     if (!validRoot) return false;
 
@@ -279,6 +283,7 @@ class SandboxService {
       waitMs: waitMs,
       evalJs: combinedEval,
       workspaceDir: confinedWorkspaceDir,
+      jsPackagesDir: runtimeManager?.jsPackagesDirectory.path,
       allowedSubfolder: allowedSubfolder,
       basePath: basePath,
       focus: focus,

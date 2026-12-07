@@ -1,0 +1,14 @@
+[Unit]
+Description=Noklyr Companion — maintient « adb reverse tcp:8765 » quand le téléphone se branche
+Documentation=https://github.com/garder500/noklyr/blob/main/server/noklyr-companion/pair-usb.sh
+
+[Service]
+Type=simple
+# `wait-for-device` bloque jusqu'à la connexion, puis le reverse est reposé :
+# débrancher/rebrancher le câble ne demande plus aucune commande.
+ExecStart=/bin/sh -c 'while :; do adb wait-for-device; adb reverse tcp:8765 tcp:8765; sleep 5; done'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/harness/harness_engine.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/turn_timeline_grouper.dart';
@@ -70,7 +71,7 @@ class TimelineStepCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final sem = NoklyrTheme.semantic(context);
-    final visual = _visualFor(step);
+    final visual = _visualFor(context, step);
 
     final borderColor = switch (visual.tone) {
       _Tone.running => sem.accent.withValues(alpha: 0.45),
@@ -147,24 +148,27 @@ class TimelineStepCard extends StatelessWidget {
     );
   }
 
-  _StepVisual _visualFor(TurnStep step) {
+  _StepVisual _visualFor(BuildContext context, TurnStep step) {
     switch (step) {
       case ThinkingTurnStep(:final isLive):
         // No preview: the reasoning must stay hidden while collapsed.
         return _StepVisual(
-          title: isLive ? 'Réflexion (en cours)' : 'Réflexion',
+          title: isLive
+              ? context.tr('Réflexion (en cours)', 'Thinking (in progress)')
+              : context.tr('Réflexion', 'Thinking'),
           tone: isLive ? _Tone.running : _Tone.neutral,
           icon: Icons.psychology_outlined,
           isLive: isLive,
         );
       case NoteTurnStep():
-        return const _StepVisual(
-          title: 'Note assistant',
+        return _StepVisual(
+          title: context.tr('Note assistant', 'Assistant note'),
           tone: _Tone.neutral,
           icon: Icons.notes_outlined,
         );
       case ToolTurnStep(:final message):
         return _toolVisual(
+          context,
           message,
           resolveExecution?.call(message.toolCallId),
         );
@@ -172,9 +176,11 @@ class TimelineStepCard extends StatelessWidget {
         final status = message.approvalStatus;
         final approved = status == ApprovalStatus.approved;
         return _StepVisual(
-          title: message.toolName ?? 'Approbation',
+          title: message.toolName ?? context.tr('Approbation', 'Approval'),
           subtitle: message.toolTarget,
-          badge: approved ? 'APPROUVÉ' : 'REFUSÉ',
+          badge: approved
+              ? context.tr('APPROUVÉ', 'APPROVED')
+              : context.tr('REFUSÉ', 'DENIED'),
           tone: approved ? _Tone.ok : _Tone.denied,
           icon: approved ? Icons.verified_outlined : Icons.shield_outlined,
         );
@@ -182,6 +188,7 @@ class TimelineStepCard extends StatelessWidget {
   }
 
   _StepVisual _toolVisual(
+    BuildContext context,
     AgentMessage message,
     ToolExecutionMetadata? metadata,
   ) {
@@ -190,9 +197,11 @@ class TimelineStepCard extends StatelessWidget {
     if (metadata == null) {
       final hasOutput = message.toolOutput != null;
       return _StepVisual(
-        title: message.toolName ?? 'Outil',
+        title: message.toolName ?? context.tr('Outil', 'Tool'),
         subtitle: message.toolTarget,
-        badge: hasOutput ? 'TERMINÉ' : 'EN COURS',
+        badge: hasOutput
+            ? context.tr('TERMINÉ', 'DONE')
+            : context.tr('EN COURS', 'RUNNING'),
         tone: hasOutput ? _Tone.neutral : _Tone.running,
         icon: hasOutput ? Icons.terminal_outlined : Icons.build_circle_outlined,
       );
@@ -201,11 +210,15 @@ class TimelineStepCard extends StatelessWidget {
     final (tone, badge, icon) = switch (metadata.status) {
       ToolExecutionStatus.running => (
         _Tone.running,
-        'EN COURS',
+        context.tr('EN COURS', 'RUNNING'),
         Icons.build_circle_outlined,
       ),
       ToolExecutionStatus.ok => (_Tone.ok, 'OK', Icons.check_circle_outline),
-      ToolExecutionStatus.error => (_Tone.error, 'ERREUR', Icons.cancel_outlined),
+      ToolExecutionStatus.error => (
+        _Tone.error,
+        context.tr('ERREUR', 'ERROR'),
+        Icons.cancel_outlined,
+      ),
       ToolExecutionStatus.timeout => (
         _Tone.error,
         'TIMEOUT',
@@ -213,24 +226,26 @@ class TimelineStepCard extends StatelessWidget {
       ),
       ToolExecutionStatus.denied => (
         _Tone.denied,
-        'REFUSÉ',
+        context.tr('REFUSÉ', 'DENIED'),
         Icons.shield_outlined,
       ),
       ToolExecutionStatus.awaitingApproval => (
         _Tone.awaiting,
-        'EN ATTENTE',
+        context.tr('EN ATTENTE', 'PENDING'),
         Icons.schedule,
       ),
       ToolExecutionStatus.cancelled => (
         _Tone.cancelled,
-        'ANNULÉ',
+        context.tr('ANNULÉ', 'CANCELLED'),
         Icons.stop_circle_outlined,
       ),
     };
 
     final duration = formatStepDuration(metadata.durationMs);
     return _StepVisual(
-      title: metadata.toolName.isNotEmpty ? metadata.toolName : (message.toolName ?? 'Outil'),
+      title: metadata.toolName.isNotEmpty
+          ? metadata.toolName
+          : (message.toolName ?? context.tr('Outil', 'Tool')),
       subtitle: metadata.target ?? metadata.path ?? message.toolTarget,
       badge: badge,
       duration: duration.isEmpty ? null : duration,
@@ -268,19 +283,27 @@ class TimelineStepCard extends StatelessWidget {
         return [
           if (message.toolInput != null && message.toolInput!.trim().isNotEmpty)
             _CodeBlock(
-              label: 'ENTRÉE',
+              label: context.tr('ENTRÉE', 'INPUT'),
               text: message.toolInput!,
               maxHeight: 160,
             ),
           if (message.toolOutput != null &&
               message.toolOutput!.trim().isNotEmpty) ...[
             const SizedBox(height: 6),
-            _CodeBlock(label: 'SORTIE', text: message.toolOutput!),
+            _CodeBlock(
+              label: context.tr('SORTIE', 'OUTPUT'),
+              text: message.toolOutput!,
+            ),
           ],
           if ((message.toolInput == null || message.toolInput!.trim().isEmpty) &&
               (message.toolOutput == null ||
                   message.toolOutput!.trim().isEmpty))
-            const _Hint('Aucun détail enregistré pour cette approbation.'),
+            _Hint(
+              context.tr(
+                'Aucun détail enregistré pour cette approbation.',
+                'No details recorded for this approval.',
+              ),
+            ),
         ];
     }
   }
@@ -315,13 +338,15 @@ class TimelineStepCard extends StatelessWidget {
     final output = message.toolOutput;
     if (output != null && output.trim().isNotEmpty) {
       if (children.isNotEmpty) children.add(const SizedBox(height: 6));
-      children.add(_CodeBlock(label: 'SORTIE', text: output));
+      children.add(
+        _CodeBlock(label: context.tr('SORTIE', 'OUTPUT'), text: output),
+      );
       if (metadata?.truncated ?? false) {
         children.add(
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '… sortie tronquée',
+              context.tr('… sortie tronquée', '… output truncated'),
               style: NoklyrTheme.monoStyle(context, fontSize: 9.5).copyWith(
                 color: NoklyrTheme.semantic(context).warning,
                 fontWeight: FontWeight.w600,
@@ -334,14 +359,18 @@ class TimelineStepCard extends StatelessWidget {
       final input = message.toolInput;
       if (input != null && input.trim().isNotEmpty) {
         children.add(
-          _CodeBlock(label: 'ENTRÉE', text: input, maxHeight: 160),
+          _CodeBlock(
+            label: context.tr('ENTRÉE', 'INPUT'),
+            text: input,
+            maxHeight: 160,
+          ),
         );
       } else {
         children.add(
           _Hint(
             metadata?.status == ToolExecutionStatus.running
-                ? "L'outil s'exécute…"
-                : 'Aucune sortie enregistrée.',
+                ? context.tr("L'outil s'exécute…", 'Tool running…')
+                : context.tr('Aucune sortie enregistrée.', 'No output recorded.'),
           ),
         );
       }

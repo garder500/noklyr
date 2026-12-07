@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/tools/tool_access.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 
@@ -60,9 +62,17 @@ class _ProjectApprovalCardState extends State<ProjectApprovalCard> {
       ToolAccessCategory.write => (sem.warning, sem.warningBg),
       ToolAccessCategory.exec => (sem.danger, sem.dangerBg),
     };
+    final catLabel = widget.category.localizedLabel(context);
+    final catDesc = widget.category.localizedDescription(context);
     final allowLabel = widget.projectName == null
-        ? 'Toujours autoriser ${widget.category.label} (global)'
-        : 'Toujours autoriser ${widget.category.label} sur ce projet';
+        ? context.tr(
+            'Toujours autoriser $catLabel (global)',
+            'Always allow $catLabel (global)',
+          )
+        : context.tr(
+            'Toujours autoriser $catLabel sur ce projet',
+            'Always allow $catLabel on this project',
+          );
 
     return Container(
       width: double.infinity,
@@ -115,7 +125,7 @@ class _ProjectApprovalCardState extends State<ProjectApprovalCard> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
-                    widget.category.label,
+                    catLabel,
                     style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
                       color: badgeColor,
                       fontWeight: FontWeight.w700,
@@ -125,7 +135,7 @@ class _ProjectApprovalCardState extends State<ProjectApprovalCard> {
                 const SizedBox(width: 8),
                 const Spacer(),
                 Text(
-                  'CONFIRM',
+                  context.tr('CONFIRM', 'CONFIRM'),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
                     color: sem.warning,
                     fontWeight: FontWeight.w700,
@@ -140,9 +150,7 @@ class _ProjectApprovalCardState extends State<ProjectApprovalCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  summary.isEmpty
-                      ? widget.category.description
-                      : '$summary · ${widget.category.description}',
+                  summary.isEmpty ? catDesc : '$summary · $catDesc',
                   style: NoklyrTheme.monoStyle(
                     context,
                     fontSize: 11,
@@ -175,14 +183,14 @@ class _ProjectApprovalCardState extends State<ProjectApprovalCard> {
                         onPressed: _saving
                             ? null
                             : () => widget.onDecide(false),
-                        child: const Text('Refuser'),
+                        child: Text(context.l10n.actionDeny),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton(
                         onPressed: _saving ? null : () => widget.onDecide(true),
-                        child: const Text('Autoriser'),
+                        child: Text(context.l10n.actionAllow),
                       ),
                     ),
                   ],
@@ -206,7 +214,10 @@ class _ProjectApprovalCardState extends State<ProjectApprovalCard> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Portée : projet ${widget.projectName}',
+                      context.tr(
+                        'Portée : projet ${widget.projectName}',
+                        'Scope: project ${widget.projectName}',
+                      ),
                       style: NoklyrTheme.monoStyle(
                         context,
                         fontSize: 10,

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show Brightness;
+import 'package:noklyr/data/extensions/extension_models.dart';
+import 'package:noklyr/data/extensions/extensions_service.dart';
 import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/projects/project_config.dart';
@@ -16,6 +18,7 @@ import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/data/services/app_docs.dart';
 import 'package:noklyr/data/services/business_api_service.dart';
 import 'package:noklyr/data/services/device_harness_service.dart';
@@ -55,6 +58,8 @@ class LocalToolsRegistry {
     this.artifactsRepository,
     this.onDeviceAiService,
     this.scriptRunnerService,
+    this.packageManager,
+    this.extensionsService,
     this.onAppStateChanged,
     NotificationService? notificationService,
     SshService? sshService,
@@ -98,6 +103,8 @@ class LocalToolsRegistry {
   ArtifactsRepository? get _artifactsRepo =>
       artifactsRepository ?? miniGamesRepository?.artifacts;
   final ScriptRunnerService? scriptRunnerService;
+  final PackageManagerService? packageManager;
+  final ExtensionsService? extensionsService;
   Future<void> Function()? onAppStateChanged;
   final NotificationService _notificationService;
   final SshService _sshService;
@@ -148,6 +155,9 @@ class LocalToolsRegistry {
     }
     _activeProjectLoaded = true;
   }
+
+  /// Projet actif résolu à la demande (null si aucun projet actif).
+  Future<ProjectConfig?> resolveActiveProject() => _ensureActiveProject();
 
   Future<ProjectConfig?> _ensureActiveProject() async {
     if (!_activeProjectLoaded) await refreshActiveProject();
@@ -224,6 +234,7 @@ class LocalToolsRegistry {
   Future<List<HarnessToolDefinition>> buildToolCatalog(
     AgentEndpoint endpoint,
   ) async {
+    if (!endpoint.enableTools) return const [];
     final tools = <HarnessToolDefinition>[];
     mcpIssues.clear();
     await refreshActiveProject();
@@ -265,6 +276,26 @@ class LocalToolsRegistry {
     if (endpoint.enableVisualPreview &&
         (_artifactsRepo != null || miniGamesRepository != null)) {
       tools.addAll(_visualPreviewToolDefinitions);
+    }
+    if (packageManager != null) {
+      tools.addAll(_sandboxPackageToolDefinitions);
+    }
+    if (extensionsService != null) {
+      tools.addAll(_extensionToolDefinitions);
+      final activeExts = await extensionsService!.listActiveExtensions();
+      for (final ext in activeExts) {
+        for (final toolDef in ext.manifest.tools) {
+          tools.add(
+            HarnessToolDefinition(
+              name: ext.fullToolName(toolDef),
+              description:
+                  '[Extension ${ext.manifest.name}] ${toolDef.description}',
+              inputSchema: toolDef.inputSchema,
+              source: HarnessToolSource.dynamicScript,
+            ),
+          );
+        }
+      }
     }
 
     if (dynamicToolsRepository != null) {
@@ -368,6 +399,12 @@ class LocalToolsRegistry {
       }
     }
 
+    if (project != null && project.disabledNativeToolGroups.isNotEmpty) {
+      tools.removeWhere(
+        (tool) => !project.allowsNativeTool(tool.name, source: tool.source),
+      );
+    }
+
     // Deterministic alphabetical sort preserves Anthropic & OpenAI Prompt Cache prefix.
     tools.sort((a, b) => a.name.compareTo(b.name));
     return tools;
@@ -381,6 +418,10 @@ class LocalToolsRegistry {
     required Map<String, dynamic> arguments,
   }) async {
     final project = await _ensureActiveProject();
+    if (project != null &&
+        !project.allowsNativeTool(tool.name, source: tool.source)) {
+      return EffectiveToolDecision.deny;
+    }
     final rules = _rules;
     final category = classifyTool(
       tool,
@@ -501,6 +542,11 @@ class LocalToolsRegistry {
       case HarnessToolSource.localAutomation:
       case HarnessToolSource.localCockpit:
       case HarnessToolSource.localWeb:
+        if (tool.name == 'sandbox_install_package' ||
+            tool.name == 'sandbox_remove_package' ||
+            tool.name == 'noklyr_extension_install_deps') {
+          return ToolPolicy.confirm;
+        }
         return ToolPolicy.auto;
       case HarnessToolSource.localDevice:
         return _confirmDeviceTools.contains(tool.name)
@@ -511,6 +557,11 @@ class LocalToolsRegistry {
             tool.name == 'noklyr_create_tool' ||
             tool.name == 'noklyr_delete_tool') {
           return ToolPolicy.confirm;
+        }
+        if (tool.name.startsWith('ext__')) {
+          final match = await _resolveExtensionTool(tool.name);
+          if (match == null) return ToolPolicy.deny;
+          return match.tool.policy ?? ToolPolicy.confirm;
         }
         final saved = await dynamicToolsRepository?.getToolByName(tool.name);
         return saved?.policy ?? ToolPolicy.confirm;
@@ -687,10 +738,17 @@ class LocalToolsRegistry {
           args,
           callerEndpoint: callerEndpoint,
         ),
+        'sandbox_install_package' => _execSandboxInstallPackage(args),
+        'sandbox_list_packages' => _execSandboxListPackages(args),
+        'sandbox_remove_package' => _execSandboxRemovePackage(args),
+        'noklyr_extension_list' => _execExtensionList(),
+        'noklyr_extension_install_deps' => _execExtensionInstallDeps(args),
         _ =>
-          tool.source == HarnessToolSource.dynamicScript
-              ? _execSavedDynamicTool(tool.name, args)
-              : Future.value('Error: Unknown tool ${tool.name}'),
+          tool.name.startsWith('ext__')
+              ? _execExtensionTool(tool.name, args)
+              : (tool.source == HarnessToolSource.dynamicScript
+                  ? _execSavedDynamicTool(tool.name, args)
+                  : Future.value('Error: Unknown tool ${tool.name}')),
       };
       await onAppStateChanged?.call();
       return result;
@@ -6365,6 +6423,332 @@ class LocalToolsRegistry {
 
     return jsonEncode(report.toJson());
   }
+
+  Future<String> _execSandboxInstallPackage(Map<String, dynamic> args) async {
+    final pm = packageManager;
+    if (pm == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'PackageManagerService unavailable.',
+      });
+    }
+    final eco = PackageEcosystem.fromName(args['ecosystem']);
+    if (eco == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'ecosystem must be "python" or "js".',
+      });
+    }
+    final pkgName =
+        args['package']?.toString() ?? args['name']?.toString();
+    final url = args['url']?.toString();
+    final registry = args['registry']?.toString();
+    final version = args['version']?.toString();
+    final expectedSha = args['expected_sha256']?.toString();
+
+    final preview = PackageManagerService.describeInstallTarget(
+      ecosystem: eco,
+      packageName: pkgName,
+      url: url,
+      registry: registry,
+      version: version,
+      pyodideCdnBase: pm.runtimeManager.baseCdnUrl,
+    );
+
+    final result = await pm.install(
+      ecosystem: eco,
+      packageName: pkgName,
+      url: url,
+      registry: registry,
+      version: version,
+      expectedSha256: expectedSha,
+    );
+    return jsonEncode({
+      ...result.toJson(),
+      'target_preview': preview.toSummaryString(),
+    });
+  }
+
+  Future<String> _execSandboxListPackages(Map<String, dynamic> args) async {
+    final pm = packageManager;
+    if (pm == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'PackageManagerService unavailable.',
+      });
+    }
+    final eco = PackageEcosystem.fromName(args['ecosystem']);
+    final packages = await pm.listPackages(ecosystem: eco);
+    final total = await pm.totalSizeBytes();
+    return jsonEncode({
+      'ok': true,
+      'count': packages.length,
+      'total_bytes': total,
+      'packages': [for (final pkg in packages) pkg.toJson()],
+    });
+  }
+
+  Future<String> _execSandboxRemovePackage(Map<String, dynamic> args) async {
+    final pm = packageManager;
+    if (pm == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'PackageManagerService unavailable.',
+      });
+    }
+    final name =
+        (args['package'] ?? args['name'] ?? '').toString().trim();
+    if (name.isEmpty) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'package name is required.',
+      });
+    }
+    final eco = PackageEcosystem.fromName(args['ecosystem']);
+    final removed = await pm.removePackage(name, ecosystem: eco);
+    final total = await pm.totalSizeBytes();
+    return jsonEncode({
+      'ok': removed,
+      'removed': removed,
+      'package': name,
+      'total_bytes': total,
+    });
+  }
+
+  static final List<HarnessToolDefinition> _sandboxPackageToolDefinitions = [
+    HarnessToolDefinition(
+      name: 'sandbox_install_package',
+      description:
+          'Install an offline sandbox package for Python (Pyodide lockfile, pure-Python PyPI *-none-any.whl, or custom HTTPS .whl/.zip) or JS/WASM ESM (esm.sh?bundle, cdn.jsdelivr.net, or custom HTTPS .js/.mjs/.wasm). Requires user confirmation showing registry/domain/URL.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'ecosystem': {
+            'type': 'string',
+            'enum': ['python', 'js'],
+            'description': 'Target runtime ecosystem ("python" or "js").',
+          },
+          'package': {
+            'type': 'string',
+            'description': 'Package name (or name@version for JS). Optional if url is set.',
+          },
+          'url': {
+            'type': 'string',
+            'description': 'Optional custom HTTPS URL (.whl/.zip for Python, .js/.mjs/.wasm for JS).',
+          },
+          'registry': {
+            'type': 'string',
+            'enum': ['auto', 'pyodide', 'pypi', 'esm.sh', 'jsdelivr'],
+            'description': 'Optional preferred registry.',
+          },
+          'version': {
+            'type': 'string',
+            'description': 'Optional package version.',
+          },
+          'expected_sha256': {
+            'type': 'string',
+            'description': 'Optional expected lowercase SHA-256 hex digest.',
+          },
+        },
+        'required': ['ecosystem'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'sandbox_list_packages',
+      description:
+          'List installed offline Python (Pyodide/PyPI) and JS/WASM ESM sandbox packages with sizes and origin metadata.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'ecosystem': {
+            'type': 'string',
+            'enum': ['python', 'js'],
+            'description': 'Optional ecosystem filter.',
+          },
+        },
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'sandbox_remove_package',
+      description:
+          'Uninstall a previously installed offline Python or JS/WASM sandbox package.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'package': {
+            'type': 'string',
+            'description': 'Installed package name or slug.',
+          },
+          'ecosystem': {
+            'type': 'string',
+            'enum': ['python', 'js'],
+            'description': 'Optional ecosystem disambiguation.',
+          },
+        },
+        'required': ['package'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+  ];
+
+  /// Looks up a registered tool definition by exact [toolName] so UI bridges
+  /// (e.g. `ExtensionBridge.invokeNoklyrTool`) can route through [evaluatePolicy].
+  Future<HarnessToolDefinition?> resolveToolByName(
+    String toolName, {
+    AgentEndpoint? endpoint,
+  }) async {
+    final effectiveEndpoint =
+        endpoint ??
+        AgentEndpoint(
+          id: 'bridge',
+          label: 'Noklyr',
+          baseUrl: '',
+          kind: AgentBackendKind.localOnDevice,
+          enableTools: true,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(0),
+        );
+    final list = await buildToolCatalog(effectiveEndpoint);
+    for (final t in list) {
+      if (t.name == toolName) return t;
+    }
+    return null;
+  }
+
+  Future<({NoklyrExtension ext, ExtensionToolDef tool})?> _resolveExtensionTool(
+    String fullName,
+  ) async {
+    final svc = extensionsService;
+    if (svc == null || !fullName.startsWith('ext__')) return null;
+    final rest = fullName.substring('ext__'.length);
+    final sep = rest.indexOf('__');
+    if (sep <= 0 || sep + 2 >= rest.length) return null;
+    final slug = rest.substring(0, sep);
+    final toolName = rest.substring(sep + 2);
+    final active = await svc.listActiveExtensions();
+    for (final ext in active) {
+      if (ext.slug == slug) {
+        for (final t in ext.manifest.tools) {
+          if (t.name == toolName) return (ext: ext, tool: t);
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<String> _execExtensionList() async {
+    final svc = extensionsService;
+    if (svc == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'ExtensionsService unavailable.',
+      });
+    }
+    final all = await svc.listExtensions();
+    final items = <Map<String, dynamic>>[];
+    for (final ext in all) {
+      final missing = await svc.checkMissingDependencies(ext);
+      items.add({
+        'slug': ext.slug,
+        'name': ext.name,
+        'version': ext.manifest.version,
+        'description': ext.manifest.description,
+        'enabled': ext.enabled,
+        'has_ui': ext.hasUi,
+        'has_skill': ext.hasSkill,
+        'tools': [for (final t in ext.manifest.tools) ext.fullToolName(t)],
+        'missing_dependencies': {
+          'python': missing.python,
+          'js': missing.js,
+        },
+      });
+    }
+    return jsonEncode({
+      'ok': true,
+      'count': items.length,
+      'extensions': items,
+    });
+  }
+
+  Future<String> _execExtensionInstallDeps(Map<String, dynamic> args) async {
+    final svc = extensionsService;
+    if (svc == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'ExtensionsService unavailable.',
+      });
+    }
+    final slug = (args['slug'] ?? args['extension'] ?? '').toString().trim();
+    if (slug.isEmpty) {
+      return jsonEncode({'ok': false, 'error': 'slug is required.'});
+    }
+    final results = await svc.installDependencies(slug);
+    return jsonEncode({
+      'ok': true,
+      'slug': slug,
+      'installed_count': results.length,
+      'results': [for (final r in results) r.toJson()],
+    });
+  }
+
+  Future<String> _execExtensionTool(
+    String fullName,
+    Map<String, dynamic> args,
+  ) async {
+    final svc = extensionsService;
+    final runner = scriptRunnerService;
+    if (svc == null || runner == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'ExtensionsService or ScriptRunnerService unavailable.',
+      });
+    }
+    final resolved = await _resolveExtensionTool(fullName);
+    if (resolved == null) {
+      return jsonEncode({
+        'ok': false,
+        'error': 'Extension tool "$fullName" is disabled or not found.',
+      });
+    }
+    final script = await svc.readToolScript(resolved.ext, resolved.tool);
+    final res = await runner.run(
+      runtime: resolved.tool.runtime,
+      script: script,
+      args: args,
+      cwd: resolved.ext.rootVfsPath,
+    );
+    return jsonEncode(res);
+  }
+
+  static final List<HarnessToolDefinition> _extensionToolDefinitions = [
+    HarnessToolDefinition(
+      name: 'noklyr_extension_list',
+      description:
+          'List all Noklyr VFS extensions (/extensions/<slug>/), their enabled state, UI/SKILL availability, declared ext__* tools, and missing Python/JS dependencies.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': <String, dynamic>{},
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+    HarnessToolDefinition(
+      name: 'noklyr_extension_install_deps',
+      description:
+          'Install all missing offline Python and JS/WASM dependencies declared in /extensions/<slug>/manifest.json.',
+      inputSchema: const {
+        'type': 'object',
+        'properties': {
+          'slug': {
+            'type': 'string',
+            'description': 'Extension directory slug under /extensions/.',
+          },
+        },
+        'required': ['slug'],
+      },
+      source: HarnessToolSource.localVfs,
+    ),
+  ];
 
   static const _visualPreviewToolDefinitions = <HarnessToolDefinition>[
     HarnessToolDefinition(

@@ -1,22 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
 /// Un port TCP valide (1..65535). Renvoie `null` si la valeur est bonne.
-String? validateSshPort(String? raw, {String label = 'Port'}) {
+String? validateSshPort(String? raw, {String label = 'Port', bool english = false}) {
   final parsed = int.tryParse((raw ?? '').trim());
   if (parsed == null || parsed < 1 || parsed > 65535) {
-    return '$label invalide (1–65535)';
+    return english ? 'Invalid $label (1–65535)' : '$label invalide (1–65535)';
   }
   return null;
 }
 
 /// Durée en secondes : 0 = désactivé, plafond 24 h.
-String? validateSshSeconds(String? raw, {String label = 'Durée'}) {
+String? validateSshSeconds(
+  String? raw, {
+  String label = 'Durée',
+  bool english = false,
+}) {
   final parsed = int.tryParse((raw ?? '').trim());
   if (parsed == null || parsed < 0 || parsed > 86400) {
-    return '$label invalide (0–86400)';
+    return english ? 'Invalid $label (0–86400)' : '$label invalide (0–86400)';
   }
   return null;
 }
@@ -133,11 +138,11 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
     super.dispose();
   }
 
-  String _labelForNodeId(String id) {
+  String _labelForNodeId(BuildContext context, String id) {
     for (final node in widget.otherNodes) {
       if (node.id == id) return '${node.label} (${node.endpointDisplay})';
     }
-    return 'Nœud supprimé ($id)';
+    return context.tr('Nœud supprimé ($id)', 'Deleted node ($id)');
   }
 
   SshPortForward _forwardAt(int index) {
@@ -219,10 +224,17 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
 
   void _onProxyField() {
     final host = _proxyHost.text.trim();
-    final portErr = validateSshPort(_proxyPort.text, label: 'Port proxy');
+    final portErr = validateSshPort(
+      _proxyPort.text,
+      label: context.tr('Port proxy', 'proxy port'),
+      english: context.isEnglish,
+    );
     String? error;
     if (sshProxyNeedsHost(_proxyKind) && host.isEmpty) {
-      error = 'Hôte proxy requis pour ${_proxyKind.label}.';
+      error = context.tr(
+        'Hôte proxy requis pour ${_proxyKind.label}.',
+        'Proxy host required for ${_proxyKind.label}.',
+      );
     } else if (_proxyPort.text.trim().isNotEmpty && portErr != null) {
       error = portErr;
     }
@@ -301,27 +313,39 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
           initiallyExpanded: widget.initiallyExpanded,
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-          title: const Text('Avancé · proxy, bastions, tunnels'),
+          title: Text(
+            context.tr(
+              'Avancé · proxy, bastions, tunnels',
+              'Advanced · proxy, bastions, tunnels',
+            ),
+          ),
           subtitle: Text(
-            'Proxy HTTP/SOCKS5, chaîne de sauts, redirections -L/-R/-D, env, '
-            'démarrage, TERM',
+            context.tr(
+              'Proxy HTTP/SOCKS5, chaîne de sauts, redirections -L/-R/-D, env, '
+              'démarrage, TERM',
+              'HTTP/SOCKS5 proxy, jump chain, -L/-R/-D forwards, env, startup, TERM',
+            ),
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
                 ?.copyWith(color: cs.onSurfaceVariant),
           ),
           children: [
-            _section(context, 'Proxy sortant'),
+            _section(context, context.tr('Proxy sortant', 'Outbound proxy')),
             SegmentedButton<SshProxyKind>(
               key: const Key('ssh-proxy-kind'),
               showSelectedIcon: false,
               expandedInsets: EdgeInsets.zero,
-              segments: const [
+              segments: [
                 ButtonSegment<SshProxyKind>(
                   value: SshProxyKind.none,
-                  label: Text('Aucun', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(
+                    context.tr('Aucun', 'None'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                ButtonSegment<SshProxyKind>(
+                const ButtonSegment<SshProxyKind>(
                   value: SshProxyKind.http,
                   label: Text(
                     'HTTP CONNECT',
@@ -329,7 +353,7 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                ButtonSegment<SshProxyKind>(
+                const ButtonSegment<SshProxyKind>(
                   value: SshProxyKind.socks5,
                   label: Text('SOCKS5', maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
@@ -345,9 +369,9 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                 onChanged: (_) => _onProxyField(),
                 style: NoklyrTheme.monoStyle(context, fontSize: 12)
                     .copyWith(color: cs.onSurface),
-                decoration: const InputDecoration(
-                  labelText: 'Hôte proxy',
-                  hintText: 'proxy.exemple.com',
+                decoration: InputDecoration(
+                  labelText: context.tr('Hôte proxy', 'Proxy host'),
+                  hintText: context.tr('proxy.exemple.com', 'proxy.example.com'),
                   isDense: true,
                 ),
               ),
@@ -375,8 +399,11 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                       key: const Key('ssh-proxy-user'),
                       controller: _proxyUser,
                       onChanged: (_) => _emit(),
-                      decoration: const InputDecoration(
-                        labelText: 'Utilisateur (optionnel)',
+                      decoration: InputDecoration(
+                        labelText: context.tr(
+                          'Utilisateur (optionnel)',
+                          'Username (optional)',
+                        ),
                         isDense: true,
                       ),
                     ),
@@ -390,10 +417,15 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                 obscureText: _obscureProxyPassword,
                 onChanged: (_) => _emit(),
                 decoration: InputDecoration(
-                  labelText: 'Mot de passe proxy (optionnel)',
+                  labelText: context.tr(
+                    'Mot de passe proxy (optionnel)',
+                    'Proxy password (optional)',
+                  ),
                   isDense: true,
                   suffixIcon: IconButton(
-                    tooltip: _obscureProxyPassword ? 'Afficher' : 'Masquer',
+                    tooltip: _obscureProxyPassword
+                        ? context.tr('Afficher', 'Show')
+                        : context.tr('Masquer', 'Hide'),
                     icon: Icon(
                       _obscureProxyPassword
                           ? Icons.visibility_off_outlined
@@ -420,10 +452,20 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
             ],
 
             const SizedBox(height: 16),
-            _section(context, 'Chaîne de bastions (multi-sauts)'),
+            _section(
+              context,
+              context.tr(
+                'Chaîne de bastions (multi-sauts)',
+                'Bastion chain (multi-hop)',
+              ),
+            ),
             Text(
-              'Ordre d’ouverture des sauts. Vide = connexion directe ou '
-              'bastion unique de la section Réseau privé.',
+              context.tr(
+                'Ordre d’ouverture des sauts. Vide = connexion directe ou '
+                'bastion unique de la section Réseau privé.',
+                'Hop connection order. Empty = direct connection or single '
+                'bastion from the Private Network section.',
+              ),
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
@@ -434,7 +476,10 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'Aucun saut configuré.',
+                  context.tr(
+                    'Aucun saut configuré.',
+                    'No hops configured.',
+                  ),
                   style: NoklyrTheme.monoStyle(context, fontSize: 11),
                 ),
               ),
@@ -451,7 +496,7 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        _labelForNodeId(_chain[i]),
+                        _labelForNodeId(context, _chain[i]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: NoklyrTheme.monoStyle(context, fontSize: 11)
@@ -460,14 +505,14 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     ),
                     IconButton(
                       key: Key('ssh-hop-up-$i'),
-                      tooltip: 'Monter',
+                      tooltip: context.tr('Monter', 'Move up'),
                       visualDensity: VisualDensity.compact,
                       onPressed: i == 0 ? null : () => _moveHop(i, -1),
                       icon: const Icon(Icons.arrow_upward, size: 16),
                     ),
                     IconButton(
                       key: Key('ssh-hop-down-$i'),
-                      tooltip: 'Descendre',
+                      tooltip: context.tr('Descendre', 'Move down'),
                       visualDensity: VisualDensity.compact,
                       onPressed: i == _chain.length - 1
                           ? null
@@ -476,7 +521,7 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     ),
                     IconButton(
                       key: Key('ssh-hop-remove-$i'),
-                      tooltip: 'Retirer le saut',
+                      tooltip: context.tr('Retirer le saut', 'Remove hop'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _removeHop(i),
                       icon: const Icon(Icons.close, size: 16),
@@ -487,8 +532,8 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
             DropdownButtonFormField<String>(
               key: const Key('ssh-hop-add'),
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Ajouter un bastion',
+              decoration: InputDecoration(
+                labelText: context.tr('Ajouter un bastion', 'Add a bastion'),
                 isDense: true,
               ),
               items: [
@@ -512,12 +557,21 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
             ),
 
             const SizedBox(height: 16),
-            _section(context, 'Redirections de ports (-L / -R / -D)'),
+            _section(
+              context,
+              context.tr(
+                'Redirections de ports (-L / -R / -D)',
+                'Port forwarding (-L / -R / -D)',
+              ),
+            ),
             if (_forwardCtrls.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'Aucune règle. Elles s’ouvrent à la connexion.',
+                  context.tr(
+                    'Aucune règle. Elles s’ouvrent à la connexion.',
+                    'No rules. They open on connect.',
+                  ),
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
@@ -534,12 +588,12 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                   key: const Key('ssh-forward-add-local'),
                   onPressed: () => _addForward(SshForwardType.local),
                   icon: const Icon(Icons.add, size: 15),
-                  label: const Text('-L locale'),
+                  label: Text(context.tr('-L locale', '-L local')),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _addForward(SshForwardType.remote),
                   icon: const Icon(Icons.add, size: 15),
-                  label: const Text('-R distante'),
+                  label: Text(context.tr('-R distante', '-R remote')),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _addForward(SshForwardType.dynamic),
@@ -550,7 +604,10 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
             ),
 
             const SizedBox(height: 16),
-            _section(context, 'Variables d’environnement'),
+            _section(
+              context,
+              context.tr('Variables d’environnement', 'Environment variables'),
+            ),
             for (var i = 0; i < _envCtrls.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
@@ -563,8 +620,8 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                         onChanged: (_) => _emit(),
                         style: NoklyrTheme.monoStyle(context, fontSize: 11)
                             .copyWith(color: cs.onSurface),
-                        decoration: const InputDecoration(
-                          labelText: 'Clé',
+                        decoration: InputDecoration(
+                          labelText: context.tr('Clé', 'Key'),
                           hintText: 'EDITOR',
                           isDense: true,
                         ),
@@ -578,15 +635,18 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                         onChanged: (_) => _emit(),
                         style: NoklyrTheme.monoStyle(context, fontSize: 11)
                             .copyWith(color: cs.onSurface),
-                        decoration: const InputDecoration(
-                          labelText: 'Valeur',
+                        decoration: InputDecoration(
+                          labelText: context.tr('Valeur', 'Value'),
                           hintText: 'vim',
                           isDense: true,
                         ),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Retirer la variable',
+                      tooltip: context.tr(
+                        'Retirer la variable',
+                        'Remove variable',
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _removeEnvRow(i),
                       icon: const Icon(Icons.close, size: 16),
@@ -600,20 +660,26 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                 key: const Key('ssh-env-add'),
                 onPressed: _addEnvRow,
                 icon: const Icon(Icons.add, size: 15),
-                label: const Text('Variable'),
+                label: Text(context.tr('Variable', 'Variable')),
               ),
             ),
 
             const SizedBox(height: 16),
-            _section(context, 'Démarrage & terminal'),
+            _section(
+              context,
+              context.tr('Démarrage & terminal', 'Startup & terminal'),
+            ),
             TextField(
               key: const Key('ssh-start-command'),
               controller: _startCommand,
               onChanged: (_) => _emit(),
               style: NoklyrTheme.monoStyle(context, fontSize: 12)
                   .copyWith(color: cs.onSurface),
-              decoration: const InputDecoration(
-                labelText: 'Commande au démarrage (optionnel)',
+              decoration: InputDecoration(
+                labelText: context.tr(
+                  'Commande au démarrage (optionnel)',
+                  'Startup command (optional)',
+                ),
                 hintText: 'tmux attach || tmux new -s noklyr',
                 isDense: true,
               ),
@@ -625,8 +691,11 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
               onChanged: (_) => _emit(),
               style: NoklyrTheme.monoStyle(context, fontSize: 12)
                   .copyWith(color: cs.onSurface),
-              decoration: const InputDecoration(
-                labelText: 'Type de terminal (TERM)',
+              decoration: InputDecoration(
+                labelText: context.tr(
+                  'Type de terminal (TERM)',
+                  'Terminal type (TERM)',
+                ),
                 hintText: 'xterm-256color',
                 isDense: true,
               ),
@@ -661,9 +730,9 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     controller: _keepAlive,
                     keyboardType: TextInputType.number,
                     onChanged: (_) => _emit(),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Keepalive (s)',
-                      helperText: '0 = désactivé',
+                      helperText: context.tr('0 = désactivé', '0 = disabled'),
                       isDense: true,
                     ),
                   ),
@@ -675,9 +744,12 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     controller: _connectTimeout,
                     keyboardType: TextInputType.number,
                     onChanged: (_) => _emit(),
-                    decoration: const InputDecoration(
-                      labelText: 'Timeout connexion (s)',
-                      helperText: '0 = illimité',
+                    decoration: InputDecoration(
+                      labelText: context.tr(
+                        'Timeout connexion (s)',
+                        'Connection timeout (s)',
+                      ),
+                      helperText: context.tr('0 = illimité', '0 = unlimited'),
                       isDense: true,
                     ),
                   ),
@@ -686,14 +758,22 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
             ),
 
             const SizedBox(height: 16),
-            _section(context, 'Sécurité'),
+            _section(context, context.tr('Sécurité', 'Security')),
             SwitchListTile(
               key: const Key('ssh-agent-forwarding'),
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('Agent forwarding'),
-              subtitle: const Text(
-                'Partage les clés déverrouillées du Vault avec le serveur.',
+              title: Text(
+                context.tr(
+                  'Agent forwarding',
+                  'Agent forwarding',
+                ),
+              ),
+              subtitle: Text(
+                context.tr(
+                  'Partage les clés déverrouillées du Vault avec le serveur.',
+                  'Shares unlocked Vault keys with the server.',
+                ),
               ),
               value: _agentForwarding,
               onChanged: (v) {
@@ -709,12 +789,19 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                 obscureText: _obscureExtraPassword,
                 onChanged: (_) => _emit(),
                 decoration: InputDecoration(
-                  labelText: 'Code / 2ᵉ secret (2FA)',
-                  helperText:
-                      'Envoyé aux prompts sans écho (OTP, RADIUS, Duo…).',
+                  labelText: context.tr(
+                    'Code / 2ᵉ secret (2FA)',
+                    'Code / 2nd secret (2FA)',
+                  ),
+                  helperText: context.tr(
+                    'Envoyé aux prompts sans écho (OTP, RADIUS, Duo…).',
+                    'Sent to echo-off prompts (OTP, RADIUS, Duo…).',
+                  ),
                   isDense: true,
                   suffixIcon: IconButton(
-                    tooltip: _obscureExtraPassword ? 'Afficher' : 'Masquer',
+                    tooltip: _obscureExtraPassword
+                        ? context.tr('Afficher', 'Show')
+                        : context.tr('Masquer', 'Hide'),
                     icon: Icon(
                       _obscureExtraPassword
                           ? Icons.visibility_off_outlined
@@ -788,7 +875,7 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
               const SizedBox(width: 4),
               IconButton(
                 key: Key('ssh-forward-remove-$index'),
-                tooltip: 'Supprimer la règle',
+                tooltip: context.tr('Supprimer la règle', 'Remove rule'),
                 visualDensity: VisualDensity.compact,
                 onPressed: () => _removeForward(index),
                 icon: const Icon(Icons.delete_outline, size: 18),
@@ -840,9 +927,9 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     onChanged: (_) => _onForwardChanged(),
                     style: NoklyrTheme.monoStyle(context, fontSize: 11)
                         .copyWith(color: cs.onSurface),
-                    decoration: const InputDecoration(
-                      labelText: 'Cible',
-                      hintText: 'db.interne',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Cible', 'Target'),
+                      hintText: context.tr('db.interne', 'db.internal'),
                       isDense: true,
                     ),
                   ),
@@ -857,8 +944,8 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
                     onChanged: (_) => _onForwardChanged(),
                     style: NoklyrTheme.monoStyle(context, fontSize: 11)
                         .copyWith(color: cs.onSurface),
-                    decoration: const InputDecoration(
-                      labelText: 'Port cible',
+                    decoration: InputDecoration(
+                      labelText: context.tr('Port cible', 'Target port'),
                       isDense: true,
                     ),
                   ),
@@ -871,7 +958,10 @@ class _SshAdvancedSettingsState extends State<SshAdvancedSettings> {
               Expanded(
                 child: Text(
                   invalid
-                      ? 'Règle incomplète : ports 1–65535 et cible requis.'
+                      ? context.tr(
+                          'Règle incomplète : ports 1–65535 et cible requis.',
+                          'Incomplete rule: ports 1–65535 and target required.',
+                        )
                       : forward.spec,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

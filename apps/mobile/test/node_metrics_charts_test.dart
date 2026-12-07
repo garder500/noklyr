@@ -90,7 +90,7 @@ up 6 days, 21 hours, 14 minutes
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('METRICS (AGENTLESS SSH)'), findsOneWidget);
+      expect(find.text('MÉTRIQUES (SSH SANS AGENT)'), findsOneWidget);
       expect(find.text('Démarrer le live'), findsOneWidget);
       expect(find.text('—'), findsNWidgets(6));
 
@@ -141,9 +141,12 @@ up 6 days, 21 hours, 14 minutes
       expect(find.text('34%'), findsOneWidget);
       expect(find.text('44%'), findsOneWidget);
       expect(find.text('27%'), findsOneWidget);
-      expect(find.text('LOAD AVERAGE'), findsOneWidget);
+      expect(find.text('CHARGE MOYENNE'), findsOneWidget);
       expect(find.text('HISTORIQUE LIVE'), findsNothing);
-      expect(find.text('Uptime : 6 days, 21 hours, 14 minutes'), findsOneWidget);
+      expect(
+        find.text('Disponibilité : 6 days, 21 hours, 14 minutes'),
+        findsOneWidget,
+      );
       expect(find.text('4 vCPU'), findsOneWidget);
 
       // 3. Multi-sample live history (Dark mode) -> shows sparkline + point count

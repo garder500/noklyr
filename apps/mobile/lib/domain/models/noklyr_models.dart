@@ -1165,6 +1165,7 @@ class AgentEndpoint {
     this.visionEndpointId,
     this.visionModel,
     this.enableVisualPreview = true,
+    this.enableTools = true,
     required this.createdAt,
   });
 
@@ -1212,6 +1213,9 @@ class AgentEndpoint {
   /// Whether the `noklyr_preview_render` WebView visual QA tool is exposed.
   final bool enableVisualPreview;
 
+  /// Master switch: `false` disables all tools for this assistant (pure chat).
+  final bool enableTools;
+
   final DateTime createdAt;
 
   bool get usesFileDrivenMode =>
@@ -1253,6 +1257,7 @@ class AgentEndpoint {
     String? visionModel,
     bool clearVisionModel = false,
     bool? enableVisualPreview,
+    bool? enableTools,
   }) {
     return AgentEndpoint(
       contextWindow: contextWindow ?? this.contextWindow,
@@ -1288,6 +1293,7 @@ class AgentEndpoint {
           ? null
           : (visionModel ?? this.visionModel),
       enableVisualPreview: enableVisualPreview ?? this.enableVisualPreview,
+      enableTools: enableTools ?? this.enableTools,
       createdAt: createdAt,
     );
   }

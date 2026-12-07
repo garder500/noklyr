@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
@@ -25,6 +26,7 @@ class WorkspaceStore {
 
   static const List<String> standardDirectories = [
     'skills',
+    'extensions',
     'plans',
     'projects',
     'minigames',
@@ -332,6 +334,28 @@ Tu es l'assistant personnel Noklyr de l'utilisateur, orienté action, précision
       endLine: endLine,
       maxChars: maxChars,
     );
+  }
+
+  Future<Uint8List> readBytes(VfsPath path) async {
+    await ensureInitialized();
+    final filePath = _resolveConfinedPath(path);
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw VfsException(
+        VfsErrorCode.notFound,
+        'File not found.',
+        path: path.normalized,
+      );
+    }
+    final stat = await file.stat();
+    if (stat.size > maxReadBytes) {
+      throw VfsException(
+        VfsErrorCode.fileTooLarge,
+        'File exceeds max readable size (${stat.size} bytes > $maxReadBytes bytes).',
+        path: path.normalized,
+      );
+    }
+    return file.readAsBytes();
   }
 
   /// Shared helper to slice UTF-8 text or flag binary payloads across mounts.

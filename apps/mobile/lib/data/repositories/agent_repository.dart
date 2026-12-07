@@ -51,6 +51,7 @@ class AgentRepository {
     String? visionEndpointId,
     String? visionModel,
     bool enableVisualPreview = true,
+    bool enableTools = true,
   }) async {
     final cleanCompactionModel = compactionModel?.trim();
     final cleanVisionEndpointId = visionEndpointId?.trim();
@@ -92,6 +93,7 @@ class AgentRepository {
           ? null
           : cleanVisionModel,
       enableVisualPreview: enableVisualPreview,
+      enableTools: enableTools,
       createdAt: DateTime.now(),
     );
 
@@ -493,6 +495,7 @@ class AgentRepository {
       visionEndpointId: row.visionEndpointId,
       visionModel: row.visionModel,
       enableVisualPreview: row.enableVisualPreview,
+      enableTools: row.enableTools,
       createdAt: row.createdAt,
     );
   }
@@ -546,6 +549,7 @@ class AgentRepository {
             : cleanVisionModel,
       ),
       enableVisualPreview: Value(ep.enableVisualPreview),
+      enableTools: Value(ep.enableTools),
       createdAt: Value(ep.createdAt),
     );
   }

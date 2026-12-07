@@ -11,6 +11,7 @@ import 'package:noklyr/ui/features/cockpit/translate/ocr_script.dart';
 import 'package:noklyr/ui/features/cockpit/translate/speaker_resolver.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 
@@ -228,26 +229,35 @@ class _TranslateViewState extends State<TranslateView> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
                 child: Text(
-                  'Translation engine',
+                  ctx.tr('Moteur de traduction', 'Translation engine'),
                   style: Theme.of(ctx).textTheme.titleMedium,
                 ),
               ),
               tile(
                 TranslateEngine.auto,
                 'Auto',
-                'AICore → ML Kit → first assistant',
+                ctx.tr(
+                  'AICore → ML Kit → premier assistant',
+                  'AICore → ML Kit → first assistant',
+                ),
                 icon: Icons.auto_awesome,
               ),
               tile(
                 TranslateEngine.mlKit,
                 'ML Kit',
-                'Offline, fast, on-device',
+                ctx.tr(
+                  'Hors ligne, rapide, sur l’appareil',
+                  'Offline, fast, on-device',
+                ),
                 icon: Icons.offline_bolt_outlined,
               ),
               tile(
                 TranslateEngine.aiCore,
                 'AICore (Gemini Nano)',
-                'On-device, when provisioned',
+                ctx.tr(
+                  'Sur l’appareil, si provisionné',
+                  'On-device, when provisioned',
+                ),
                 icon: Icons.memory,
               ),
               for (final ep in assistants)
@@ -393,9 +403,12 @@ class _TranslateViewState extends State<TranslateView> {
                     const SizedBox(height: 10),
                     TextField(
                       onChanged: (v) => setModalState(() => query = v),
-                      decoration: const InputDecoration(
-                        hintText: 'Search language...',
-                        prefixIcon: Icon(Icons.search, size: 18),
+                      decoration: InputDecoration(
+                        hintText: ctx.tr(
+                          'Rechercher une langue…',
+                          'Search language...',
+                        ),
+                        prefixIcon: const Icon(Icons.search, size: 18),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -737,9 +750,14 @@ class _TranslateViewState extends State<TranslateView> {
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Dual listening not supported here, please repeat'),
-              duration: Duration(seconds: 2),
+            SnackBar(
+              content: Text(
+                context.tr(
+                  'Double écoute non supportée ici, répétez svp',
+                  'Dual listening not supported here, please repeat',
+                ),
+              ),
+              duration: const Duration(seconds: 2),
             ),
           );
         }
@@ -969,7 +987,10 @@ class _TranslateViewState extends State<TranslateView> {
       if (best.trim().isEmpty) {
         setState(() {
           _translating = false;
-          _error = 'No text detected in image.';
+          _error = context.tr(
+            'Aucun texte détecté dans l’image.',
+            'No text detected in image.',
+          );
         });
         return;
       }
@@ -988,9 +1009,9 @@ class _TranslateViewState extends State<TranslateView> {
   void _copy(String text) {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Copied translation'),
-        duration: Duration(milliseconds: 1100),
+      SnackBar(
+        content: Text(context.tr('Traduction copiée', 'Copied translation')),
+        duration: const Duration(milliseconds: 1100),
       ),
     );
   }
@@ -1057,7 +1078,7 @@ class _TranslateViewState extends State<TranslateView> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'Live',
+                        context.tr('Temps réel', 'Live'),
                         style: NoklyrTheme.monoStyle(context, fontSize: 11)
                             .copyWith(
                               color: _liveMode
@@ -1073,7 +1094,9 @@ class _TranslateViewState extends State<TranslateView> {
             )
           else if (_mode == _TranslateMode.voice) ...[
             IconButton(
-              tooltip: _autoSpeak ? 'Auto-speak ON' : 'Auto-speak OFF',
+              tooltip: _autoSpeak
+                  ? context.tr('Lecture auto ON', 'Auto-speak ON')
+                  : context.tr('Lecture auto OFF', 'Auto-speak OFF'),
               icon: Icon(
                 _autoSpeak
                     ? Icons.volume_up_outlined
@@ -1086,7 +1109,10 @@ class _TranslateViewState extends State<TranslateView> {
               onPressed: () => setState(() => _autoSpeak = !_autoSpeak),
             ),
             IconButton(
-              tooltip: 'Face-to-Face split mode',
+              tooltip: context.tr(
+                'Mode face-à-face scindé',
+                'Face-to-Face split mode',
+              ),
               icon: Icon(
                 Icons.screen_rotation_alt,
                 size: 20,
@@ -1110,16 +1136,16 @@ class _TranslateViewState extends State<TranslateView> {
                 width: double.infinity,
                 child: SegmentedButton<_TranslateMode>(
                   showSelectedIcon: false,
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: _TranslateMode.text,
-                      label: Text('Texte', maxLines: 1),
+                      label: Text(context.tr('Texte', 'Text'), maxLines: 1),
                     ),
                     ButtonSegment(
                       value: _TranslateMode.voice,
-                      label: Text('Vocal', maxLines: 1),
+                      label: Text(context.tr('Vocal', 'Voice'), maxLines: 1),
                     ),
-                    ButtonSegment(
+                    const ButtonSegment(
                       value: _TranslateMode.photo,
                       label: Text('Photo OCR', maxLines: 1),
                     ),
@@ -1167,46 +1193,46 @@ class _TranslateViewState extends State<TranslateView> {
                 child: _LangPillButton(
                   code: _codeFor(_sourceLang),
                   label: _sourceLang,
-                  onTap: () => _pickLanguage(
-                    title: 'Source Language',
-                    current: _sourceLang,
-                    allowAuto: true,
-                    onSelected: (v) {
-                      setState(() => _sourceLang = v);
-                      if (_inputCtrl.text.trim().isNotEmpty) {
-                        _translate(recordHistory: false);
-                      }
-                    },
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: _swapLanguages,
-                  child: Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: cs.outline),
-                    ),
-                    child: Icon(
-                      Icons.swap_horiz,
-                      size: 18,
-                      color: cs.onSurface,
+                    onTap: () => _pickLanguage(
+                      title: context.tr('Langue source', 'Source Language'),
+                      current: _sourceLang,
+                      allowAuto: true,
+                      onSelected: (v) {
+                        setState(() => _sourceLang = v);
+                        if (_inputCtrl.text.trim().isNotEmpty) {
+                          _translate(recordHistory: false);
+                        }
+                      },
                     ),
                   ),
                 ),
-              ),
-              Expanded(
-                child: _LangPillButton(
-                  code: _codeFor(_targetLang),
-                  label: _targetLang,
-                  onTap: () => _pickLanguage(
-                    title: 'Target Language',
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: _swapLanguages,
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: cs.outline),
+                      ),
+                      child: Icon(
+                        Icons.swap_horiz,
+                        size: 18,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _LangPillButton(
+                    code: _codeFor(_targetLang),
+                    label: _targetLang,
+                    onTap: () => _pickLanguage(
+                      title: context.tr('Langue cible', 'Target Language'),
                     current: _targetLang,
                     allowAuto: false,
                     onSelected: (v) {
@@ -1301,7 +1327,7 @@ class _TranslateViewState extends State<TranslateView> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '$charCount chars',
+                      context.tr('$charCount car.', '$charCount chars'),
                       style: NoklyrTheme.monoStyle(context, fontSize: 10),
                     ),
                     const Spacer(),
@@ -1322,7 +1348,7 @@ class _TranslateViewState extends State<TranslateView> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              'Paste',
+                              context.tr('Coller', 'Paste'),
                               style: NoklyrTheme.monoStyle(
                                 context,
                                 fontSize: 10.5,
@@ -1361,7 +1387,10 @@ class _TranslateViewState extends State<TranslateView> {
                   color: cs.onSurface,
                 ),
                 decoration: InputDecoration(
-                  hintText: 'Type or paste text to translate...',
+                  hintText: context.tr(
+                    'Saisissez ou collez le texte à traduire…',
+                    'Type or paste text to translate...',
+                  ),
                   hintStyle: TextStyle(
                     fontSize: 14.5,
                     color: cs.onSurfaceVariant,
@@ -1393,11 +1422,21 @@ class _TranslateViewState extends State<TranslateView> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                   const SizedBox(width: 8),
-                  const Text('Translating on-device...'),
+                  Text(
+                    context.tr(
+                      'Traduction locale en cours…',
+                      'Translating on-device...',
+                    ),
+                  ),
                 ] else ...[
                   const Icon(Icons.translate, size: 16),
                   const SizedBox(width: 8),
-                  Text('Translate to $_targetLang'),
+                  Text(
+                    context.tr(
+                      'Traduire en $_targetLang',
+                      'Translate to $_targetLang',
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -1422,7 +1461,7 @@ class _TranslateViewState extends State<TranslateView> {
           Row(
             children: [
               Text(
-                'RECENT',
+                context.tr('RÉCENTS', 'RECENT'),
                 style: NoklyrTheme.monoStyle(
                   context,
                   fontSize: 10,
@@ -1432,7 +1471,7 @@ class _TranslateViewState extends State<TranslateView> {
               InkWell(
                 onTap: () => setState(() => _history.clear()),
                 child: Text(
-                  'Clear',
+                  context.tr('Effacer', 'Clear'),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
                 ),
               ),
@@ -1534,7 +1573,10 @@ class _TranslateViewState extends State<TranslateView> {
                     code: _codeFor(_voiceLangA),
                     label: _voiceLangA,
                     onTap: () => _pickLanguage(
-                      title: 'Speaker A Language',
+                      title: context.tr(
+                        'Langue interlocuteur A',
+                        'Speaker A Language',
+                      ),
                       current: _voiceLangA,
                       allowAuto: false,
                       onSelected: (v) => setState(() => _voiceLangA = v),
@@ -1554,7 +1596,10 @@ class _TranslateViewState extends State<TranslateView> {
                     code: _codeFor(_voiceLangB),
                     label: _voiceLangB,
                     onTap: () => _pickLanguage(
-                      title: 'Speaker B Language',
+                      title: context.tr(
+                        'Langue interlocuteur B',
+                        'Speaker B Language',
+                      ),
                       current: _voiceLangB,
                       allowAuto: false,
                       onSelected: (v) => setState(() => _voiceLangB = v),
@@ -1581,7 +1626,10 @@ class _TranslateViewState extends State<TranslateView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Downloading Whisper · ${(_whisper.progress * 100).round()}% of ${_whisper.sizeMb} MB',
+                          context.tr(
+                            'Téléchargement Whisper · ${(_whisper.progress * 100).round()}% de ${_whisper.sizeMb} Mo',
+                            'Downloading Whisper · ${(_whisper.progress * 100).round()}% of ${_whisper.sizeMb} MB',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
                         ),
                         const SizedBox(height: 6),
@@ -1593,8 +1641,14 @@ class _TranslateViewState extends State<TranslateView> {
                         Expanded(
                           child: Text(
                             _whisper.error != null
-                                ? 'Whisper download failed: ${_whisper.error}'
-                                : 'Reliable Auto mode: offline Whisper detects the spoken language (${_whisper.sizeMb} MB, one-time).',
+                                ? context.tr(
+                                    'Échec du téléchargement Whisper : ${_whisper.error}',
+                                    'Whisper download failed: ${_whisper.error}',
+                                  )
+                                : context.tr(
+                                    'Mode Auto fiable : Whisper hors ligne détecte la langue parlée (${_whisper.sizeMb} Mo, une fois).',
+                                    'Reliable Auto mode: offline Whisper detects the spoken language (${_whisper.sizeMb} MB, one-time).',
+                                  ),
                             style: NoklyrTheme.monoStyle(
                               context,
                               fontSize: 10.5,
@@ -1605,7 +1659,9 @@ class _TranslateViewState extends State<TranslateView> {
                         FilledButton.tonal(
                           onPressed: _downloadWhisper,
                           child: Text(
-                            _whisper.error != null ? 'Retry' : 'Download',
+                            _whisper.error != null
+                                ? context.l10n.actionRetry
+                                : context.tr('Télécharger', 'Download'),
                           ),
                         ),
                       ],
@@ -1654,7 +1710,10 @@ class _TranslateViewState extends State<TranslateView> {
                             const SizedBox(height: 8),
                             Text(
                               latest == null
-                                  ? 'Tap a microphone below to start...'
+                                  ? context.tr(
+                                      'Appuyez sur un micro ci-dessous pour parler…',
+                                      'Tap a microphone below to start...',
+                                    )
                                   : (latest.speakerIsA
                                         ? latest.translated
                                         : latest.original),
@@ -1690,7 +1749,10 @@ class _TranslateViewState extends State<TranslateView> {
                           const SizedBox(height: 8),
                           Text(
                             latest == null
-                                ? 'Appuie sur un micro ci-dessous pour parler...'
+                                ? context.tr(
+                                    'Appuie sur un micro ci-dessous pour parler…',
+                                    'Tap a microphone below to start...',
+                                  )
                                 : (latest.speakerIsA
                                       ? latest.original
                                       : latest.translated),
@@ -1715,7 +1777,10 @@ class _TranslateViewState extends State<TranslateView> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        'Conversational Mode\nTap $_voiceLangA or $_voiceLangB below to speak.\nTranslates locally via ML Kit + speaks aloud.',
+                        context.tr(
+                          'Mode conversation\nAppuie sur $_voiceLangA ou $_voiceLangB ci-dessous pour parler.\nTraduction locale via ML Kit + lecture vocale.',
+                          'Conversational Mode\nTap $_voiceLangA or $_voiceLangB below to speak.\nTranslates locally via ML Kit + speaks aloud.',
+                        ),
                         textAlign: TextAlign.center,
                         style: NoklyrTheme.monoStyle(context, fontSize: 11.5),
                       ),
@@ -1750,8 +1815,10 @@ class _TranslateViewState extends State<TranslateView> {
                                 ),
                                 const Spacer(),
                                 Tooltip(
-                                  message:
-                                      'Wrong language? Swap & re-translate',
+                                  message: context.tr(
+                                    'Mauvaise langue ? Inverser & retraduire',
+                                    'Wrong language? Swap & re-translate',
+                                  ),
                                   child: InkWell(
                                     onTap: _translating
                                         ? null
@@ -1873,11 +1940,20 @@ class _TranslateViewState extends State<TranslateView> {
                     _autoConversation
                         ? (_listeningFor == 'AUTO'
                               ? (_whisper.installed
-                                    ? 'Listening · Whisper'
+                                    ? context.tr(
+                                        'Écoute · Whisper',
+                                        'Listening · Whisper',
+                                      )
                                     : _dualSupported == false
-                                    ? 'Listening · ${_codeFor(_expectedAutoA ? _voiceLangA : _voiceLangB)}?'
-                                    : 'Listening · ${_codeFor(_voiceLangA)}+${_codeFor(_voiceLangB)}')
-                              : 'Translating...')
+                                    ? context.tr(
+                                        'Écoute · ${_codeFor(_expectedAutoA ? _voiceLangA : _voiceLangB)}?',
+                                        'Listening · ${_codeFor(_expectedAutoA ? _voiceLangA : _voiceLangB)}?',
+                                      )
+                                    : context.tr(
+                                        'Écoute · ${_codeFor(_voiceLangA)}+${_codeFor(_voiceLangB)}',
+                                        'Listening · ${_codeFor(_voiceLangA)}+${_codeFor(_voiceLangB)}',
+                                      ))
+                              : context.tr('Traduction…', 'Translating...'))
                         : 'Auto',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1942,7 +2018,10 @@ class _TranslateViewState extends State<TranslateView> {
                   code: _codeFor(_sourceLang),
                   label: _sourceLang,
                   onTap: () => _pickLanguage(
-                    title: 'Text in the photo',
+                    title: context.tr(
+                      'Texte dans la photo',
+                      'Text in the photo',
+                    ),
                     current: _sourceLang,
                     allowAuto: true,
                     onSelected: (v) => setState(() => _sourceLang = v),
@@ -1958,7 +2037,7 @@ class _TranslateViewState extends State<TranslateView> {
                   code: _codeFor(_targetLang),
                   label: _targetLang,
                   onTap: () => _pickLanguage(
-                    title: 'Target Language',
+                    title: context.tr('Langue cible', 'Target Language'),
                     current: _targetLang,
                     allowAuto: false,
                     onSelected: (v) {
@@ -1988,7 +2067,9 @@ class _TranslateViewState extends State<TranslateView> {
             ),
           ),
           icon: const Icon(Icons.center_focus_strong, size: 18),
-          label: const Text('Live camera translate'),
+          label: Text(
+            context.tr('Traduction caméra en direct', 'Live camera translate'),
+          ),
         ),
         const SizedBox(height: 10),
         Row(
@@ -1999,7 +2080,7 @@ class _TranslateViewState extends State<TranslateView> {
                     ? null
                     : () => _scanPhotoAndTranslate(fromCamera: true),
                 icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                label: const Text('Camera OCR'),
+                label: Text(context.tr('OCR Caméra', 'Camera OCR')),
               ),
             ),
             const SizedBox(width: 10),
@@ -2009,7 +2090,7 @@ class _TranslateViewState extends State<TranslateView> {
                     ? null
                     : () => _scanPhotoAndTranslate(fromCamera: false),
                 icon: const Icon(Icons.photo_library_outlined, size: 17),
-                label: const Text('From Image'),
+                label: Text(context.tr('Depuis image', 'From Image')),
               ),
             ),
           ],
@@ -2040,7 +2121,10 @@ class _TranslateViewState extends State<TranslateView> {
                 Row(
                   children: [
                     Text(
-                      'DETECTED OCR TEXT · EDITABLE',
+                      context.tr(
+                        'TEXTE OCR DÉTECTÉ · MODIFIABLE',
+                        'DETECTED OCR TEXT · EDITABLE',
+                      ),
                       style: NoklyrTheme.monoStyle(context, fontSize: 10),
                     ),
                     const Spacer(),
@@ -2049,7 +2133,7 @@ class _TranslateViewState extends State<TranslateView> {
                           ? null
                           : () => _translate(recordHistory: true),
                       icon: const Icon(Icons.translate, size: 15),
-                      label: const Text('Translate'),
+                      label: Text(context.tr('Traduire', 'Translate')),
                     ),
                   ],
                 ),
@@ -2106,7 +2190,7 @@ class _TranslateViewState extends State<TranslateView> {
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    '${_engineUsed ?? 'On-Device'}${_elapsedMs != null ? ' · ${_elapsedMs}ms' : ''}',
+                    '${_engineUsed ?? context.tr('Sur l’appareil', 'On-Device')}${_elapsedMs != null ? ' · ${_elapsedMs}ms' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
@@ -2149,7 +2233,7 @@ class _TranslateViewState extends State<TranslateView> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          'Copy',
+                          context.l10n.actionCopy,
                           style: NoklyrTheme.monoStyle(
                             context,
                             fontSize: 10.5,

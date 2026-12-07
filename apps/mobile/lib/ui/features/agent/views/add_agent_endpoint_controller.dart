@@ -49,6 +49,8 @@ class AgentEndpointFormController {
   ResponseStyle responseStyle = ResponseStyle.concise;
   bool autoCompactEnabled = true;
   int autoCompactThresholdPercent = 80;
+  bool enableTools = true;
+  bool _enableToolsTouched = false;
   bool enableSsh = true;
   bool enableS3 = true;
   bool enableMemory = true;
@@ -100,6 +102,10 @@ class AgentEndpointFormController {
     cfAccount.clear();
     cfGateway.clear();
     cfToken.clear();
+    if (!_enableToolsTouched) {
+      enableTools = !(preset.usesLocalModels ||
+          preset.kind == AgentBackendKind.localOnDevice);
+    }
   }
 
   void _loadEndpoint(AgentEndpoint endpoint) {
@@ -112,6 +118,8 @@ class AgentEndpointFormController {
     systemPrompt.text = endpoint.systemPrompt ?? '';
     executionMode = endpoint.executionMode;
     toolCallingMode = endpoint.toolCallingMode;
+    enableTools = endpoint.enableTools;
+    _enableToolsTouched = true;
     enableSsh = endpoint.enableLocalSshTools;
     enableS3 = endpoint.enableLocalS3Tools;
     enableMemory = endpoint.enableLocalMemoryTools;
@@ -181,11 +189,17 @@ class AgentEndpointFormController {
       route = saved.cfRoute;
       kind = saved.kind;
     }
+    if (!isEditing && !_enableToolsTouched) {
+      enableTools = !isLocal;
+    }
     onChanged?.call();
   }
 
   void selectKind(AgentBackendKind next) {
     kind = next;
+    if (!isEditing && !_enableToolsTouched) {
+      enableTools = !isLocal;
+    }
     onChanged?.call();
   }
 
@@ -214,6 +228,12 @@ class AgentEndpointFormController {
 
   void selectToolCallingMode(ToolCallingMode mode) {
     toolCallingMode = mode;
+    onChanged?.call();
+  }
+
+  void setEnableTools(bool value) {
+    enableTools = value;
+    _enableToolsTouched = true;
     onChanged?.call();
   }
 

@@ -1,6 +1,6 @@
 workflows:
   android-playstore-internal:
-    name: Noklyr Android (AAB + APK -> Play Store Internal)
+    name: Noklyr Android (AAB + APK -> Play Store Production)
     instance_type: mac_mini_m2
     max_build_duration: 60
     working_directory: apps/mobile
@@ -43,9 +43,10 @@ workflows:
           # (localement réglée à 8 Go) pour éviter tout OOM pendant R8 / CMake.
           sed -i.bak 's/-Xmx8G/-Xmx4G/; s/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1536m/' android/gradle.properties
           rm -f android/gradle.properties.bak
-      - name: Fetch Flutter packages
+      - name: Fetch Flutter packages & generate localizations
         script: |
           flutter pub get
+          flutter gen-l10n
       - name: Compute version name and Google Play build number
         script: |
           set -e
@@ -94,8 +95,13 @@ workflows:
       - build/app/outputs/flutter-apk/app-release.apk
       - build/app/outputs/mapping/release/mapping.txt
     publishing:
+      email:
+        recipients:
+          - jeremy27.clara22@gmail.com
+        notify:
+          success: true
+          failure: true
       google_play:
         credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-        track: internal
-        # Passe à `false` une fois la première release publiée et l'app sortie du statut brouillon sur Play Console.
-        submit_as_draft: true
+        track: production
+        submit_as_draft: false

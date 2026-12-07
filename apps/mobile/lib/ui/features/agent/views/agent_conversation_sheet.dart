@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/context_meter.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
@@ -108,7 +109,7 @@ class _ConversationSheetBodyState extends State<_ConversationSheetBody> {
         Row(
           children: [
             Text(
-              'Conversations',
+              context.tr('Conversations', 'Conversations'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const Spacer(),
@@ -121,7 +122,7 @@ class _ConversationSheetBodyState extends State<_ConversationSheetBody> {
                 ),
                 minimumSize: Size.zero,
               ),
-              child: const Text('+ Nouveau fil'),
+              child: Text(context.tr('+ Nouveau fil', '+ New thread')),
             ),
           ],
         ),
@@ -135,7 +136,7 @@ class _ConversationSheetBodyState extends State<_ConversationSheetBody> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: Text(
-              'Aucun fil pour le moment.',
+              context.tr('Aucun fil pour le moment.', 'No threads yet.'),
               style: NoklyrTheme.monoStyle(context, fontSize: 11),
             ),
           )
@@ -152,7 +153,8 @@ class _ConversationSheetBodyState extends State<_ConversationSheetBody> {
                     conversation.id ==
                     widget.viewModel.selectedConversation?.id;
                 final assistantLabel =
-                    endpoint?.label ?? 'Assistant supprimé';
+                    endpoint?.label ??
+                    context.tr('Assistant supprimé', 'Deleted assistant');
                 final model = endpoint?.model;
                 final assistantLine =
                     model == null || model.trim().isEmpty
@@ -199,14 +201,21 @@ class _ConversationSheetBodyState extends State<_ConversationSheetBody> {
                         _delete(conversation);
                       }
                     },
-                    itemBuilder: (_) => const [
+                    itemBuilder: (_) => [
                       PopupMenuItem(
                         value: 'assistant',
-                        child: Text("Changer d'assistant"),
+                        child: Text(
+                          context.tr(
+                            "Changer d'assistant",
+                            'Switch assistant',
+                          ),
+                        ),
                       ),
                       PopupMenuItem(
                         value: 'delete',
-                        child: Text('Supprimer le fil'),
+                        child: Text(
+                          context.tr('Supprimer le fil', 'Delete thread'),
+                        ),
                       ),
                     ],
                   ),
@@ -241,12 +250,15 @@ class _AssistantPicker extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          "Changer d'assistant",
+          context.tr("Changer d'assistant", 'Switch assistant'),
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 6),
         Text(
-          'Le fil et son historique seront rattachés à l’assistant choisi.',
+          context.tr(
+            'Le fil et son historique seront rattachés à l’assistant choisi.',
+            'The thread and its history will be bound to the selected assistant.',
+          ),
           style: NoklyrTheme.monoStyle(context, fontSize: 10),
         ),
         const SizedBox(height: 8),
@@ -285,7 +297,7 @@ class _AssistantPicker extends StatelessWidget {
               ListTile(
                 dense: true,
                 leading: const Icon(Icons.add, size: 18),
-                title: const Text('Nouvel assistant'),
+                title: Text(context.l10n.assistantsNew),
                 onTap: () => Navigator.of(context).pop(newAssistantValue),
               ),
             ],

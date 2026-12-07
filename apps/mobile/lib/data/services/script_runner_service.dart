@@ -204,6 +204,8 @@ class ScriptRunnerService {
               'argsJson': jsonEncode(args),
               'timeoutMs': timeoutSeconds * 1000,
               if (workspaceStore != null) 'workspaceDir': workspaceStore!.rootDir.path,
+              if (runtimeManager != null)
+                'jsPackagesDir': runtimeManager!.jsPackagesDirectory.path,
               'cwd': cleanCwd,
               'readOnly': readOnlyWorkspace,
             },

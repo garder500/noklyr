@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:path/path.dart' as p;
@@ -83,7 +84,14 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
       if (!mounted) return;
       setState(() => _dirty = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Saved to S3 (PUT Object SigV4)')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Enregistré sur S3 (PUT Object SigV4)',
+              'Saved to S3 (PUT Object SigV4)',
+            ),
+          ),
+        ),
       );
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -97,7 +105,14 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
     await Clipboard.setData(ClipboardData(text: uri.toString()));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Presigned GET URL (15m) copied')),
+      SnackBar(
+        content: Text(
+          context.tr(
+            'URL présignée GET (15 min) copiée',
+            'Presigned GET URL (15m) copied',
+          ),
+        ),
+      ),
     );
   }
 
@@ -110,12 +125,23 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
       await File(outPath).writeAsBytes(bytes);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved locally to $outPath')),
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Enregistré localement dans $outPath',
+              'Saved locally to $outPath',
+            ),
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Download failed: $e')),
+        SnackBar(
+          content: Text(
+            context.tr('Échec du téléchargement : $e', 'Download failed: $e'),
+          ),
+        ),
       );
     }
   }
@@ -147,12 +173,15 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Copy Presigned URL (15m)',
+            tooltip: context.tr(
+              'Copier URL présignée (15 min)',
+              'Copy Presigned URL (15m)',
+            ),
             onPressed: _copyPresignedUrl,
             icon: const Icon(Icons.link, size: 20),
           ),
           IconButton(
-            tooltip: 'Download',
+            tooltip: context.tr('Télécharger', 'Download'),
             onPressed: _downloadLocally,
             icon: const Icon(Icons.download_outlined, size: 20),
           ),
@@ -174,7 +203,7 @@ class _S3ObjectEditorViewState extends State<S3ObjectEditorView> {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Save'),
+                    : Text(context.l10n.actionSave),
               ),
             ),
         ],

@@ -94,10 +94,11 @@ class McpOAuthSession {
     String? manualClientId,
     String? manualClientSecret,
     List<String>? manualScopes,
+    String? wwwAuthenticate,
   }) async {
     final discovery = await _service.discover(
       server.url,
-      wwwAuthenticate: _challengeOf(server),
+      wwwAuthenticate: wwwAuthenticate ?? _challengeOf(server),
     );
     final customScopes = manualScopes
         ?.map((s) => s.trim())

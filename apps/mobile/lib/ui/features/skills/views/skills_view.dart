@@ -5,6 +5,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/skills/skill_models.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
+import 'package:noklyr/data/vfs/vfs_path.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -86,25 +88,33 @@ class _SkillsViewState extends State<SkillsView> {
     await widget.skillsService.installStarter(tpl.slug);
     await _reload();
     if (!mounted) return;
-    setState(() => _status = 'Skill « ${tpl.name} » (/ ${tpl.slug}) installé.');
+    setState(
+      () => _status = context.tr(
+        'Skill « ${tpl.name} » (/ ${tpl.slug}) installé.',
+        'Skill "${tpl.name}" (/${tpl.slug}) installed.',
+      ),
+    );
   }
 
   Future<void> _deleteSkill(SkillDocument doc) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer ce skill ?'),
+        title: Text(ctx.tr('Supprimer ce skill ?', 'Delete this skill?')),
         content: Text(
-          'Supprimer /skills/${doc.meta.slug}/SKILL.md (${doc.meta.name}) ?',
+          ctx.tr(
+            'Supprimer /skills/${doc.meta.slug}/SKILL.md (${doc.meta.name}) ?',
+            'Delete /skills/${doc.meta.slug}/SKILL.md (${doc.meta.name})?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Supprimer'),
+            child: Text(ctx.l10n.actionDelete),
           ),
         ],
       ),
@@ -123,8 +133,11 @@ class _SkillsViewState extends State<SkillsView> {
           appBar: AppBar(
             title: Text(
               existing == null
-                  ? 'Nouveau skill'
-                  : 'Modifier /${existing.meta.slug}',
+                  ? routeContext.tr('Nouveau skill', 'New skill')
+                  : routeContext.tr(
+                      'Modifier /${existing.meta.slug}',
+                      'Edit /${existing.meta.slug}',
+                    ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -139,25 +152,39 @@ class _SkillsViewState extends State<SkillsView> {
                   if (existing == null) ...[
                     TextField(
                       controller: slugCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Slug (ex: code-review)',
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: routeContext.tr(
+                          'Slug (ex: code-review)',
+                          'Slug (e.g. code-review)',
+                        ),
+                        border: const OutlineInputBorder(),
                       ),
                     ),
                     const SizedBox(height: 10),
                   ],
                   Expanded(
                     child: NoklyrCodeEditor(
-                      path: '/skills/${existing?.meta.slug ?? '<slug>'}/SKILL.md',
+                      path: existing?.meta.vfsPath ??
+                          '/skills/${existing?.meta.slug ?? '<slug>'}/SKILL.md',
                       initialText: initial,
                       onSave: (text) async {
-                        final slug = slugCtrl.text.trim();
-                        if (slug.isEmpty) {
-                          throw StateError(
-                            'Renseignez un slug avant d’enregistrer.',
+                        if (existing != null && existing.meta.isFromExtension) {
+                          await widget.skillsService.workspace.write(
+                            VfsPath.parse(existing.meta.vfsPath),
+                            text,
                           );
+                        } else {
+                          final slug = slugCtrl.text.trim();
+                          if (slug.isEmpty) {
+                            throw StateError(
+                              routeContext.tr(
+                                'Renseignez un slug avant d’enregistrer.',
+                                'Enter a slug before saving.',
+                              ),
+                            );
+                          }
+                          await widget.skillsService.saveSkill(slug, text);
                         }
-                        await widget.skillsService.saveSkill(slug, text);
                         if (!routeContext.mounted) return;
                         Navigator.of(routeContext).pop();
                       },
@@ -180,23 +207,34 @@ class _SkillsViewState extends State<SkillsView> {
     final submitted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Importer depuis une URL / GitHub'),
+        title: Text(
+          ctx.tr(
+            'Importer depuis une URL / GitHub',
+            'Import from URL / GitHub',
+          ),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: urlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'URL (.md, .zip, github.com/.../blob|tree/...)',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: ctx.tr(
+                  'URL (.md, .zip, github.com/.../blob|tree/...)',
+                  'URL (.md, .zip, github.com/.../blob|tree/...)',
+                ),
+                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: slugCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Slug personnalisé (optionnel)',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: ctx.tr(
+                  'Slug personnalisé (optionnel)',
+                  'Custom slug (optional)',
+                ),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -204,11 +242,11 @@ class _SkillsViewState extends State<SkillsView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Importer'),
+            child: Text(ctx.tr('Importer', 'Import')),
           ),
         ],
       ),
@@ -232,12 +270,17 @@ class _SkillsViewState extends State<SkillsView> {
       );
       await _reload();
       if (!mounted) return;
-      setState(() => _status = 'Skill /${imported.meta.slug} importé.');
+      setState(
+        () => _status = context.tr(
+          'Skill /${imported.meta.slug} importé.',
+          'Skill /${imported.meta.slug} imported.',
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Import impossible : $e';
+        _error = context.tr('Import impossible : $e', 'Import failed: $e');
       });
     }
   }
@@ -263,7 +306,12 @@ class _SkillsViewState extends State<SkillsView> {
         final imported = await widget.skillsService.importFromZipBytes(bytes);
         await _reload();
         if (mounted) {
-          setState(() => _status = 'Archive ZIP /${imported.meta.slug} importée.');
+          setState(
+            () => _status = context.tr(
+              'Archive ZIP /${imported.meta.slug} importée.',
+              'ZIP archive /${imported.meta.slug} imported.',
+            ),
+          );
         }
       } else {
         final baseSlug = file.name.replaceAll(RegExp(r'\.md$', caseSensitive: false), '');
@@ -273,14 +321,22 @@ class _SkillsViewState extends State<SkillsView> {
         );
         await _reload();
         if (mounted) {
-          setState(() => _status = 'Skill /${imported.meta.slug} importé.');
+          setState(
+            () => _status = context.tr(
+              'Skill /${imported.meta.slug} importé.',
+              'Skill /${imported.meta.slug} imported.',
+            ),
+          );
         }
       }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Import fichier impossible : $e';
+        _error = context.tr(
+          'Import fichier impossible : $e',
+          'File import failed: $e',
+        );
       });
     }
   }
@@ -298,7 +354,7 @@ class _SkillsViewState extends State<SkillsView> {
         actions: [
           IconButton(
             icon: const Icon(Icons.add_rounded),
-            tooltip: 'Nouveau skill',
+            tooltip: context.tr('Nouveau skill', 'New skill'),
             onPressed: () => _openEditor(),
           ),
         ],
@@ -319,7 +375,7 @@ class _SkillsViewState extends State<SkillsView> {
                         FilledButton.icon(
                           onPressed: () => _openEditor(),
                           icon: const Icon(Icons.edit_note_rounded, size: 18),
-                          label: const Text('Créer'),
+                          label: Text(context.l10n.actionCreate),
                         ),
                         OutlinedButton.icon(
                           onPressed: _pickLocalFile,
@@ -351,15 +407,21 @@ class _SkillsViewState extends State<SkillsView> {
                         ),
                       ),
                     Text(
-                      'SKILLS INSTALLÉS (${_skills.length})',
+                      context.tr(
+                        'SKILLS INSTALLÉS (${_skills.length})',
+                        'INSTALLED SKILLS (${_skills.length})',
+                      ),
                       style: NoklyrTheme.monoStyle(context, fontSize: 11),
                     ),
                     const SizedBox(height: 8),
                     if (_skills.isEmpty)
                       NoklyrSurfaceCard(
                         padding: const EdgeInsets.all(14),
-                        child: const Text(
-                          'Aucun skill installé dans `/skills/`. Installez un starter ci-dessous ou importez un `SKILL.md` / `.zip`.',
+                        child: Text(
+                          context.tr(
+                            'Aucun skill installé dans `/skills/`. Installez un starter ci-dessous ou importez un `SKILL.md` / `.zip`.',
+                            'No skills installed in `/skills/`. Install a starter below or import a `SKILL.md` / `.zip`.',
+                          ),
                         ),
                       )
                     else
@@ -369,7 +431,7 @@ class _SkillsViewState extends State<SkillsView> {
                       ],
                     const SizedBox(height: 16),
                     Text(
-                      'CATALOGUE STARTER',
+                      context.tr('CATALOGUE STARTER', 'STARTER CATALOG'),
                       style: NoklyrTheme.monoStyle(context, fontSize: 11),
                     ),
                     const SizedBox(height: 8),
@@ -418,10 +480,16 @@ class _SkillsViewState extends State<SkillsView> {
                   ],
                 ),
               ),
-              Switch(
-                value: doc.meta.enabled,
-                onChanged: (v) => _toggleSkill(doc, v),
-              ),
+              if (doc.meta.isFromExtension)
+                const NoklyrStatusPill(
+                  label: 'EXT',
+                  tone: NoklyrTone.accent,
+                )
+              else
+                Switch(
+                  value: doc.meta.enabled,
+                  onChanged: (v) => _toggleSkill(doc, v),
+                ),
             ],
           ),
           const SizedBox(height: 4),
@@ -444,12 +512,20 @@ class _SkillsViewState extends State<SkillsView> {
                 ),
               if (doc.auxiliaryFiles.isNotEmpty)
                 NoklyrStatusPill(
-                  label: '${doc.auxiliaryFiles.length} fichier(s)',
+                  label: context.tr(
+                    '${doc.auxiliaryFiles.length} fichier(s)',
+                    '${doc.auxiliaryFiles.length} file(s)',
+                  ),
                   tone: NoklyrTone.accent,
                 ),
               if (widget.onUseSlashCommand != null && doc.meta.enabled)
                 ActionChip(
-                  label: Text('Utiliser /${doc.meta.slug}'),
+                  label: Text(
+                    context.tr(
+                      'Utiliser /${doc.meta.slug}',
+                      'Use /${doc.meta.slug}',
+                    ),
+                  ),
                   visualDensity: VisualDensity.compact,
                   onPressed: () {
                     widget.onUseSlashCommand!('/${doc.meta.slug} ');
@@ -458,16 +534,17 @@ class _SkillsViewState extends State<SkillsView> {
                 ),
               IconButton(
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                tooltip: 'Modifier',
+                tooltip: context.l10n.actionEdit,
                 visualDensity: VisualDensity.compact,
                 onPressed: () => _openEditor(existing: doc),
               ),
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 18),
-                tooltip: 'Supprimer',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _deleteSkill(doc),
-              ),
+              if (!doc.meta.isFromExtension)
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  tooltip: context.l10n.actionDelete,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _deleteSkill(doc),
+                ),
             ],
           ),
         ],
@@ -509,7 +586,11 @@ class _SkillsViewState extends State<SkillsView> {
               const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: () => _installStarter(tpl),
-                child: Text(installed ? 'Réinstaller' : 'Installer'),
+                child: Text(
+                  installed
+                      ? context.tr('Réinstaller', 'Reinstall')
+                      : context.l10n.actionInstall,
+                ),
               ),
             ],
           ),

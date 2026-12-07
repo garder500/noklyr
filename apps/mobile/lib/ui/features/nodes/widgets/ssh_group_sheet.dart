@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -83,7 +84,9 @@ Future<SshGroupEditorResult?> showSshGroupEditorSheet({
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             NoklyrSectionHeader(
-              title: group == null ? 'Nouveau groupe SSH' : 'Renommer le groupe',
+              title: group == null
+                  ? sheetCtx.tr('Nouveau groupe SSH', 'New SSH Group')
+                  : sheetCtx.tr('Renommer le groupe', 'Rename Group'),
             ),
             const SizedBox(height: 4),
             TextField(
@@ -97,15 +100,23 @@ Future<SshGroupEditorResult?> showSshGroupEditorSheet({
               onSubmitted: (_) {
                 final name = nameCtrl.text.trim();
                 if (name.isEmpty) {
-                  setSheetState(() => error = 'Le nom du groupe est obligatoire.');
+                  setSheetState(
+                    () => error = sheetCtx.tr(
+                      'Le nom du groupe est obligatoire.',
+                      'Group name is required.',
+                    ),
+                  );
                   return;
                 }
                 Navigator.of(sheetCtx)
                     .pop(SshGroupEditorResult(name: name, parentId: parentId));
               },
-              decoration: const InputDecoration(
-                labelText: 'Nom du groupe',
-                hintText: 'Production, Clients, Lab…',
+              decoration: InputDecoration(
+                labelText: sheetCtx.tr('Nom du groupe', 'Group name'),
+                hintText: sheetCtx.tr(
+                  'Production, Clients, Lab…',
+                  'Production, Clients, Lab…',
+                ),
               ),
             ),
             const SizedBox(height: 10),
@@ -113,11 +124,13 @@ Future<SshGroupEditorResult?> showSshGroupEditorSheet({
               key: const Key('ssh-group-parent'),
               initialValue: parentId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Groupe parent'),
+              decoration: InputDecoration(
+                labelText: sheetCtx.tr('Groupe parent', 'Parent group'),
+              ),
               items: [
-                const DropdownMenuItem<String?>(
+                DropdownMenuItem<String?>(
                   value: null,
-                  child: Text('Aucun (racine)'),
+                  child: Text(sheetCtx.tr('Aucun (racine)', 'None (root)')),
                 ),
                 for (final option in parentOptions)
                   DropdownMenuItem<String?>(
@@ -147,7 +160,7 @@ Future<SshGroupEditorResult?> showSshGroupEditorSheet({
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => Navigator.of(sheetCtx).pop(),
-                    child: const Text('Annuler'),
+                    child: Text(sheetCtx.l10n.actionCancel),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -158,7 +171,10 @@ Future<SshGroupEditorResult?> showSshGroupEditorSheet({
                       final name = nameCtrl.text.trim();
                       if (name.isEmpty) {
                         setSheetState(
-                          () => error = 'Le nom du groupe est obligatoire.',
+                          () => error = sheetCtx.tr(
+                            'Le nom du groupe est obligatoire.',
+                            'Group name is required.',
+                          ),
                         );
                         return;
                       }
@@ -166,7 +182,11 @@ Future<SshGroupEditorResult?> showSshGroupEditorSheet({
                         SshGroupEditorResult(name: name, parentId: parentId),
                       );
                     },
-                    child: Text(group == null ? 'Créer le groupe' : 'Renommer'),
+                    child: Text(
+                      group == null
+                          ? sheetCtx.tr('Créer le groupe', 'Create group')
+                          : sheetCtx.l10n.actionRename,
+                    ),
                   ),
                 ),
               ],
@@ -190,26 +210,43 @@ Future<bool> confirmDeleteSshGroup({
   String? parentName,
 }) async {
   final nodesText = nodeCount == 0
-      ? 'Ce groupe ne contient aucun nœud.'
-      : '$nodeCount nœud${nodeCount > 1 ? 's' : ''} '
-            '${nodeCount > 1 ? 'remonteront' : 'remontera'} '
-            '${parentName == null ? 'à la racine' : 'dans « $parentName »'}';
+      ? context.tr(
+          'Ce groupe ne contient aucun nœud.',
+          'This group contains no nodes.',
+        )
+      : context.tr(
+          '$nodeCount nœud${nodeCount > 1 ? 's' : ''} '
+          '${nodeCount > 1 ? 'remonteront' : 'remontera'} '
+          '${parentName == null ? 'à la racine' : 'dans « $parentName »'}',
+          '$nodeCount node${nodeCount > 1 ? 's' : ''} will move '
+          '${parentName == null ? 'to root' : 'into "$parentName"'}',
+        );
   final subgroupsText = childGroupCount > 0
-      ? ' ainsi que $childGroupCount sous-groupe${childGroupCount > 1 ? 's' : ''}'
+      ? context.tr(
+          ' ainsi que $childGroupCount sous-groupe${childGroupCount > 1 ? 's' : ''}',
+          ' along with $childGroupCount subgroup${childGroupCount > 1 ? 's' : ''}',
+        )
       : '';
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('Supprimer « ${group.name} » ?'),
-      content: Text('$nodesText$subgroupsText. Aucun serveur n’est supprimé.'),
+      title: Text(
+        ctx.tr('Supprimer « ${group.name} » ?', 'Delete "${group.name}"?'),
+      ),
+      content: Text(
+        ctx.tr(
+          '$nodesText$subgroupsText. Aucun serveur n’est supprimé.',
+          '$nodesText$subgroupsText. No servers are deleted.',
+        ),
+      ),
       actions: [
         OutlinedButton(
           onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('Annuler'),
+          child: Text(ctx.l10n.actionCancel),
         ),
         FilledButton(
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('Supprimer le groupe'),
+          child: Text(ctx.tr('Supprimer le groupe', 'Delete group')),
         ),
       ],
     ),
@@ -239,7 +276,9 @@ Future<SshGroupAssignment?> showSshGroupAssignmentSheet({
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const NoklyrSectionHeader(title: 'Déplacer vers un groupe'),
+          NoklyrSectionHeader(
+            title: sheetCtx.tr('Déplacer vers un groupe', 'Move to group'),
+          ),
           Text(
             node.label,
             style: NoklyrTheme.monoStyle(sheetCtx, fontSize: 12)
@@ -255,8 +294,13 @@ Future<SshGroupAssignment?> showSshGroupAssignmentSheet({
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.folder_off_outlined, size: 18),
-                  title: const Text('Aucun'),
-                  subtitle: const Text('À la racine, sans groupe'),
+                  title: Text(sheetCtx.tr('Aucun', 'None')),
+                  subtitle: Text(
+                    sheetCtx.tr(
+                      'À la racine, sans groupe',
+                      'At root, no group',
+                    ),
+                  ),
                   trailing: hasCurrent ? null : const Icon(Icons.check, size: 18),
                   onTap: () =>
                       Navigator.of(sheetCtx).pop(const SshGroupAssignment(null)),

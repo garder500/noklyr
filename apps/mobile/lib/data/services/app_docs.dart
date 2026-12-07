@@ -61,7 +61,7 @@ class AppDocs {
         'svg',
       ],
       body: '''
-**« Game API » = la Mini-Tools de Noklyr** (onglet Cockpit → Mini-outils). C'est un
+**« Game API » = la Mini-Tools de Noklyr** (onglet Workspace → Mini-outils). C'est un
 bac à sable HTML5/Canvas/JS : l'agent crée et modifie des mini-jeux ou mini-apps
 (y compris **multijoueur temps réel** via `window.NoklyrMultiplayer`), stockés
 localement avec configuration JSON, **plusieurs parties sauvegardées**, et
@@ -174,7 +174,7 @@ Noklyr dispose d'une **bibliothèque unifiée d'Artifacts** stockés localement 
 Vault (`ArtifactsTable`), réutilisables partout dans l'application.
 
 Portées (`scope`) :
-- `global` (défaut) : accessible dans **Mini-outils → Artifacts**, dans la barre
+- `global` (défaut) : accessible dans **Workspace → Mini-outils → Artifacts**, dans la barre
   supérieure de **Agent**, dans les panneaux Cockpit (`kind: "artifact"`), et dans
   n'importe quel Mini-Jeu via `artifact:@global/<name>` (ou `artifact:<name>` si
   aucun asset local du même nom n'existe).
@@ -538,8 +538,8 @@ Application mobile « local-first » à 4 onglets : **Agent** (assistants LLM,
 conversations, Timeline, Mode Plan — onglet d'accueil), **Workspace** (files VFS
 `/SOUL.md`, `/MEMORY.md`, `/skills`, `/plans`, `/projects`, mini-apps), **Infra**
 (`SSH` | `S3` | `Companion`) et **Réglages** (assistants, MCP/OAuth, clés/vault,
-automations, runtimes sandbox, thème). Le Cockpit et ses projets vivent dans
-l'onglet Workspace (« Cockpit & Mini-Tools »).
+automations, runtimes sandbox, thème). Le Cockpit, les projets et les Mini-Tools
+vivent directement dans l'onglet Workspace.
 
 Vocabulaire à ne jamais confondre :
 - **Artifacts globaux** = bibliothèque réutilisable partout dans l'app (`noklyr_artifacts`,
@@ -583,12 +583,13 @@ avec les outils `noklyr_*` disponibles dans ton catalogue.
     String? toolSuffix,
     String? runtimeSuffix,
     String? turnSuffix,
+    bool includeCapabilities = true,
   }) {
     final parts = <String>[
       if (soulSuffix != null && soulSuffix.trim().isNotEmpty) soulSuffix.trim(),
       if (skillsSuffix != null && skillsSuffix.trim().isNotEmpty)
         skillsSuffix.trim(),
-      capabilitiesPrompt.trim(),
+      if (includeCapabilities) capabilitiesPrompt.trim(),
       if (toolSuffix != null && toolSuffix.trim().isNotEmpty) toolSuffix.trim(),
       if (runtimeSuffix != null && runtimeSuffix.trim().isNotEmpty)
         runtimeSuffix.trim(),

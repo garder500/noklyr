@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/extensions/extensions_service.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
+import 'package:noklyr/data/sandbox/sandbox_service.dart';
+import 'package:noklyr/data/services/app_update_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
@@ -14,6 +20,7 @@ import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/agent_view.dart';
@@ -24,6 +31,8 @@ import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/settings/views/settings_view.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 import 'package:noklyr/data/companion/companion_store.dart';
+import 'package:noklyr/data/services/companion_service.dart';
+import 'package:noklyr/data/services/link_intake_service.dart';
 import 'package:noklyr/ui/features/vault/view_models/automations_view_model.dart';
 import 'package:noklyr/ui/features/vault/view_models/vault_view_model.dart';
 import 'package:noklyr/ui/features/workspace/views/workspace_view.dart';
@@ -38,6 +47,8 @@ class NoklyrShell extends StatefulWidget {
   const NoklyrShell({
     super.key,
     required this.themeController,
+    this.localeController,
+    this.appUpdateService,
     required this.cockpitViewModel,
     required this.nodesRepository,
     required this.nodesViewModel,
@@ -58,11 +69,17 @@ class NoklyrShell extends StatefulWidget {
     this.soulService,
     this.skillsService,
     this.sandboxRuntimeManager,
+    this.packageManagerService,
+    this.extensionsService,
+    this.sandboxService,
     this.cockpitRepository,
     this.companionStore,
+    this.linkIntakeService,
   });
 
   final ThemeController themeController;
+  final LocaleController? localeController;
+  final AppUpdateService? appUpdateService;
   final CockpitViewModel cockpitViewModel;
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
@@ -85,10 +102,16 @@ class NoklyrShell extends StatefulWidget {
   final SoulService? soulService;
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
+  final PackageManagerService? packageManagerService;
+  final ExtensionsService? extensionsService;
+  final SandboxService? sandboxService;
   final CockpitRepository? cockpitRepository;
 
   /// Compagnon PC : appairage et liste des PC exposés (`Infra › Companion`).
   final CompanionStore? companionStore;
+
+  /// Liens entrants `noklyr://pair?...` (appairage par USB via adb).
+  final LinkIntakeService? linkIntakeService;
 
   /// Index de l'onglet Agent : cible des triggers wake-word et des partages.
   static const int agentIndex = 0;
@@ -103,12 +126,19 @@ class NoklyrShell extends StatefulWidget {
 class _NoklyrShellState extends State<NoklyrShell> {
   int _selectedIndex = NoklyrShell.agentIndex;
   bool _assistantOpen = false;
+  bool _shownAvailableUpdate = false;
+  bool _shownReadyUpdate = false;
+
+  /// Demande de bascule de segment dans Infra (appairage par lien entrant).
+  final ValueNotifier<InfraSection?> _infraSectionRequest = ValueNotifier(null);
 
   @override
   void initState() {
     super.initState();
     widget.wakeWordService?.pendingTrigger.addListener(_onAssistTrigger);
     widget.shareIntakeService?.pendingShare.addListener(_onShareReceived);
+    widget.linkIntakeService?.pendingLink.addListener(_onPendingLink);
+    widget.appUpdateService?.addListener(_onAppUpdateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // Cold start: the pending payload may have been pushed before the shell
       // (and AgentView) subscribed, so a listener alone would miss it forever.
@@ -119,6 +149,12 @@ class _NoklyrShellState extends State<NoklyrShell> {
       await widget.shareIntakeService?.checkPendingShare();
       if (!mounted) return;
       _onShareReceived();
+      // Un lien d'appairage peut précéder le montage du shell.
+      await widget.linkIntakeService?.attachChannelHandler();
+      if (!mounted) return;
+      await _onPendingLink();
+      if (!mounted) return;
+      unawaited(widget.appUpdateService?.checkForUpdate(silent: true));
     });
   }
 
@@ -133,12 +169,95 @@ class _NoklyrShellState extends State<NoklyrShell> {
       oldWidget.shareIntakeService?.pendingShare.removeListener(_onShareReceived);
       widget.shareIntakeService?.pendingShare.addListener(_onShareReceived);
     }
+    if (oldWidget.linkIntakeService != widget.linkIntakeService) {
+      oldWidget.linkIntakeService?.pendingLink.removeListener(_onPendingLink);
+      widget.linkIntakeService?.pendingLink.addListener(_onPendingLink);
+    }
+    if (oldWidget.appUpdateService != widget.appUpdateService) {
+      oldWidget.appUpdateService?.removeListener(_onAppUpdateChanged);
+      widget.appUpdateService?.addListener(_onAppUpdateChanged);
+    }
+  }
+
+  void _onAppUpdateChanged() {
+    if (!mounted) return;
+    final service = widget.appUpdateService;
+    if (service == null || service.bannerDismissed) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final l10n = context.l10n;
+
+    if (service.status == AppUpdateStatus.available && !_shownAvailableUpdate) {
+      _shownAvailableUpdate = true;
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(l10n.appUpdateAvailableBanner),
+          action: SnackBarAction(
+            label: l10n.appUpdateInstallNow,
+            onPressed: () {
+              service.dismissBanner();
+              unawaited(service.startFlexibleUpdate());
+            },
+          ),
+        ),
+      );
+    } else if (service.status == AppUpdateStatus.downloaded &&
+        !_shownReadyUpdate) {
+      _shownReadyUpdate = true;
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Text(l10n.appUpdateReadyBanner),
+          action: SnackBarAction(
+            label: l10n.appUpdateRestartNow,
+            onPressed: () => unawaited(service.completeUpdate()),
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Appairage compagnon depuis un lien entrant (`adb shell am start -d …`).
+  Future<void> _onPendingLink() async {
+    final service = widget.linkIntakeService;
+    final store = widget.companionStore;
+    final url = service?.pendingLink.value;
+    if (service == null || store == null || url == null || url.isEmpty) return;
+    service.consume();
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final peer = await store.pair(url);
+      if (!mounted) return;
+      setState(() => _selectedIndex = NoklyrShell.infraIndex);
+      _infraSectionRequest.value = InfraSection.companion;
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              '${peer.label} appairé (${peer.host}:${peer.port}).',
+              '${peer.label} paired (${peer.host}:${peer.port}).',
+            ),
+          ),
+        ),
+      );
+    } on CompanionException catch (e) {
+      // Lien d'un nœud MCP, jeton invalide, PC injoignable : le message est déjà
+      // actionnable, on ne le remplace pas.
+      messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    } on FormatException catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   @override
   void dispose() {
+    _infraSectionRequest.dispose();
+    widget.linkIntakeService?.pendingLink.removeListener(_onPendingLink);
     widget.wakeWordService?.pendingTrigger.removeListener(_onAssistTrigger);
     widget.shareIntakeService?.pendingShare.removeListener(_onShareReceived);
+    widget.appUpdateService?.removeListener(_onAppUpdateChanged);
     super.dispose();
   }
 
@@ -191,6 +310,7 @@ class _NoklyrShellState extends State<NoklyrShell> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final borderColor = cs.outline;
 
@@ -209,11 +329,17 @@ class _NoklyrShellState extends State<NoklyrShell> {
         skillsService: widget.skillsService,
         cockpitRepository: widget.cockpitRepository,
         nodesRepository: widget.nodesRepository,
+        storageRepository: widget.storageViewModel.repository,
+        companionStore: widget.companionStore,
         dynamicToolsRepository: widget.dynamicToolsRepository,
         miniGamesRepository: widget.miniGamesRepository,
         artifactsRepository: widget.artifactsRepository,
         agentViewModel: widget.agentViewModel,
         mlKitToolsService: widget.mlKitToolsService,
+        scriptRunnerService: widget.scriptRunnerService,
+        extensionsService: widget.extensionsService,
+        sandboxRuntimeManager: widget.sandboxRuntimeManager,
+        sandboxService: widget.sandboxService,
       ),
       InfraView(
         nodesViewModel: widget.nodesViewModel,
@@ -223,9 +349,11 @@ class _NoklyrShellState extends State<NoklyrShell> {
         vfs: widget.vfs,
         companionStore: widget.companionStore,
         mlKitToolsService: widget.mlKitToolsService,
+        sectionRequest: _infraSectionRequest,
       ),
       SettingsView(
         themeController: widget.themeController,
+        localeController: widget.localeController,
         agentViewModel: widget.agentViewModel,
         nodesViewModel: widget.nodesViewModel,
         storageViewModel: widget.storageViewModel,
@@ -238,7 +366,9 @@ class _NoklyrShellState extends State<NoklyrShell> {
         soulService: widget.soulService,
         skillsService: widget.skillsService,
         sandboxRuntimeManager: widget.sandboxRuntimeManager,
+        packageManagerService: widget.packageManagerService,
         cockpitRepository: widget.cockpitRepository,
+        appUpdateService: widget.appUpdateService,
       ),
     ];
 
@@ -259,26 +389,26 @@ class _NoklyrShellState extends State<NoklyrShell> {
                 _selectedIndex = index;
               });
             },
-            destinations: const [
+            destinations: [
               NavigationDestination(
-                icon: Icon(Icons.hub_outlined),
-                selectedIcon: Icon(Icons.hub),
-                label: 'Agent',
+                icon: const Icon(Icons.hub_outlined),
+                selectedIcon: const Icon(Icons.hub),
+                label: l10n.navAgent,
               ),
               NavigationDestination(
-                icon: Icon(Icons.folder_outlined),
-                selectedIcon: Icon(Icons.folder),
-                label: 'Workspace',
+                icon: const Icon(Icons.folder_outlined),
+                selectedIcon: const Icon(Icons.folder),
+                label: l10n.navWorkspace,
               ),
               NavigationDestination(
-                icon: Icon(Icons.terminal_outlined),
-                selectedIcon: Icon(Icons.terminal),
-                label: 'Infra',
+                icon: const Icon(Icons.terminal_outlined),
+                selectedIcon: const Icon(Icons.terminal),
+                label: l10n.navInfra,
               ),
               NavigationDestination(
-                icon: Icon(Icons.tune_outlined),
-                selectedIcon: Icon(Icons.tune),
-                label: 'Réglages',
+                icon: const Icon(Icons.tune_outlined),
+                selectedIcon: const Icon(Icons.tune),
+                label: l10n.navSettings,
               ),
             ],
           ),

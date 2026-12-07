@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/ai_gateway_urls.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_controller.dart';
@@ -62,16 +64,21 @@ class AgentEndpointFormFields extends StatelessWidget {
           key: const Key('provider-dropdown'),
           initialValue: preset,
           isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Fournisseur'),
+          decoration: InputDecoration(
+            labelText: context.tr('Fournisseur', 'Provider'),
+          ),
           items: [
             for (final item in AgentProviderPreset.values)
-              DropdownMenuItem(value: item, child: Text(item.label)),
+              DropdownMenuItem(
+                value: item,
+                child: Text(item.localizedLabel(context)),
+              ),
           ],
           onChanged: form.switchProvider,
         ),
         const SizedBox(height: 6),
         Text(
-          preset.helper,
+          preset.localizedHelper(context),
           style: NoklyrTheme.monoStyle(context, fontSize: 10),
         ),
         if (preset == AgentProviderPreset.custom) ...[
@@ -113,8 +120,8 @@ class AgentEndpointFormFields extends StatelessWidget {
                 providerTextField(
                   context,
                   controller: form.label,
-                  label: 'Nom de l’assistant',
-                  validator: requiredField,
+                  label: context.tr('Nom de l’assistant', 'Assistant name'),
+                  validator: (v) => requiredField(v, context: context),
                 ),
                 const SizedBox(height: 12),
                 if (form.isLocal) ...[
@@ -128,9 +135,12 @@ class AgentEndpointFormFields extends StatelessWidget {
                   providerTextField(
                     context,
                     controller: form.model,
-                    label: 'Modèle embarqué',
-                    hint: 'nom du modèle (ex. gemma-4-E2B-it.litertlm)',
-                    validator: requiredModel,
+                    label: context.tr('Modèle embarqué', 'On-device model'),
+                    hint: context.tr(
+                      'nom du modèle (ex. gemma-4-E2B-it.litertlm)',
+                      'model filename (e.g. gemma-4-E2B-it.litertlm)',
+                    ),
+                    validator: (v) => requiredModel(v, context: context),
                   ),
                 ] else
                   ..._remoteFields(context),
@@ -155,15 +165,24 @@ class AgentEndpointFormFields extends StatelessWidget {
                   providerTextField(
                     context,
                     controller: form.systemPrompt,
-                    label: 'Invite système (mise en cache automatique)',
-                    hint: 'Tu es mon assistant d’infrastructure personnel.',
+                    label: context.tr(
+                      'Invite système (mise en cache automatique)',
+                      'System prompt (auto-cached)',
+                    ),
+                    hint: context.tr(
+                      'Tu es mon assistant d’infrastructure personnel.',
+                      'You are my personal infrastructure assistant.',
+                    ),
                     maxLines: 2,
                   ),
                   const SizedBox(height: 12),
                   providerTextField(
                     context,
                     controller: form.maxSteps,
-                    label: 'Limite d’étapes (0 = illimité)',
+                    label: context.tr(
+                      'Limite d’étapes (0 = illimité)',
+                      'Step limit (0 = unlimited)',
+                    ),
                     hint: '0',
                     keyboardType: TextInputType.number,
                   ),
@@ -182,6 +201,9 @@ class AgentEndpointFormFields extends StatelessWidget {
         if (!form.isGateway)
           harnessToolsSection(
             context,
+            enableTools: form.enableTools,
+            isLocal: form.isLocal,
+            onEnableToolsChanged: form.setEnableTools,
             executionMode: form.executionMode,
             toolCallingMode: form.toolCallingMode,
             onExecutionModeChanged: (mode) => form.selectExecutionMode(mode),
@@ -196,7 +218,7 @@ class AgentEndpointFormFields extends StatelessWidget {
             selectedMcpIds: form.mcpIds,
             onToggleMcp: form.toggleMcp,
           ),
-        if (!form.isGateway)
+        if (!form.isGateway && form.enableTools)
           visualPreviewSection(
             context,
             enableVisualPreview: form.enableVisualPreview,
@@ -232,8 +254,11 @@ class AgentEndpointFormFields extends StatelessWidget {
             onPressed: saving ? null : onSave,
             child: Text(
               form.isEditing
-                  ? 'Enregistrer les modifications'
-                  : 'Créer l’assistant',
+                  ? context.tr(
+                      'Enregistrer les modifications',
+                      'Save changes',
+                    )
+                  : context.tr('Créer l’assistant', 'Create assistant'),
             ),
           ),
         ),
@@ -260,9 +285,11 @@ class AgentEndpointFormFields extends StatelessWidget {
         providerTextField(
           context,
           controller: form.url,
-          label: form.isGateway ? 'URL WebSocket' : 'URL de base',
-          hint: preset.urlHint,
-          validator: requiredField,
+          label: form.isGateway
+              ? context.tr('URL WebSocket', 'WebSocket URL')
+              : context.tr('URL de base', 'Base URL'),
+          hint: preset.localizedUrlHint(context),
+          validator: (v) => requiredField(v, context: context),
         ),
       if (preset.showsApiKey) ...[
         const SizedBox(height: 12),
@@ -270,10 +297,19 @@ class AgentEndpointFormFields extends StatelessWidget {
           context,
           controller: form.apiKey,
           label: form.isEditing
-              ? 'Clé API (laisser vide pour conserver)'
-              : 'Clé API / jeton Bearer (chiffré)',
+              ? context.tr(
+                  'Clé API (laisser vide pour conserver)',
+                  'API key (leave blank to keep)',
+                )
+              : context.tr(
+                  'Clé API / jeton Bearer (chiffré)',
+                  'API key / Bearer token (encrypted)',
+                ),
           hint: form.isEditing && form.initialEndpoint?.apiKey != null
-              ? 'Une clé est déjà enregistrée'
+              ? context.tr(
+                  'Une clé est déjà enregistrée',
+                  'A key is already saved',
+                )
               : null,
           obscure: true,
         ),
@@ -288,20 +324,23 @@ class AgentEndpointFormFields extends StatelessWidget {
               controller: form.model,
               label: preset.usesCloudflare
                   ? (form.route == CloudflareRoute.compat
-                        ? 'Modèle (provider/modèle)'
-                        : 'Modèle')
-                  : 'Modèle',
+                        ? context.tr(
+                            'Modèle (provider/modèle)',
+                            'Model (provider/model)',
+                          )
+                        : context.tr('Modèle', 'Model'))
+                  : context.tr('Modèle', 'Model'),
               hint: preset.usesCloudflare
                   ? cloudflareModelHint(form.route)
-                  : preset.modelHint,
-              validator: requiredModel,
+                  : preset.localizedModelHint(context),
+              validator: (v) => requiredModel(v, context: context),
             ),
           ),
           if (preset.supportsModelFetch) ...[
             const SizedBox(width: 8),
             OutlinedButton(
               onPressed: fetching ? null : onFetch,
-              child: Text(fetching ? '…' : 'Lister'),
+              child: Text(fetching ? '…' : context.tr('Lister', 'List')),
             ),
           ],
         ],

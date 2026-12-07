@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
@@ -44,6 +46,20 @@ void main() {
       expect(text, contains('World & Agents'));
       expect(text, isNot(contains('secret')));
       expect(text, isNot(contains('Menu')));
+    });
+
+    test('webScrape returns raw JSON even when content-type is text/html', () async {
+      final client = MockClient((req) async {
+        return http.Response(
+          '{"current_condition":[{"temp_C":"12"}]}',
+          200,
+          headers: {'content-type': 'text/html; charset=utf-8'},
+        );
+      });
+      final web = WebToolsService(httpClient: client);
+      final res = await web.webScrape(url: 'https://wttr.in/?format=j1');
+      expect(res['mode'], 'http');
+      expect(res['content'], contains('"temp_C":"12"'));
     });
   });
 

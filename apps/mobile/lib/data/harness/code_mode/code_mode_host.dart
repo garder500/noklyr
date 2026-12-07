@@ -42,6 +42,7 @@ class CodeModeToolHost implements ContextualToolHost {
 
   @override
   Future<List<HarnessToolDefinition>> catalog(AgentEndpoint endpoint) async {
+    if (!endpoint.enableTools) return const [];
     if (!endpoint.usesCodeMode) return inner.catalog(endpoint);
     return CodeModeCatalog.fixedTools;
   }
@@ -73,7 +74,7 @@ class CodeModeToolHost implements ContextualToolHost {
 
   @override
   Future<String?> systemPromptSuffix(AgentEndpoint endpoint) async {
-    if (!endpoint.usesCodeMode) return null;
+    if (!endpoint.enableTools || !endpoint.usesCodeMode) return null;
     final bindings = await _bindingsFor(endpoint);
     return CodeModeCatalog.buildSystemPromptSuffix(bindings);
   }
@@ -84,6 +85,7 @@ class CodeModeToolHost implements ContextualToolHost {
     HarnessToolDefinition tool,
     Map<String, dynamic> arguments,
   ) async {
+    if (!endpoint.enableTools) return EffectiveToolDecision.deny;
     if (!endpoint.usesCodeMode) {
       return inner.decide(endpoint, tool, arguments);
     }

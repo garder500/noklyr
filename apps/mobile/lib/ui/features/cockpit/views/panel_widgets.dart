@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
 import 'package:noklyr/ui/features/artifacts/views/artifact_viewer_view.dart';
@@ -90,7 +91,10 @@ class DashboardPanelCard extends StatelessWidget {
                 ),
                 if (onRefresh != null)
                   IconButton(
-                    tooltip: 'Actualiser maintenant',
+                    tooltip: context.tr(
+                      'Actualiser maintenant',
+                      'Refresh now',
+                    ),
                     icon: isRefreshing
                         ? const SizedBox(
                             width: 14,
@@ -102,12 +106,15 @@ class DashboardPanelCard extends StatelessWidget {
                   ),
                 if (onEdit != null)
                   IconButton(
-                    tooltip: 'Modifier le panneau',
+                    tooltip: context.tr(
+                      'Modifier le panneau',
+                      'Edit panel',
+                    ),
                     icon: const Icon(Icons.edit_outlined, size: 16),
                     onPressed: onEdit,
                   ),
                 IconButton(
-                  tooltip: 'Retirer le panneau',
+                  tooltip: context.tr('Retirer le panneau', 'Remove panel'),
                   icon: const Icon(Icons.close, size: 16),
                   onPressed: onDelete,
                 ),
@@ -122,8 +129,14 @@ class DashboardPanelCard extends StatelessWidget {
                     const SizedBox(width: 4),
                     Text(
                       lastRefreshed == null
-                          ? 'En direct · en attente'
-                          : 'En direct · maj ${_hhmm(lastRefreshed!)}',
+                          ? context.tr(
+                              'En direct · en attente',
+                              'Live · waiting',
+                            )
+                          : context.tr(
+                              'En direct · maj ${_hhmm(lastRefreshed!)}',
+                              'Live · updated ${_hhmm(lastRefreshed!)}',
+                            ),
                       style: NoklyrTheme.monoStyle(context, fontSize: 9.5),
                     ),
                   ],
@@ -237,7 +250,7 @@ class _ChartBody extends StatelessWidget {
 
     if (points.isEmpty) {
       return Text(
-        'Aucune donnée',
+        context.tr('Aucune donnée', 'No data'),
         style: NoklyrTheme.monoStyle(context, fontSize: 11),
       );
     }
@@ -411,7 +424,10 @@ class _TableBody extends StatelessWidget {
     }
 
     if (rows.isEmpty) {
-      return Text('Aucune ligne', style: NoklyrTheme.monoStyle(context));
+      return Text(
+        context.tr('Aucune ligne', 'No rows'),
+        style: NoklyrTheme.monoStyle(context),
+      );
     }
 
     final width = cols.isNotEmpty
@@ -783,7 +799,7 @@ class _ArtifactBodyState extends State<_ArtifactBody> {
 
     if (_loading && _artifact == null) {
       return Text(
-        'Chargement de $label…',
+        context.tr('Chargement de $label…', 'Loading $label…'),
         style: NoklyrTheme.monoStyle(context, fontSize: 11),
       );
     }
@@ -862,7 +878,7 @@ class _ArtifactBodyState extends State<_ArtifactBody> {
                     await _load();
                   },
                   child: Text(
-                    'Ouvrir',
+                    context.l10n.actionOpen,
                     style: NoklyrTheme.monoStyle(context, fontSize: 10),
                   ),
                 ),
@@ -887,7 +903,10 @@ class _ArtifactBodyState extends State<_ArtifactBody> {
             (_refName.isNotEmpty || _refId.isNotEmpty)) ...[
           const SizedBox(height: 4),
           Text(
-            'Artifact introuvable dans le Vault.',
+            context.tr(
+              'Artifact introuvable dans le Vault.',
+              'Artifact not found in Vault.',
+            ),
             style: NoklyrTheme.monoStyle(context, fontSize: 10),
           ),
         ],
@@ -909,7 +928,7 @@ class _EmptyBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      'Aucune donnée',
+      context.tr('Aucune donnée', 'No data'),
       style: NoklyrTheme.monoStyle(context, fontSize: 11),
     );
   }

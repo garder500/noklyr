@@ -6,6 +6,8 @@ import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/add_node_view.dart';
@@ -141,9 +143,14 @@ class _NodeDetailViewState extends State<NodeDetailView> {
 
   SshNode _effective(SshNode node) => _effectiveNode ?? node;
 
-  String _chainLabel(SshNode node) {
+  String _chainLabel(BuildContext context, SshNode node) {
     final chain = _effective(node).jumpChain;
-    if (chain.isEmpty) return 'Aucune (connexion directe)';
+    if (chain.isEmpty) {
+      return context.tr(
+        'Aucune (connexion directe)',
+        'None (direct connection)',
+      );
+    }
     final byId = {for (final n in widget.nodesViewModel.allNodes) n.id: n};
     return [
       for (var i = 0; i < chain.length; i++)
@@ -151,9 +158,11 @@ class _NodeDetailViewState extends State<NodeDetailView> {
     ].join('  →  ');
   }
 
-  String _proxyLabel(SshNode node) {
+  String _proxyLabel(BuildContext context, SshNode node) {
     final proxy = _effective(node).proxy;
-    if (proxy == null || !proxy.isConfigured) return 'Aucun';
+    if (proxy == null || !proxy.isConfigured) {
+      return context.tr('Aucun', 'None');
+    }
     final auth = proxy.username == null || proxy.username!.isEmpty
         ? ''
         : ' · ${proxy.username}';
@@ -171,6 +180,14 @@ class _NodeDetailViewState extends State<NodeDetailView> {
   }) async {
     final node = _node;
     if (node == null || _probing) return;
+    final notTrustedMsg = context.tr(
+      'Clé hôte non approuvée.',
+      'Host key not trusted.',
+    );
+    final mismatchMsg = context.tr(
+      'Bloqué : empreinte SSH incompatible.',
+      'Blocked: host key mismatch.',
+    );
     setState(() {
       _probing = true;
       _probeError = null;
@@ -217,7 +234,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         return;
       }
       _stopLivePolling();
-      setState(() => _probeError = 'Host key not trusted.');
+      setState(() => _probeError = notTrustedMsg);
     } on HostKeyMismatchException catch (e) {
       if (!mounted) return;
       final ok = await showTofuMismatchDialog(context, e);
@@ -232,7 +249,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         return;
       }
       _stopLivePolling();
-      setState(() => _probeError = 'Blocked: host key mismatch.');
+      setState(() => _probeError = mismatchMsg);
     } catch (e) {
       _stopLivePolling();
       if (mounted) setState(() => _probeError = e.toString());
@@ -271,6 +288,14 @@ class _NodeDetailViewState extends State<NodeDetailView> {
   }) async {
     final node = _node;
     if (node == null) return;
+    final notTrustedMsg = context.tr(
+      'Clé hôte non approuvée.',
+      'Host key not trusted.',
+    );
+    final mismatchMsg = context.tr(
+      'Bloqué : empreinte SSH incompatible.',
+      'Blocked: host key mismatch.',
+    );
 
     if (snippet.confirmBeforeRun && !confirmed) {
       setState(() => _pendingRiskSnippet = snippet);
@@ -319,7 +344,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         );
         return;
       }
-      setState(() => _snippetError = 'Host key not trusted.');
+      setState(() => _snippetError = notTrustedMsg);
     } on HostKeyMismatchException catch (e) {
       if (!mounted) return;
       final ok = await showTofuMismatchDialog(context, e);
@@ -334,7 +359,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         );
         return;
       }
-      setState(() => _snippetError = 'Blocked: host key mismatch.');
+      setState(() => _snippetError = mismatchMsg);
     } catch (e) {
       if (mounted) setState(() => _snippetError = e.toString());
     } finally {
@@ -365,10 +390,14 @@ class _NodeDetailViewState extends State<NodeDetailView> {
         final node = _node;
         if (node == null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Node')),
+            appBar: AppBar(title: Text(context.tr('Nœud', 'Node'))),
             body: SafeArea(
               top: false,
-              child: const Center(child: Text('Node not found')),
+              child: Center(
+                child: Text(
+                  context.tr('Nœud introuvable', 'Node not found'),
+                ),
+              ),
             ),
           );
         }
@@ -395,7 +424,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Modifier le nœud',
+                tooltip: context.tr('Modifier le nœud', 'Edit node'),
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -409,7 +438,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                 icon: const Icon(Icons.edit_outlined, size: 20),
               ),
               IconButton(
-                tooltip: 'Delete node',
+                tooltip: context.tr('Supprimer le nœud', 'Delete node'),
                 onPressed: () async {
                   await widget.sessionManager.closeSession(node.id);
                   await widget.nodesViewModel.deleteNode(node.id);
@@ -432,7 +461,9 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                     child: FilledButton.icon(
                       onPressed: () => _openTerminal(node),
                       icon: const Icon(Icons.terminal, size: 18),
-                      label: const Text('Open Terminal'),
+                      label: Text(
+                        context.tr('Ouvrir le terminal', 'Open Terminal'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -445,7 +476,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Text('Probe'),
+                          : Text(context.tr('Sonder', 'Probe')),
                     ),
                   ),
                 ],
@@ -468,7 +499,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
               Row(
                 children: [
                   Text(
-                    'SNIPPETS (ONE-SHOT)',
+                    context.tr(
+                      'SNIPPETS (EXÉCUTION RAPIDE)',
+                      'SNIPPETS (ONE-SHOT)',
+                    ),
                     style: NoklyrTheme.monoStyle(context, fontSize: 10),
                   ),
                   const Spacer(),
@@ -484,7 +518,9 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: Text(
-                      _showAddSnippet ? 'Close' : '+ Snippet',
+                      _showAddSnippet
+                          ? context.l10n.actionClose
+                          : '+ Snippet',
                       style: NoklyrTheme.monoStyle(context, fontSize: 11)
                           .copyWith(color: cs.onSurface),
                     ),
@@ -502,8 +538,8 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                       children: [
                         TextField(
                           controller: _snipNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Name',
+                          decoration: InputDecoration(
+                            labelText: context.tr('Nom', 'Name'),
                             hintText: 'Logs Caddy',
                             isDense: true,
                           ),
@@ -513,8 +549,8 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                           controller: _snipCmdCtrl,
                           style: NoklyrTheme.monoStyle(context, fontSize: 12)
                               .copyWith(color: cs.onSurface),
-                          decoration: const InputDecoration(
-                            labelText: 'Command',
+                          decoration: InputDecoration(
+                            labelText: context.tr('Commande', 'Command'),
                             hintText: 'journalctl -u caddy -n 20',
                             isDense: true,
                           ),
@@ -524,13 +560,18 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                           spacing: 8,
                           children: [
                             FilterChip(
-                              label: const Text('Global'),
+                              label: Text(context.tr('Global', 'Global')),
                               selected: _snipGlobal,
                               onSelected: (v) =>
                                   setState(() => _snipGlobal = v),
                             ),
                             FilterChip(
-                              label: const Text('Confirm before run'),
+                              label: Text(
+                                context.tr(
+                                  'Confirmer avant exécution',
+                                  'Confirm before run',
+                                ),
+                              ),
                               selected: _snipConfirm,
                               onSelected: (v) =>
                                   setState(() => _snipConfirm = v),
@@ -542,7 +583,9 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                           width: double.infinity,
                           child: FilledButton(
                             onPressed: _addSnippet,
-                            child: const Text('Add Snippet'),
+                            child: Text(
+                              context.tr('Ajouter le snippet', 'Add Snippet'),
+                            ),
                           ),
                         ),
                       ],
@@ -556,9 +599,14 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                 child: Column(
                   children: [
                     if (_snippets.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('No snippets yet.'),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          context.tr(
+                            'Aucun snippet pour le moment.',
+                            'No snippets yet.',
+                          ),
+                        ),
                       ),
                     for (var i = 0; i < _snippets.length; i++) ...[
                       if (i > 0) const Divider(),
@@ -576,12 +624,12 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                             ),
                             if (_snippets[i].isGlobal) ...[
                               const SizedBox(width: 6),
-                              _TagPill(label: 'GLOBAL'),
+                              _TagPill(label: context.tr('GLOBAL', 'GLOBAL')),
                             ],
                             if (_snippets[i].confirmBeforeRun) ...[
                               const SizedBox(width: 6),
                               _TagPill(
-                                label: 'CONFIRM',
+                                label: context.tr('CONFIRMER', 'CONFIRM'),
                                 color: NoklyrTheme.semantic(context).warning,
                               ),
                             ],
@@ -594,7 +642,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         trailing: IconButton(
-                          tooltip: 'Run snippet',
+                          tooltip: context.tr(
+                            'Exécuter le snippet',
+                            'Run snippet',
+                          ),
                           onPressed: _runningSnippet
                               ? null
                               : () => _runSnippet(_snippets[i]),
@@ -623,7 +674,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Confirm sensitive execution?',
+                          context.tr(
+                            'Confirmer l’exécution sensible ?',
+                            'Confirm sensitive execution?',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 11)
                               .copyWith(
                                 color: NoklyrTheme.semantic(context).warning,
@@ -642,7 +696,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                               child: OutlinedButton(
                                 onPressed: () =>
                                     setState(() => _pendingRiskSnippet = null),
-                                child: const Text('Cancel'),
+                                child: Text(context.l10n.actionCancel),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -652,7 +706,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                                   _pendingRiskSnippet!,
                                   confirmed: true,
                                 ),
-                                child: const Text('Execute'),
+                                child: Text(context.tr('Exécuter', 'Execute')),
                               ),
                             ),
                           ],
@@ -694,7 +748,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                               ),
                             ),
                             Text(
-                              'exit ${_lastResult!.exitCode}',
+                              context.tr(
+                                'sortie ${_lastResult!.exitCode}',
+                                'exit ${_lastResult!.exitCode}',
+                              ),
                               style: NoklyrTheme.monoStyle(
                                 context,
                                 fontSize: 10,
@@ -705,7 +762,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Copy output',
+                              tooltip: context.tr(
+                                'Copier la sortie',
+                                'Copy output',
+                              ),
                               icon: const Icon(Icons.copy, size: 16),
                               onPressed: () {
                                 Clipboard.setData(
@@ -739,7 +799,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
 
               // Agent Access (MCP) Section
               Text(
-                'AGENT ACCESS (NOKLYR-MCP)',
+                context.tr(
+                  'ACCÈS AGENT (NOKLYR-MCP)',
+                  'AGENT ACCESS (NOKLYR-MCP)',
+                ),
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
               const SizedBox(height: 8),
@@ -747,9 +810,17 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                 child: Column(
                   children: [
                     SwitchListTile(
-                      title: const Text('Share with noklyr-mcp'),
+                      title: Text(
+                        context.tr(
+                          'Partager avec noklyr-mcp',
+                          'Share with noklyr-mcp',
+                        ),
+                      ),
                       subtitle: Text(
-                        'Opt-in · E2E synced via X25519 (v0.2)',
+                        context.tr(
+                          'Opt-in · synchro E2E via X25519 (v0.2)',
+                          'Opt-in · E2E synced via X25519 (v0.2)',
+                        ),
                         style: NoklyrTheme.monoStyle(context, fontSize: 11),
                       ),
                       value: node.shareWithMcp,
@@ -776,7 +847,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                       ListTile(
                         dense: true,
                         title: Text(
-                          'ssh.exec (write)',
+                          context.tr(
+                            'ssh.exec (écriture)',
+                            'ssh.exec (write)',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 12)
                               .copyWith(color: cs.onSurface),
                         ),
@@ -796,7 +870,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
 
               // SSH Security / TOFU Card
               Text(
-                'SSH SECURITY (TOFU)',
+                context.tr('SÉCURITÉ SSH (TOFU)', 'SSH SECURITY (TOFU)'),
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
               const SizedBox(height: 8),
@@ -809,7 +883,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                       Row(
                         children: [
                           Text(
-                            'Auth: ${node.authKind.label}',
+                            context.tr(
+                              'Auth : ${node.authKind.label}',
+                              'Auth: ${node.authKind.label}',
+                            ),
                             style: NoklyrTheme.monoStyle(context, fontSize: 11)
                                 .copyWith(color: cs.onSurface),
                           ),
@@ -819,14 +896,22 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                               onPressed: () => widget.nodesViewModel.updateNode(
                                 node.copyWith(clearFingerprint: true),
                               ),
-                              child: const Text('Reset TOFU'),
+                              child: Text(
+                                context.tr(
+                                  'Réinitialiser TOFU',
+                                  'Reset TOFU',
+                                ),
+                              ),
                             ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
                         node.hostKeyFingerprint ??
-                            'Not verified yet (will prompt on first connect)',
+                            context.tr(
+                              'Pas encore vérifiée (demandée à la 1ʳᵉ connexion)',
+                              'Not verified yet (will prompt on first connect)',
+                            ),
                         style: NoklyrTheme.monoStyle(context, fontSize: 10),
                       ),
                     ],
@@ -867,7 +952,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
     final rows = <Widget>[
       _ConfigRow(
         label: 'Proxy',
-        value: _proxyLabel(node),
+        value: _proxyLabel(context, node),
         inheritedFrom: inherited(
           !(node.proxy?.isConfigured ?? false) &&
               (proxy?.isConfigured ?? false),
@@ -876,17 +961,17 @@ class _NodeDetailViewState extends State<NodeDetailView> {
             : null,
       ),
       _ConfigRow(
-        label: 'Chaîne de bastions',
-        value: _chainLabel(node),
+        label: context.tr('Chaîne de bastions', 'Jump host chain'),
+        value: _chainLabel(context, node),
         inheritedFrom:
             inherited(node.jumpChain.isEmpty && effective.jumpChain.isNotEmpty)
             ? groupName
             : null,
       ),
       _ConfigRow(
-        label: 'Redirections',
+        label: context.tr('Redirections', 'Port forwards'),
         value: forwards.isEmpty
-            ? 'Aucune'
+            ? context.tr('Aucune', 'None')
             : forwards.map((f) => f.spec).join('\n'),
         mono: true,
         inheritedFrom:
@@ -904,7 +989,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
       _ConfigRow(
         label: 'Keepalive',
         value: effective.keepAliveSeconds <= 0
-            ? 'désactivé'
+            ? context.tr('désactivé', 'disabled')
             : '${effective.keepAliveSeconds} s',
         inheritedFrom:
             inherited(node.keepAliveSeconds != effective.keepAliveSeconds)
@@ -912,9 +997,9 @@ class _NodeDetailViewState extends State<NodeDetailView> {
             : null,
       ),
       _ConfigRow(
-        label: 'Timeout connexion',
+        label: context.tr('Timeout connexion', 'Connection timeout'),
         value: effective.connectTimeoutSeconds <= 0
-            ? 'illimité'
+            ? context.tr('illimité', 'unlimited')
             : '${effective.connectTimeoutSeconds} s',
         inheritedFrom: inherited(
           node.connectTimeoutSeconds != effective.connectTimeoutSeconds,
@@ -924,7 +1009,7 @@ class _NodeDetailViewState extends State<NodeDetailView> {
       ),
       if ((start ?? '').trim().isNotEmpty)
         _ConfigRow(
-          label: 'Démarrage',
+          label: context.tr('Démarrage', 'Startup command'),
           value: start!.trim(),
           mono: true,
           inheritedFrom: inherited((node.startCommand ?? '').trim().isEmpty)
@@ -939,13 +1024,20 @@ class _NodeDetailViewState extends State<NodeDetailView> {
           inheritedFrom: inherited(node.env.isEmpty) ? groupName : null,
         ),
       _ConfigRow(
-        label: 'Agent forwarding',
-        value: effective.agentForwarding ? 'activé' : 'désactivé',
+        label: context.tr(
+          'Transfert d’agent (ForwardAgent)',
+          'Agent forwarding',
+        ),
+        value: effective.agentForwarding
+            ? context.tr('activé', 'enabled')
+            : context.tr('désactivé', 'disabled'),
       ),
       if (effective.authKind == SshAuthKind.keyboardInteractive)
         _ConfigRow(
-          label: '2ᵉ secret (2FA)',
-          value: (extra ?? '').isEmpty ? 'non défini' : 'défini',
+          label: context.tr('2ᵉ secret (2FA)', '2nd secret (2FA)'),
+          value: (extra ?? '').isEmpty
+              ? context.tr('non défini', 'not set')
+              : context.tr('défini', 'set'),
         ),
     ];
 
@@ -966,7 +1058,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Hérité de « $groupName »',
+                      context.tr(
+                        'Hérité de « $groupName »',
+                        'Inherited from "$groupName"',
+                      ),
                       key: const Key('ssh-config-inherited'),
                       style: NoklyrTheme.monoStyle(context, fontSize: 10.5)
                           .copyWith(
@@ -985,7 +1080,10 @@ class _NodeDetailViewState extends State<NodeDetailView> {
             if (groupName == null && node.groupId == null) ...[
               const SizedBox(height: 6),
               Text(
-                'Configuration propre au nœud (aucun groupe).',
+                context.tr(
+                  'Configuration propre au nœud (aucun groupe).',
+                  'Node-specific configuration (no group).',
+                ),
                 style: NoklyrTheme.monoStyle(context, fontSize: 9.5),
               ),
             ],
@@ -1039,7 +1137,10 @@ class _ConfigRow extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    'hérité de $inheritedFrom',
+                    context.tr(
+                      'hérité de $inheritedFrom',
+                      'inherited from $inheritedFrom',
+                    ),
                     style: NoklyrTheme.monoStyle(context, fontSize: 8.5)
                         .copyWith(color: sem.accent),
                   ),
@@ -1101,7 +1202,7 @@ class _PolicyBadge extends StatelessWidget {
       ToolPolicy.deny => sem.danger,
     };
     return Text(
-      '${policy.label} ↻',
+      '${policy.localizedLabel(context.l10n)} ↻',
       style: NoklyrTheme.monoStyle(context, fontSize: 11)
           .copyWith(color: color, fontWeight: FontWeight.w600),
     );

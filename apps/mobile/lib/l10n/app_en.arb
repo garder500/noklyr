@@ -1,0 +1,314 @@
+{
+  "@@locale": "en",
+  "appTitle": "Noklyr",
+  "navAgent": "Agent",
+  "navWorkspace": "Workspace",
+  "navInfra": "Infra",
+  "navSettings": "Settings",
+  "actionCancel": "Cancel",
+  "actionSave": "Save",
+  "actionSaving": "Saving…",
+  "actionSaved": "Saved",
+  "actionDelete": "Delete",
+  "actionConfirm": "Confirm",
+  "actionClose": "Close",
+  "actionAdd": "Add",
+  "actionCreate": "Create",
+  "actionEdit": "Edit",
+  "actionRename": "Rename",
+  "actionRetry": "Retry",
+  "actionRefresh": "Refresh",
+  "actionCopy": "Copy",
+  "actionCopied": "Copied",
+  "actionSearch": "Search",
+  "actionBack": "Back",
+  "actionNext": "Next",
+  "actionFinish": "Finish",
+  "actionSkip": "Skip",
+  "actionOpen": "Open",
+  "actionInstall": "Install",
+  "actionEnable": "Enable",
+  "actionDisable": "Disable",
+  "actionAllow": "Allow",
+  "actionDeny": "Deny",
+  "actionApprove": "Approve",
+  "actionStay": "Stay",
+  "actionDiscard": "Leave without saving",
+  "statusEnabled": "Enabled",
+  "statusDisabled": "Disabled",
+  "statusActive": "Active",
+  "statusActivate": "Activate",
+  "statusOffline": "Offline",
+  "statusUnavailable": "Unavailable",
+  "statusModified": "Modified",
+  "statusConnected": "Connected",
+  "statusLoading": "Loading…",
+  "settingsTitle": "Settings",
+  "settingsSectionAssistants": "Assistants & Connections",
+  "settingsAssistantsTitle": "Assistants",
+  "settingsAssistantsSubtitle": "Providers, models, default assistant",
+  "settingsMcpTitle": "MCP & OAuth Servers",
+  "settingsMcpSubtitle": "Remote servers, tokens & synchronization",
+  "settingsProjectsTitle": "Projects",
+  "settingsProjectsSubtitle": "SSH / S3 / Companion access, MCP, native tools & rules",
+  "settingsSectionData": "Data & Automations",
+  "settingsVaultTitle": "Keys & Secrets",
+  "settingsVaultSubtitle": "SSH keys, MCP peers, business APIs, connectors",
+  "settingsAutomationsTitle": "Automations",
+  "settingsAutomationsSubtitle": "Reminders & background loops (SSH / prompts)",
+  "settingsSectionSystem": "System",
+  "settingsSandboxTitle": "Sandbox Runtimes",
+  "settingsSandboxSubtitle": "Pyodide WASM, offline packages & on-demand install",
+  "settingsAppearanceTitle": "Theme / Appearance",
+  "settingsAppearanceSubtitle": "Dark, light, or system mode",
+  "settingsLanguageTitle": "Language",
+  "settingsLanguageSubtitle": "System, Français, English",
+  "settingsLanguageSystem": "System",
+  "settingsLanguageFrench": "Français",
+  "settingsLanguageEnglish": "English",
+  "settingsAboutTitle": "About / Privacy",
+  "settingsAboutSubtitle": "noklyr.web.app — local-first, zero telemetry",
+  "settingsFooterVault": "Everything is stored locally in the app’s encrypted vault.",
+  "themeModeDark": "Dark (Obsidian)",
+  "themeModeLight": "Light (Gallery)",
+  "themeModeSystem": "Follow system",
+  "assistantsNoEndpointTitle": "No assistant",
+  "assistantsNoEndpointSubtitle": "Add a provider (OpenAI, DeepSeek, Ollama, gateway…) to chat with the agent.",
+  "assistantsNew": "New assistant",
+  "assistantsSetDefault": "Set as default assistant",
+  "assistantsIsDefault": "Default assistant",
+  "onboardingStep": "Step {current} / {total}",
+  "@onboardingStep": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "onboardingStep1Title": "Noklyr, your local-first cockpit",
+  "onboardingStep1Body": "Manage your SSH nodes, S3 buckets, and encrypted secrets on your phone without third-party clouds.",
+  "onboardingStep2Title": "Connect your first assistant",
+  "onboardingStep2Body": "Bring your own key (OpenAI, Anthropic, DeepSeek, Ollama) or run an embedded model offline.",
+  "onboardingStep3Title": "Workspace & Infra",
+  "onboardingStep3Body": "Organize SOUL, Skills, Projects, and Mini-Tools in Workspace, and your servers in Infra.",
+  "codeEditorLint": "Lint",
+  "codeEditorLines": "{count} lines",
+  "@codeEditorLines": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "workspaceTitle": "Workspace",
+  "workspaceSectionWork": "Workspace",
+  "workspaceSectionIdentity": "Identity & Skills",
+  "workspaceSectionMiniTools": "Mini-Tools",
+  "workspaceFilesTitle": "Files",
+  "workspaceFilesSubtitle": "Browse the local workspace (/plans, /skills, …)",
+  "workspaceVfsUnavailable": "VFS unavailable in this context",
+  "workspaceProjectsTitle": "Projects",
+  "workspaceProjectsSubtitle": "Active context, SSH / S3 / Companion access, MCP & tool rules",
+  "workspaceCockpitTitle": "Cockpit",
+  "workspaceCockpitSubtitle": "AI dashboards and charts by project",
+  "workspacePlansTitle": "Plans",
+  "workspacePlansSubtitle": "Markdown plans written by the agent in /plans",
+  "workspaceSoulTitle": "SOUL",
+  "workspaceSoulSubtitle": "Cascade /SOUL.md -> project, assembled preview",
+  "workspaceSkillsTitle": "Skills",
+  "workspaceSkillsSubtitle": "Reusable playbooks /skills/<slug>/SKILL.md",
+  "workspaceExtensionsTitle": "Extensions",
+  "workspaceExtensionsSubtitle": "VFS modules /extensions/<slug>/ (tools, skills, UI)",
+  "workspaceFooterNote": "The workspace lives in the app’s private storage. SSH, S3 & Companion live in the Infra tab.",
+  "agentNoAssistantTitle": "No assistant configured",
+  "agentNoAssistantSubtitle": "Add DeepSeek, Ollama, Anthropic, OpenAI-compatible API, an On-Device Gemma (.task) model, or a Remote Gateway. Link SSH, S3, Web Search, Scripts, and External MCP tools directly on your phone.",
+  "agentAddAssistantButton": "+ Add Assistant",
+  "agentPureChatStatus": "Pure chat · tools disabled",
+  "agentToolsReadyStatus": "{count} tools ready",
+  "@agentToolsReadyStatus": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "composerMessageHint": "Your message",
+  "composerOptionsTitle": "Message options",
+  "composerSectionCapabilities": "Capabilities",
+  "composerToolsEnabled": "Tools enabled",
+  "composerToolsDisabled": "Tools disabled (pure chat)",
+  "composerSectionExecutionMode": "Execution mode",
+  "composerSectionToolMode": "Tool mode",
+  "composerSectionAttachments": "Attachments",
+  "composerAttachmentImage": "Image",
+  "composerAttachmentFile": "File",
+  "composerVoiceStart": "Voice dictation",
+  "composerVoiceStop": "Stop dictation",
+  "composerMcpServers": "MCP Servers",
+  "endpointEnableToolsTitle": "Enable tools",
+  "endpointEnableToolsLocalSub": "Disabled = pure conversation with no tool calls (recommended for small on-device models).",
+  "endpointEnableToolsRemoteSub": "Disabled = pure conversation without tools or MCP.",
+  "projectsTitle": "Projects",
+  "projectsEmptyTitle": "No project",
+  "projectsEmptyBadge": "Access · MCP · Policies",
+  "projectsEmptySubtitle": "Create a project to scope SSH nodes, S3 profiles, MCP servers, and Read / Write / Execute policies for your assistant.",
+  "projectsNewButton": "+ New project",
+  "projectsDeleteTitle": "Delete project?",
+  "projectsIdentity": "Identity",
+  "projectsExecution": "Execution",
+  "projectsAccess": "Access",
+  "projectsMcp": "MCP",
+  "projectsNativeTools": "Native tools",
+  "projectsCategories": "Categories",
+  "projectsRules": "Custom rules",
+  "mcpTitle": "External MCP Servers",
+  "mcpAddServer": "Add MCP Server",
+  "mcpEditServer": "Edit Server",
+  "mcpTestAndDetect": "Test & Detect Tools",
+  "mcpOAuthConnect": "Sign in with OAuth",
+  "mcpOAuthReconnect": "Reconnect",
+  "mcpOAuthDisconnect": "Disconnect",
+  "sandboxOfflinePackages": "Offline Packages",
+  "sandboxInstallPackage": "+ Install package",
+  "extensionsTitle": "Extensions",
+  "extensionsEmptyTitle": "No extension installed",
+  "extensionsEmptySubtitle": "Extensions live in /extensions/<slug>/ with optional tools, skills, and HTML5 UI.",
+  "extensionsImportZip": "Import .zip",
+  "extensionsExportZip": "Export .zip",
+  "sandboxPackagesSection": "Installed Packages (Python & JS)",
+  "sandboxPackagesEmpty": "No offline packages installed yet.",
+  "sandboxPackagesTotalSize": "{count} packages · {sizeMb} MB",
+  "@sandboxPackagesTotalSize": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "sizeMb": { "type": "String" }
+    }
+  },
+  "sandboxPackageEcosystem": "Ecosystem",
+  "sandboxPackageEcosystemPython": "Python (Pyodide)",
+  "sandboxPackageEcosystemJs": "JS / WASM (ESM)",
+  "sandboxPackageSource": "Source",
+  "sandboxPackageSourceAuto": "Registry (Pyodide / PyPI / esm.sh)",
+  "sandboxPackageSourceCustomUrl": "Custom HTTPS URL",
+  "sandboxPackageNameHint": "Package name (e.g. packaging, dayjs)",
+  "sandboxPackageUrlHint": "https://... (.whl/.zip or .js/.mjs/.wasm)",
+  "sandboxPackageSha256Hint": "Expected SHA-256 (optional)",
+  "sandboxPackageTargetPreview": "Target: {registry} ({host}) · {url}",
+  "@sandboxPackageTargetPreview": {
+    "placeholders": {
+      "registry": { "type": "String" },
+      "host": { "type": "String" },
+      "url": { "type": "String" }
+    }
+  },
+  "sandboxPackageRemoveTitle": "Remove package?",
+  "sandboxPackageRemoveConfirm": "Remove {name} from offline sandbox storage?",
+  "@sandboxPackageRemoveConfirm": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "sandboxPackageInstalling": "Installing {name}…",
+  "@sandboxPackageInstalling": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "sandboxPackageInstalled": "Installed {name} ({sizeMb} MB)",
+  "@sandboxPackageInstalled": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "sizeMb": { "type": "String" }
+    }
+  },
+  "sandboxPackageRemoved": "Removed {name}",
+  "@sandboxPackageRemoved": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "sandboxPackageOrigin": "Origin: {origin}",
+  "@sandboxPackageOrigin": {
+    "placeholders": {
+      "origin": { "type": "String" }
+    }
+  },
+  "extensionsMissingDeps": "Missing dependencies: {deps}",
+  "@extensionsMissingDeps": {
+    "placeholders": {
+      "deps": { "type": "String" }
+    }
+  },
+  "extensionsInstallDeps": "Install dependencies",
+  "extensionsInstallingDeps": "Installing dependencies…",
+  "extensionsDepsInstalled": "All dependencies installed for {name}",
+  "@extensionsDepsInstalled": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "extensionsOpenUi": "Open UI",
+  "extensionsOpenCode": "Open code",
+  "extensionsDeleteTitle": "Delete extension?",
+  "extensionsDeleteConfirm": "Delete /extensions/{slug}/ and all its data? This cannot be undone.",
+  "@extensionsDeleteConfirm": {
+    "placeholders": {
+      "slug": { "type": "String" }
+    }
+  },
+  "extensionsImported": "Extension /{slug} imported",
+  "@extensionsImported": {
+    "placeholders": {
+      "slug": { "type": "String" }
+    }
+  },
+  "extensionsExported": "Extension exported",
+  "extensionsExportSavedVfs": "Exported to {path}",
+  "@extensionsExportSavedVfs": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "extensionsToolsCount": "{count} tools",
+  "@extensionsToolsCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "extensionsHasSkill": "SKILL.md",
+  "extensionsHasUi": "HTML5 UI",
+  "extensionsReload": "Reload",
+  "extensionsAiRouting": "AI routing",
+  "extensionsToolConfirmTitle": "Extension requests tool access",
+  "extensionsToolConfirmBody": "Extension \"{extensionName}\" wants to call \"{toolName}\".",
+  "@extensionsToolConfirmBody": {
+    "placeholders": {
+      "extensionName": { "type": "String" },
+      "toolName": { "type": "String" }
+    }
+  },
+  "extensionsToolCategory": "Category: {category}",
+  "@extensionsToolCategory": {
+    "placeholders": {
+      "category": { "type": "String" }
+    }
+  },
+  "extensionsToolProject": "Project: {project}",
+  "@extensionsToolProject": {
+    "placeholders": {
+      "project": { "type": "String" }
+    }
+  },
+  "extensionsUnavailableDesktop": "Extension HTML5 WebView is available on Android.",
+  "appUpdateSectionTitle": "Updates",
+  "appUpdateCurrentVersion": "Installed version: v{version}",
+  "@appUpdateCurrentVersion": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "appUpdateCheckButton": "Check for updates",
+  "appUpdateChecking": "Checking Google Play…",
+  "appUpdateUpToDate": "Noklyr is up to date.",
+  "appUpdateAvailableBanner": "Update available on Google Play",
+  "appUpdateInstallNow": "Update",
+  "appUpdateDownloading": "Downloading update…",
+  "appUpdateReadyBanner": "Update downloaded — restart to install",
+  "appUpdateRestartNow": "Restart",
+  "appUpdateUnavailable": "Automatic updates require installation from Google Play Store."
+}

@@ -6,6 +6,7 @@ import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/domain/models/ssh_quick_import.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -228,12 +229,18 @@ class _AddNodeViewState extends State<AddNodeView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const NoklyrSectionHeader(
-                title: 'Importer une commande SSH ou QR',
+              NoklyrSectionHeader(
+                title: sheetCtx.tr(
+                  'Importer une commande SSH ou QR',
+                  'Import SSH command or QR',
+                ),
               ),
               const SizedBox(height: 4),
               Text(
-                'Collez ssh user@host -p 2222 ou un bloc ~/.ssh/config',
+                sheetCtx.tr(
+                  'Collez ssh user@host -p 2222 ou un bloc ~/.ssh/config',
+                  'Paste ssh user@host -p 2222 or a ~/.ssh/config block',
+                ),
                 style: Theme.of(sheetCtx)
                     .textTheme
                     .bodySmall
@@ -256,6 +263,14 @@ class _AddNodeViewState extends State<AddNodeView> {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () async {
+                        final noQrMsg = sheetCtx.tr(
+                          'Aucun QR code ni texte détecté dans la photo.',
+                          'No QR code or text detected in photo.',
+                        );
+                        final scanErrPrefix = sheetCtx.tr(
+                          'Scan QR / photo impossible',
+                          'QR / photo scan failed',
+                        );
                         final mlKit = MlKitToolsService();
                         await runGuarded(
                           sheetCtx,
@@ -273,22 +288,20 @@ class _AddNodeViewState extends State<AddNodeView> {
                             if (extracted.trim().isEmpty) {
                               if (!sheetCtx.mounted) return;
                               ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Aucun QR code ni texte détecté dans la photo.',
-                                  ),
-                                ),
+                                SnackBar(content: Text(noQrMsg)),
                               );
                               return;
                             }
                             _quickImportCtrl.text = extracted.trim();
                             setSheetState(() {});
                           },
-                          errorPrefix: 'Scan QR / photo impossible',
+                          errorPrefix: scanErrPrefix,
                         );
                       },
                       icon: const Icon(Icons.qr_code_scanner, size: 16),
-                      label: const Text('Scanner QR / Photo'),
+                      label: Text(
+                        sheetCtx.tr('Scanner QR / Photo', 'Scan QR / Photo'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -298,7 +311,7 @@ class _AddNodeViewState extends State<AddNodeView> {
                         _applyQuickImport(_quickImportCtrl.text);
                         Navigator.of(sheetCtx).pop();
                       },
-                      child: const Text('Appliquer'),
+                      child: Text(sheetCtx.tr('Appliquer', 'Apply')),
                     ),
                   ),
                 ],
@@ -352,6 +365,10 @@ class _AddNodeViewState extends State<AddNodeView> {
 
   Future<void> _importPastedPem() async {
     if (_importingPem) return;
+    final pemErrPrefix = context.tr(
+      'Clé PEM invalide ou protégée',
+      'Invalid or encrypted PEM key',
+    );
     setState(() {
       _importingPem = true;
       _keyActionError = null;
@@ -369,7 +386,7 @@ class _AddNodeViewState extends State<AddNodeView> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _keyActionError = 'Clé PEM invalide ou protégée : $e');
+        setState(() => _keyActionError = '$pemErrPrefix : $e');
       }
     } finally {
       if (mounted) setState(() => _importingPem = false);
@@ -395,6 +412,22 @@ class _AddNodeViewState extends State<AddNodeView> {
   /// exposes url/maps/dial/sms/email/whatsapp intents), so Bitwarden cannot be
   /// launched from here: the sheet guides the user and focuses the paste field.
   Future<void> _openBitwardenImportSheet() async {
+    final pasteFirstMsg = context.tr(
+      'Collez d’abord une clé privée.',
+      'Paste a private key first.',
+    );
+    final importedWipedMsg = context.tr(
+      'Clé importée dans le Vault · presse-papiers effacé',
+      'Key imported into Vault · clipboard cleared',
+    );
+    final importedKeptMsg = context.tr(
+      'Clé importée dans le Vault · presse-papiers conservé',
+      'Key imported into Vault · clipboard preserved',
+    );
+    final invalidKeyPrefix = context.tr(
+      'Clé invalide ou protégée',
+      'Invalid or encrypted key',
+    );
     final clip = await Clipboard.getData(Clipboard.kTextPlain);
     if (!mounted) return;
     final clipboardText = (clip?.text ?? '').trim();
@@ -416,7 +449,7 @@ class _AddNodeViewState extends State<AddNodeView> {
     ) async {
       final pem = _pemCtrl.text.trim();
       if (pem.isEmpty) {
-        setSheetState(() => sheetError = 'Collez d’abord une clé privée.');
+        setSheetState(() => sheetError = pasteFirstMsg);
         return;
       }
       setSheetState(() {
@@ -440,19 +473,13 @@ class _AddNodeViewState extends State<AddNodeView> {
         if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              wipe
-                  ? 'Clé importée dans le Vault · presse-papiers effacé'
-                  : 'Clé importée dans le Vault · presse-papiers conservé',
-            ),
-          ),
+          SnackBar(content: Text(wipe ? importedWipedMsg : importedKeptMsg)),
         );
       } catch (e) {
         if (!sheetCtx.mounted) return;
         setSheetState(() {
           busy = false;
-          sheetError = 'Clé invalide ou protégée : $e';
+          sheetError = '$invalidKeyPrefix : $e';
         });
       }
     }
@@ -479,7 +506,10 @@ class _AddNodeViewState extends State<AddNodeView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Importer depuis Bitwarden',
+                          sheetCtx.tr(
+                            'Importer depuis Bitwarden',
+                            'Import from Bitwarden',
+                          ),
                           style: Theme.of(sheetCtx).textTheme.titleMedium,
                         ),
                       ),
@@ -535,9 +565,14 @@ class _AddNodeViewState extends State<AddNodeView> {
                   if (!canImport) ...[
                     const SizedBox(height: 10),
                     Text(
-                      'Ouvrez Bitwarden → l’élément → ⋯ → Copier la clé privée, '
-                      'puis revenez ici. Noklyr ne peut pas lancer Bitwarden '
-                      'automatiquement : le collage reste manuel.',
+                      sheetCtx.tr(
+                        'Ouvrez Bitwarden → l’élément → ⋯ → Copier la clé privée, '
+                        'puis revenez ici. Noklyr ne peut pas lancer Bitwarden '
+                        'automatiquement : le collage reste manuel.',
+                        'Open Bitwarden → item → ⋯ → Copy private key, then '
+                        'return here. Noklyr cannot launch Bitwarden '
+                        'automatically: pasting stays manual.',
+                      ),
                       style: Theme.of(sheetCtx)
                           .textTheme
                           .bodySmall
@@ -553,8 +588,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                     onChanged: (_) => setSheetState(() => sheetError = null),
                     style: NoklyrTheme.monoStyle(sheetCtx, fontSize: 11)
                         .copyWith(color: cs.onSurface),
-                    decoration: const InputDecoration(
-                      labelText: 'Clé privée PEM (OpenSSH / RSA / ECDSA)',
+                    decoration: InputDecoration(
+                      labelText: sheetCtx.tr(
+                        'Clé privée PEM (OpenSSH / RSA / ECDSA)',
+                        'PEM Private Key (OpenSSH / RSA / ECDSA)',
+                      ),
                       hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
                     ),
                   ),
@@ -563,8 +601,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                     controller: _pemPassphraseCtrl,
                     focusNode: passphraseFocus,
                     obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Passphrase (optionnel)',
+                    decoration: InputDecoration(
+                      labelText: sheetCtx.tr(
+                        'Passphrase (optionnel)',
+                        'Passphrase (optional)',
+                      ),
                     ),
                   ),
                   CheckboxListTile(
@@ -576,12 +617,19 @@ class _AddNodeViewState extends State<AddNodeView> {
                         ? null
                         : (v) =>
                             setSheetState(() => clearClipboard = v ?? false),
-                    title: const Text(
-                      'Effacer le presse-papiers après l’import',
+                    title: Text(
+                      sheetCtx.tr(
+                        'Effacer le presse-papiers après l’import',
+                        'Clear clipboard after import',
+                      ),
                     ),
-                    subtitle: const Text(
-                      'Recommandé : la clé privée ne reste pas accessible aux '
-                      'autres applications.',
+                    subtitle: Text(
+                      sheetCtx.tr(
+                        'Recommandé : la clé privée ne reste pas accessible aux '
+                        'autres applications.',
+                        'Recommended: the private key does not stay readable by '
+                        'other apps.',
+                      ),
                     ),
                   ),
                   if (sheetError != null) ...[
@@ -611,7 +659,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                                     ),
                                   )
                                 : const Icon(Icons.vpn_key_rounded, size: 16),
-                            label: Text(busy ? 'Import…' : 'Importer'),
+                            label: Text(
+                              busy
+                                  ? sheetCtx.tr('Import…', 'Importing…')
+                                  : sheetCtx.tr('Importer', 'Import'),
+                            ),
                           ),
                         )
                       else ...[
@@ -623,9 +675,12 @@ class _AddNodeViewState extends State<AddNodeView> {
                                     if (clipboardText.isEmpty) {
                                       pemFocus.requestFocus();
                                       setSheetState(
-                                        () => sheetError =
-                                            'Presse-papiers vide : copiez la clé '
-                                            'dans Bitwarden, puis appuyez sur Coller.',
+                                        () => sheetError = sheetCtx.tr(
+                                          'Presse-papiers vide : copiez la clé '
+                                          'dans Bitwarden, puis appuyez sur Coller.',
+                                          'Clipboard empty: copy the key in '
+                                          'Bitwarden, then tap Paste.',
+                                        ),
                                       );
                                       return;
                                     }
@@ -634,7 +689,7 @@ class _AddNodeViewState extends State<AddNodeView> {
                                     setSheetState(() => sheetError = null);
                                   },
                             icon: const Icon(Icons.content_paste, size: 16),
-                            label: const Text('Coller'),
+                            label: Text(sheetCtx.tr('Coller', 'Paste')),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -645,7 +700,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                                     ? null
                                     : () =>
                                         doImport(sheetCtx, setSheetState),
-                            child: Text(busy ? 'Import…' : 'Importer'),
+                            child: Text(
+                              busy
+                                  ? sheetCtx.tr('Import…', 'Importing…')
+                                  : sheetCtx.tr('Importer', 'Import'),
+                            ),
                           ),
                         ),
                       ],
@@ -662,8 +721,10 @@ class _AddNodeViewState extends State<AddNodeView> {
   Future<void> _installKeyOnServer(String publicKeyOpenSsh) async {
     if (_hostCtrl.text.trim().isEmpty || _userCtrl.text.trim().isEmpty) {
       setState(() {
-        _keyActionError =
-            'Renseignez Hôte et Utilisateur avant d’installer la clé.';
+        _keyActionError = context.tr(
+          'Renseignez Hôte et Utilisateur avant d’installer la clé.',
+          'Fill in Host and User before installing the key.',
+        );
       });
       return;
     }
@@ -672,13 +733,21 @@ class _AddNodeViewState extends State<AddNodeView> {
     final pwd = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Installer la clé sur le serveur'),
+        title: Text(
+          ctx.tr(
+            'Installer la clé sur le serveur',
+            'Install key on server',
+          ),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Mot de passe SSH temporaire pour ${_userCtrl.text.trim()}@${_hostCtrl.text.trim()} (utilisé une seule fois pour ajouter la clé) :',
+              ctx.tr(
+                'Mot de passe SSH temporaire pour ${_userCtrl.text.trim()}@${_hostCtrl.text.trim()} (utilisé une seule fois pour ajouter la clé) :',
+                'Temporary SSH password for ${_userCtrl.text.trim()}@${_hostCtrl.text.trim()} (used once to install the key):',
+              ),
               style: Theme.of(ctx).textTheme.bodySmall,
             ),
             const SizedBox(height: 10),
@@ -686,18 +755,20 @@ class _AddNodeViewState extends State<AddNodeView> {
               controller: tempPwdCtrl,
               obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(labelText: 'Mot de passe SSH'),
+              decoration: InputDecoration(
+                labelText: ctx.tr('Mot de passe SSH', 'SSH password'),
+              ),
             ),
           ],
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(tempPwdCtrl.text),
-            child: const Text('Installer'),
+            child: Text(ctx.l10n.actionInstall),
           ),
         ],
       ),
@@ -715,6 +786,22 @@ class _AddNodeViewState extends State<AddNodeView> {
     required String publicKeyOpenSsh,
     required String temporaryPassword,
   }) async {
+    final installedMsg = context.tr(
+      'Clé publique ajoutée dans ~/.ssh/authorized_keys ! Appuyez sur Tester.',
+      'Public key added to ~/.ssh/authorized_keys! Tap Test.',
+    );
+    final notTrustedMsg = context.tr(
+      'Empreinte SSH non approuvée.',
+      'SSH fingerprint not trusted.',
+    );
+    final mismatchMsg = context.tr(
+      'Bloqué : empreinte SSH différente.',
+      'Blocked: SSH fingerprint mismatch.',
+    );
+    final installErrPrefix = context.tr(
+      'Install clé échouée',
+      'Key install failed',
+    );
     setState(() {
       _testing = true;
       _keyActionError = null;
@@ -746,11 +833,7 @@ class _AddNodeViewState extends State<AddNodeView> {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Clé publique ajoutée dans ~/.ssh/authorized_keys ! Appuyez sur Tester.',
-          ),
-        ),
+        SnackBar(content: Text(installedMsg)),
       );
     } on HostKeyFirstSeenException catch (e) {
       if (!mounted) return;
@@ -768,7 +851,7 @@ class _AddNodeViewState extends State<AddNodeView> {
         );
         return;
       }
-      setState(() => _keyActionError = 'Empreinte SSH non approuvée.');
+      setState(() => _keyActionError = notTrustedMsg);
     } on HostKeyMismatchException catch (e) {
       if (!mounted) return;
       final accept = await showTofuMismatchDialog(context, e);
@@ -785,10 +868,10 @@ class _AddNodeViewState extends State<AddNodeView> {
         );
         return;
       }
-      setState(() => _keyActionError = 'Bloqué : empreinte SSH différente.');
+      setState(() => _keyActionError = mismatchMsg);
     } catch (e) {
       if (mounted) {
-        setState(() => _keyActionError = 'Install clé échouée : $e');
+        setState(() => _keyActionError = '$installErrPrefix : $e');
       }
     } finally {
       if (mounted) setState(() => _testing = false);
@@ -799,8 +882,10 @@ class _AddNodeViewState extends State<AddNodeView> {
     if (!_formKey.currentState!.validate()) return false;
     if (_usePrivateKey && (_selectedKeyId == null || _selectedKeyId!.isEmpty)) {
       setState(() {
-        _keyActionError =
-            'Sélectionnez, générez ou collez une clé privée SSH.';
+        _keyActionError = context.tr(
+          'Sélectionnez, générez ou collez une clé privée SSH.',
+          'Select, generate, or paste an SSH private key.',
+        );
       });
       return false;
     }
@@ -808,7 +893,10 @@ class _AddNodeViewState extends State<AddNodeView> {
         (_jumpHostNodeId == null || _jumpHostNodeId!.isEmpty)) {
       setState(() {
         _showAdvancedNetwork = true;
-        _keyActionError = 'Choisissez un serveur Bastion dans Réseau privé.';
+        _keyActionError = context.tr(
+          'Choisissez un serveur Bastion dans Réseau privé.',
+          'Select a Bastion host under Private Network.',
+        );
       });
       return false;
     }
@@ -963,13 +1051,18 @@ class _AddNodeViewState extends State<AddNodeView> {
           resizeToAvoidBottomInset: true,
           appBar: AppBar(
             title: Text(
-              _isEdit ? 'Modifier le serveur' : 'Nouveau serveur',
+              _isEdit
+                  ? context.tr('Modifier le serveur', 'Edit server')
+                  : context.tr('Nouveau serveur', 'New server'),
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
               IconButton(
                 onPressed: _openQuickImportSheet,
-                tooltip: 'Importer une commande ou un QR',
+                tooltip: context.tr(
+                  'Importer une commande ou un QR',
+                  'Import command or QR',
+                ),
                 icon: const Icon(Icons.qr_code_scanner, size: 20),
               ),
             ],
@@ -994,7 +1087,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.network_check, size: 17),
-                      label: Text(_testing ? 'Test...' : 'Tester'),
+                      label: Text(
+                        _testing
+                            ? context.tr('Test...', 'Testing...')
+                            : context.tr('Tester', 'Test'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1004,7 +1101,12 @@ class _AddNodeViewState extends State<AddNodeView> {
                       onPressed: _saving ? null : _submit,
                       icon: const Icon(Icons.check, size: 17),
                       label: Text(
-                        _isEdit ? 'Enregistrer les modifs' : 'Enregistrer',
+                        _isEdit
+                            ? context.tr(
+                                'Enregistrer les modifs',
+                                'Save changes',
+                              )
+                            : context.l10n.actionSave,
                       ),
                     ),
                   ),
@@ -1025,7 +1127,9 @@ class _AddNodeViewState extends State<AddNodeView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const NoklyrSectionHeader(title: 'Connexion'),
+                        NoklyrSectionHeader(
+                          title: context.tr('Connexion', 'Connection'),
+                        ),
                         const SizedBox(height: 10),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1037,14 +1141,17 @@ class _AddNodeViewState extends State<AddNodeView> {
                                 keyboardType: TextInputType.url,
                                 style: NoklyrTheme.monoStyle(context, fontSize: 13)
                                     .copyWith(color: cs.onSurface),
-                                decoration: const InputDecoration(
-                                  labelText: 'Hôte / IP',
-                                  hintText: '100.64.0.12 ou api.exemple.com',
+                                decoration: InputDecoration(
+                                  labelText: context.tr('Hôte / IP', 'Host / IP'),
+                                  hintText: context.tr(
+                                    '100.64.0.12 ou api.exemple.com',
+                                    '100.64.0.12 or api.example.com',
+                                  ),
                                 ),
                                 onChanged: (_) => setState(() => _diagResult = null),
                                 validator: (v) =>
                                     (v == null || v.trim().isEmpty)
-                                        ? 'Requis'
+                                        ? context.tr('Requis', 'Required')
                                         : null,
                               ),
                             ),
@@ -1059,7 +1166,7 @@ class _AddNodeViewState extends State<AddNodeView> {
                                 validator: (v) {
                                   final p = int.tryParse((v ?? '').trim());
                                   if (p == null || p < 1 || p > 65535) {
-                                    return 'Invalide';
+                                    return context.tr('Invalide', 'Invalid');
                                   }
                                   return null;
                                 },
@@ -1087,7 +1194,10 @@ class _AddNodeViewState extends State<AddNodeView> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'IP privée / Overlay VPN détectée : connexion directe possible si Tailscale/WireGuard est actif, sinon utilisez Réseau privé ci-dessous.',
+                                    context.tr(
+                                      'IP privée / Overlay VPN détectée : connexion directe possible si Tailscale/WireGuard est actif, sinon utilisez Réseau privé ci-dessous.',
+                                      'Private / Overlay VPN IP detected: direct connection works if Tailscale/WireGuard is active, otherwise use Private Network below.',
+                                    ),
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -1107,13 +1217,13 @@ class _AddNodeViewState extends State<AddNodeView> {
                                 controller: _userCtrl,
                                 style: NoklyrTheme.monoStyle(context, fontSize: 13)
                                     .copyWith(color: cs.onSurface),
-                                decoration: const InputDecoration(
-                                  labelText: 'Utilisateur',
+                                decoration: InputDecoration(
+                                  labelText: context.tr('Utilisateur', 'User'),
                                   hintText: 'root / ubuntu / deploy',
                                 ),
                                 validator: (v) =>
                                     (v == null || v.trim().isEmpty)
-                                        ? 'Requis'
+                                        ? context.tr('Requis', 'Required')
                                         : null,
                               ),
                             ),
@@ -1121,9 +1231,15 @@ class _AddNodeViewState extends State<AddNodeView> {
                             Expanded(
                               child: TextFormField(
                                 controller: _labelCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Alias (optionnel)',
-                                  hintText: 'Auto si vide',
+                                decoration: InputDecoration(
+                                  labelText: context.tr(
+                                    'Alias (optionnel)',
+                                    'Alias (optional)',
+                                  ),
+                                  hintText: context.tr(
+                                    'Auto si vide',
+                                    'Auto if empty',
+                                  ),
                                 ),
                               ),
                             ),
@@ -1191,33 +1307,35 @@ class _AddNodeViewState extends State<AddNodeView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const NoklyrSectionHeader(title: 'Authentification'),
+          NoklyrSectionHeader(
+            title: context.tr('Authentification', 'Authentication'),
+          ),
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<_AuthChoice>(
               showSelectedIcon: false,
               expandedInsets: EdgeInsets.zero,
-              segments: const [
+              segments: [
                 ButtonSegment<_AuthChoice>(
                   value: _AuthChoice.key,
-                  icon: Icon(Icons.vpn_key_outlined, size: 16),
+                  icon: const Icon(Icons.vpn_key_outlined, size: 16),
                   label: Text(
-                    'Clé privée',
+                    context.tr('Clé privée', 'Private key'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 ButtonSegment<_AuthChoice>(
                   value: _AuthChoice.password,
-                  icon: Icon(Icons.password, size: 16),
+                  icon: const Icon(Icons.password, size: 16),
                   label: Text(
-                    'Mot de passe',
+                    context.tr('Mot de passe', 'Password'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                ButtonSegment<_AuthChoice>(
+                const ButtonSegment<_AuthChoice>(
                   value: _AuthChoice.keyboardInteractive,
                   icon: Icon(Icons.keyboard_outlined, size: 16),
                   label: Text(
@@ -1239,8 +1357,12 @@ class _AddNodeViewState extends State<AddNodeView> {
           if (_authChoice == _AuthChoice.keyboardInteractive) ...[
             const SizedBox(height: 8),
             Text(
-              'Keyboard-Interactive : mot de passe puis code à usage unique '
-              '(OTP, RADIUS, Duo). Le 2ᵉ secret se règle dans Avancé.',
+              context.tr(
+                'Keyboard-Interactive : mot de passe puis code à usage unique '
+                '(OTP, RADIUS, Duo). Le 2ᵉ secret se règle dans Avancé.',
+                'Keyboard-Interactive: password plus one-time code '
+                '(OTP, RADIUS, Duo). Configure the 2nd secret in Advanced.',
+              ),
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
@@ -1252,8 +1374,8 @@ class _AddNodeViewState extends State<AddNodeView> {
             if (keys.isNotEmpty)
               DropdownButtonFormField<String>(
                 initialValue: _selectedKeyId ?? keys.first.id,
-                decoration: const InputDecoration(
-                  labelText: 'Clé du Vault',
+                decoration: InputDecoration(
+                  labelText: context.tr('Clé du Vault', 'Vault key'),
                 ),
                 items: [
                   for (final k in keys)
@@ -1275,7 +1397,10 @@ class _AddNodeViewState extends State<AddNodeView> {
               )
             else
               Text(
-                'Aucune clé SSH enregistrée : générez une Ed25519 en 1 tap ou collez votre clé PEM.',
+                context.tr(
+                  'Aucune clé SSH enregistrée : générez une Ed25519 en 1 tap ou collez votre clé PEM.',
+                  'No SSH keys saved: generate an Ed25519 key in 1 tap or paste your PEM key.',
+                ),
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall
@@ -1295,21 +1420,30 @@ class _AddNodeViewState extends State<AddNodeView> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.auto_fix_high, size: 15),
-                  label: const Text('Générer Ed25519'),
+                  label: Text(
+                    context.tr('Générer Ed25519', 'Generate Ed25519'),
+                  ),
                 ),
                 OutlinedButton.icon(
                   onPressed: () =>
                       setState(() => _showPastePem = !_showPastePem),
                   icon: const Icon(Icons.content_paste, size: 15),
                   label: Text(
-                    _showPastePem ? 'Fermer import PEM' : 'Coller PEM',
+                    _showPastePem
+                        ? context.tr('Fermer import PEM', 'Close PEM import')
+                        : context.tr('Coller PEM', 'Paste PEM'),
                   ),
                 ),
                 OutlinedButton.icon(
                   onPressed:
                       _importingPem ? null : _openBitwardenImportSheet,
                   icon: const Icon(Icons.shield_outlined, size: 15),
-                  label: const Text('Coller depuis Bitwarden'),
+                  label: Text(
+                    context.tr(
+                      'Coller depuis Bitwarden',
+                      'Paste from Bitwarden',
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1326,7 +1460,10 @@ class _AddNodeViewState extends State<AddNodeView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Clé publique à autoriser sur le serveur',
+                      context.tr(
+                        'Clé publique à autoriser sur le serveur',
+                        'Public key to authorize on the server',
+                      ),
                       style: Theme.of(context)
                           .textTheme
                           .labelSmall
@@ -1358,27 +1495,42 @@ class _AddNodeViewState extends State<AddNodeView> {
                         OutlinedButton.icon(
                           onPressed: () => _copyText(
                             pubKeyPreview,
-                            'Clé publique copiée (~/.ssh/authorized_keys)',
+                            context.tr(
+                              'Clé publique copiée (~/.ssh/authorized_keys)',
+                              'Public key copied (~/.ssh/authorized_keys)',
+                            ),
                           ),
                           icon: const Icon(Icons.copy, size: 14),
-                          label: const Text('Copier la clé'),
+                          label: Text(
+                            context.tr('Copier la clé', 'Copy key'),
+                          ),
                         ),
                         OutlinedButton.icon(
                           onPressed: () => _copyText(
                             SshKeyGenerator.buildOneClickInstallCommand(
                               pubKeyPreview,
                             ),
-                            'Commande 1-clic copiée pour le terminal du serveur',
+                            context.tr(
+                              'Commande 1-clic copiée pour le terminal du serveur',
+                              '1-click command copied for the server terminal',
+                            ),
                           ),
                           icon: const Icon(Icons.terminal, size: 14),
-                          label: const Text('Commande 1-clic'),
+                          label: Text(
+                            context.tr('Commande 1-clic', '1-click command'),
+                          ),
                         ),
                         OutlinedButton.icon(
                           onPressed: _testing
                               ? null
                               : () => _installKeyOnServer(pubKeyPreview),
                           icon: const Icon(Icons.cloud_upload_outlined, size: 14),
-                          label: const Text('Installer sur serveur'),
+                          label: Text(
+                            context.tr(
+                              'Installer sur serveur',
+                              'Install on server',
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1393,8 +1545,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                 maxLines: 4,
                 style: NoklyrTheme.monoStyle(context, fontSize: 11)
                     .copyWith(color: cs.onSurface),
-                decoration: const InputDecoration(
-                  labelText: 'Clé privée PEM (OpenSSH / RSA / ECDSA)',
+                decoration: InputDecoration(
+                  labelText: context.tr(
+                    'Clé privée PEM (OpenSSH / RSA / ECDSA)',
+                    'PEM Private Key (OpenSSH / RSA / ECDSA)',
+                  ),
                   hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
                 ),
               ),
@@ -1405,15 +1560,22 @@ class _AddNodeViewState extends State<AddNodeView> {
                     child: TextField(
                       controller: _pemPassphraseCtrl,
                       obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Passphrase (optionnel)',
+                      decoration: InputDecoration(
+                        labelText: context.tr(
+                          'Passphrase (optionnel)',
+                          'Passphrase (optional)',
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _importingPem ? null : _importPastedPem,
-                    child: Text(_importingPem ? '...' : 'Importer clé'),
+                    child: Text(
+                      _importingPem
+                          ? '...'
+                          : context.tr('Importer clé', 'Import key'),
+                    ),
                   ),
                 ],
               ),
@@ -1424,8 +1586,11 @@ class _AddNodeViewState extends State<AddNodeView> {
               obscureText: _obscurePassword,
               decoration: InputDecoration(
                 labelText: _authChoice == _AuthChoice.keyboardInteractive
-                    ? 'Mot de passe SSH (1ᵉʳ secret)'
-                    : 'Mot de passe SSH',
+                    ? context.tr(
+                        'Mot de passe SSH (1ᵉʳ secret)',
+                        'SSH password (1st secret)',
+                      )
+                    : context.tr('Mot de passe SSH', 'SSH password'),
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword
@@ -1439,7 +1604,10 @@ class _AddNodeViewState extends State<AddNodeView> {
               ),
               validator: (v) {
                 if (!_usePrivateKey && (v == null || v.isEmpty)) {
-                  return 'Requis pour connexion par mot de passe';
+                  return context.tr(
+                    'Requis pour connexion par mot de passe',
+                    'Required for password login',
+                  );
                 }
                 return null;
               },
@@ -1467,7 +1635,9 @@ class _AddNodeViewState extends State<AddNodeView> {
           Row(
             children: [
               NoklyrStatusPill(
-                label: diag.ok ? 'Connexion validée' : 'Échec diagnostic',
+                label: diag.ok
+                    ? context.tr('Connexion validée', 'Connection verified')
+                    : context.tr('Échec diagnostic', 'Diagnostics failed'),
                 tone: diag.ok ? NoklyrTone.success : NoklyrTone.danger,
               ),
               const Spacer(),
@@ -1528,8 +1698,14 @@ class _AddNodeViewState extends State<AddNodeView> {
                 icon: const Icon(Icons.verified_user_outlined, size: 16),
                 label: Text(
                   (diag.mismatchTarget != null || diag.mismatchJump != null)
-                      ? 'Accepter la nouvelle empreinte et re-tester'
-                      : 'Faire confiance à cette empreinte et re-tester',
+                      ? context.tr(
+                          'Accepter la nouvelle empreinte et re-tester',
+                          'Accept new fingerprint and re-test',
+                        )
+                      : context.tr(
+                          'Faire confiance à cette empreinte et re-tester',
+                          'Trust this fingerprint and re-test',
+                        ),
                 ),
               ),
             ),
@@ -1563,7 +1739,10 @@ class _AddNodeViewState extends State<AddNodeView> {
             children: [
               Expanded(
                 child: Text(
-                  'Réseau privé / VPN (Avancé)',
+                  context.tr(
+                    'Réseau privé / VPN (Avancé)',
+                    'Private Network / VPN (Advanced)',
+                  ),
                   style: Theme.of(context)
                       .textTheme
                       .titleSmall
@@ -1579,7 +1758,10 @@ class _AddNodeViewState extends State<AddNodeView> {
             ],
           ),
           subtitle: Text(
-            'Tailscale / WireGuard, Bastion / Jump Host ou Tunnel sortant NAT',
+            context.tr(
+              'Tailscale / WireGuard, Bastion / Jump Host ou Tunnel sortant NAT',
+              'Tailscale / WireGuard, Bastion / Jump Host or outbound NAT Tunnel',
+            ),
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
@@ -1611,12 +1793,18 @@ class _AddNodeViewState extends State<AddNodeView> {
                       ),
                       subtitle: Text(
                         switch (mode) {
-                          SshAccessMode.direct =>
+                          SshAccessMode.direct => context.tr(
                             'Connexion directe ou via VPN actif sur le téléphone (Tailscale, WireGuard, ZeroTier).',
-                          SshAccessMode.bastion =>
+                            'Direct connection or via active phone VPN (Tailscale, WireGuard, ZeroTier).',
+                          ),
+                          SshAccessMode.bastion => context.tr(
                             'Passe par un nœud Bastion SSH existant via forwardLocal natif.',
-                          SshAccessMode.reverseTunnel =>
+                            'Routes through an existing Bastion SSH node via native forwardLocal.',
+                          ),
+                          SshAccessMode.reverseTunnel => context.tr(
                             'Le serveur privé ouvre un tunnel sortant ssh -R vers un port relai.',
+                            'Private server opens an outbound ssh -R tunnel to a relay port.',
+                          ),
                         },
                         style: Theme.of(context)
                             .textTheme
@@ -1631,7 +1819,10 @@ class _AddNodeViewState extends State<AddNodeView> {
               const SizedBox(height: 8),
               if (otherNodes.isEmpty)
                 Text(
-                  'Ajoutez d’abord un premier serveur public/VPN qui servira de Bastion.',
+                  context.tr(
+                    'Ajoutez d’abord un premier serveur public/VPN qui servira de Bastion.',
+                    'First add a public/VPN server to act as the Bastion.',
+                  ),
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
@@ -1642,8 +1833,11 @@ class _AddNodeViewState extends State<AddNodeView> {
                   initialValue: otherNodes.any((n) => n.id == _jumpHostNodeId)
                       ? _jumpHostNodeId
                       : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Nœud Bastion / Jump Host',
+                  decoration: InputDecoration(
+                    labelText: context.tr(
+                      'Nœud Bastion / Jump Host',
+                      'Bastion / Jump Host Node',
+                    ),
                   ),
                   items: [
                     for (final n in otherNodes)
@@ -1664,15 +1858,20 @@ class _AddNodeViewState extends State<AddNodeView> {
               TextFormField(
                 controller: _tunnelPortCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Port du tunnel sur le relai',
+                decoration: InputDecoration(
+                  labelText: context.tr(
+                    'Port du tunnel sur le relai',
+                    'Relay tunnel port',
+                  ),
                   hintText: '2222',
                 ),
                 onChanged: (_) => setState(() {}),
                 validator: (v) {
                   if (_accessMode != SshAccessMode.reverseTunnel) return null;
                   final p = int.tryParse((v ?? '').trim());
-                  if (p == null || p < 1 || p > 65535) return 'Port invalide';
+                  if (p == null || p < 1 || p > 65535) {
+                    return context.tr('Port invalide', 'Invalid port');
+                  }
                   return null;
                 },
               ),
@@ -1681,13 +1880,21 @@ class _AddNodeViewState extends State<AddNodeView> {
                 initialValue: otherNodes.any((n) => n.id == _jumpHostNodeId)
                     ? _jumpHostNodeId
                     : null,
-                decoration: const InputDecoration(
-                  labelText: 'Passer par un nœud Relai SSH (recommandé)',
+                decoration: InputDecoration(
+                  labelText: context.tr(
+                    'Passer par un nœud Relai SSH (recommandé)',
+                    'Route through an SSH Relay node (recommended)',
+                  ),
                 ),
                 items: [
-                  const DropdownMenuItem<String?>(
+                  DropdownMenuItem<String?>(
                     value: null,
-                    child: Text('Connexion directe à Hôte:PortTunnel'),
+                    child: Text(
+                      context.tr(
+                        'Connexion directe à Hôte:PortTunnel',
+                        'Direct connection to Host:TunnelPort',
+                      ),
+                    ),
                   ),
                   for (final n in otherNodes)
                     DropdownMenuItem<String?>(
@@ -1713,8 +1920,11 @@ class _AddNodeViewState extends State<AddNodeView> {
             const SizedBox(height: 12),
             TextFormField(
               controller: _tagsCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Tags (optionnel, séparés par virgule)',
+              decoration: InputDecoration(
+                labelText: context.tr(
+                  'Tags (optionnel, séparés par virgule)',
+                  'Tags (optional, comma-separated)',
+                ),
                 hintText: 'homelab, eu-west',
               ),
             ),
@@ -1752,7 +1962,10 @@ class _AddNodeViewState extends State<AddNodeView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'À lancer sur la machine isolée :',
+            context.tr(
+              'À lancer sur la machine isolée :',
+              'Run on the isolated machine:',
+            ),
             style: Theme.of(context)
                 .textTheme
                 .labelSmall
@@ -1790,9 +2003,17 @@ class _AddNodeViewState extends State<AddNodeView> {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: () => _copyText(selectedText, 'Commande tunnel copiée'),
+              onPressed: () => _copyText(
+                selectedText,
+                context.tr(
+                  'Commande tunnel copiée',
+                  'Tunnel command copied',
+                ),
+              ),
               icon: const Icon(Icons.copy, size: 14),
-              label: const Text('Copier la commande'),
+              label: Text(
+                context.tr('Copier la commande', 'Copy command'),
+              ),
             ),
           ),
         ],

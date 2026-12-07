@@ -10,6 +10,7 @@ import 'package:noklyr/data/services/map/map_routing_service.dart';
 import 'package:noklyr/data/services/map/offline_map_tile_store.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -262,9 +263,12 @@ class _MiniMapViewState extends State<MiniMapView> {
     final step = route.steps[snap.nextStepIndex];
     final dist = snap.distanceToNextStepMeters.round();
     final phrase = dist > 15
-        ? 'Dans $dist mètres, ${step.instruction}'
+        ? context.tr(
+            'Dans $dist mètres, ${step.instruction}',
+            'In $dist meters, ${step.instruction}',
+          )
         : step.instruction;
-    unawaited(widget.mlKit.speak(phrase, locale: 'fr-FR'));
+    unawaited(widget.mlKit.speak(phrase, locale: context.speechLocale));
   }
 
   Future<void> _searchPlace() async {
@@ -280,7 +284,10 @@ class _MiniMapViewState extends State<MiniMapView> {
       if (results.isEmpty) {
         setState(() {
           _searchResults = const [];
-          _error = 'Aucun lieu trouvé pour "$q"';
+          _error = context.tr(
+            'Aucun lieu trouvé pour "$q"',
+            'No place found for "$q"',
+          );
         });
         return;
       }
@@ -309,19 +316,21 @@ class _MiniMapViewState extends State<MiniMapView> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Enregistrer un pin'),
+        title: Text(ctx.tr('Enregistrer un pin', 'Save pin')),
         content: TextField(
           controller: labelCtrl,
-          decoration: const InputDecoration(labelText: 'Nom'),
+          decoration: InputDecoration(
+            labelText: ctx.tr('Nom', 'Name'),
+          ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Enregistrer'),
+            child: Text(ctx.l10n.actionSave),
           ),
         ],
       ),
@@ -342,7 +351,10 @@ class _MiniMapViewState extends State<MiniMapView> {
     final dest = _destinationDraft;
     if (origin == null || dest == null) {
       setState(() {
-        _error = 'Sélectionnez un point de départ et un point d\'arrivée.';
+        _error = context.tr(
+          "Sélectionnez un point de départ et un point d'arrivée.",
+          'Select a starting point and a destination.',
+        );
       });
       return;
     }
@@ -384,19 +396,25 @@ class _MiniMapViewState extends State<MiniMapView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Sauvegarder hors ligne'),
+        title: Text(ctx.tr('Sauvegarder hors ligne', 'Save offline')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
               controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Nom de l\'itinéraire'),
+              decoration: InputDecoration(
+                labelText: ctx.tr("Nom de l'itinéraire", 'Route name'),
+              ),
             ),
             const SizedBox(height: 10),
             Text(
-              'Le tracé, les étapes et les tuiles de carte le long du trajet '
-              'seront téléchargés pour un accès 100 % hors ligne.',
+              ctx.tr(
+                'Le tracé, les étapes et les tuiles de carte le long du trajet '
+                'seront téléchargés pour un accès 100 % hors ligne.',
+                'The path, turn-by-turn steps and map tiles along the route '
+                'will be downloaded for 100% offline access.',
+              ),
               style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5),
             ),
           ],
@@ -404,11 +422,11 @@ class _MiniMapViewState extends State<MiniMapView> {
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Sauvegarder'),
+            child: Text(ctx.tr('Sauvegarder', 'Save')),
           ),
         ],
       ),
@@ -482,8 +500,12 @@ class _MiniMapViewState extends State<MiniMapView> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              '${result.cachedKeys.length}/${planned.length} tuiles téléchargées '
-              '(${result.failedCount} en échec).',
+              context.tr(
+                '${result.cachedKeys.length}/${planned.length} tuiles téléchargées '
+                '(${result.failedCount} en échec).',
+                '${result.cachedKeys.length}/${planned.length} tiles downloaded '
+                '(${result.failedCount} failed).',
+              ),
             ),
           ),
         );
@@ -519,19 +541,19 @@ class _MiniMapViewState extends State<MiniMapView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Renommer l\'itinéraire'),
+        title: Text(ctx.tr("Renommer l'itinéraire", 'Rename route')),
         content: TextField(
           controller: ctrl,
-          decoration: const InputDecoration(labelText: 'Nom'),
+          decoration: InputDecoration(labelText: ctx.tr('Nom', 'Name')),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Valider'),
+            child: Text(ctx.l10n.actionConfirm),
           ),
         ],
       ),
@@ -587,7 +609,12 @@ class _MiniMapViewState extends State<MiniMapView> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Cache de navigation vidé (${formatBytes(freed)} libérés).'),
+        content: Text(
+          context.tr(
+            'Cache de navigation vidé (${formatBytes(freed)} libérés).',
+            'Browse cache cleared (${formatBytes(freed)} freed).',
+          ),
+        ),
       ),
     );
   }
@@ -611,14 +638,18 @@ class _MiniMapViewState extends State<MiniMapView> {
             ListTile(
               dense: true,
               leading: const Icon(Icons.my_location, size: 18),
-              title: const Text('Ma position GPS'),
+              title: Text(ctx.tr('Ma position GPS', 'My GPS location')),
               subtitle: Text(
                 _userLocation != null
                     ? '${_userLocation!.lat.toStringAsFixed(4)}, ${_userLocation!.lng.toStringAsFixed(4)}'
-                    : 'Obtenir la position actuelle',
+                    : ctx.tr(
+                        'Obtenir la position actuelle',
+                        'Get current location',
+                      ),
                 style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
               ),
               onTap: () async {
+                final myPosLabel = ctx.tr('Ma position', 'My location');
                 Navigator.of(ctx).pop();
                 if (_userLocation == null) {
                   await _locateOnce(centerMap: false);
@@ -628,7 +659,7 @@ class _MiniMapViewState extends State<MiniMapView> {
                     MapPoint(
                       lat: _userLocation!.lat,
                       lng: _userLocation!.lng,
-                      label: 'Ma position',
+                      label: myPosLabel,
                     ),
                   );
                 }
@@ -638,7 +669,12 @@ class _MiniMapViewState extends State<MiniMapView> {
               ListTile(
                 dense: true,
                 leading: const Icon(Icons.place_outlined, size: 18),
-                title: const Text('Point sélectionné sur la carte'),
+                title: Text(
+                  ctx.tr(
+                    'Point sélectionné sur la carte',
+                    'Selected map point',
+                  ),
+                ),
                 subtitle: Text(
                   _pickedPoint!.label ??
                       '${_pickedPoint!.lat.toStringAsFixed(4)}, ${_pickedPoint!.lng.toStringAsFixed(4)}',
@@ -650,14 +686,17 @@ class _MiniMapViewState extends State<MiniMapView> {
                     MapPoint(
                       lat: _pickedPoint!.lat,
                       lng: _pickedPoint!.lng,
-                      label: _pickedPoint!.label ?? 'Point carte',
+                      label: _pickedPoint!.label ??
+                          ctx.tr('Point carte', 'Map point'),
                     ),
                   );
                 },
               ),
             if (_pins.isNotEmpty) ...[
               const SizedBox(height: 6),
-              const NoklyrSectionHeader(title: 'Pins enregistrés'),
+              NoklyrSectionHeader(
+                title: ctx.tr('Pins enregistrés', 'Saved pins'),
+              ),
               for (final pin in _pins)
                 ListTile(
                   dense: true,
@@ -711,7 +750,9 @@ class _MiniMapViewState extends State<MiniMapView> {
         title: const Text('Mini-Map'),
         actions: [
           IconButton(
-            tooltip: _trackingGps ? 'Arrêter le suivi GPS' : 'Démarrer le suivi GPS',
+            tooltip: _trackingGps
+                ? context.tr('Arrêter le suivi GPS', 'Stop GPS tracking')
+                : context.tr('Démarrer le suivi GPS', 'Start GPS tracking'),
             onPressed: _toggleGpsTracking,
             icon: Icon(
               _trackingGps ? Icons.navigation : Icons.navigation_outlined,
@@ -720,7 +761,7 @@ class _MiniMapViewState extends State<MiniMapView> {
             ),
           ),
           IconButton(
-            tooltip: 'Ma position',
+            tooltip: context.tr('Ma position', 'My location'),
             onPressed: _locating ? null : () => _locateOnce(centerMap: true),
             icon: _locating
                 ? const SizedBox(
@@ -738,14 +779,21 @@ class _MiniMapViewState extends State<MiniMapView> {
                 _clearBrowseCache();
               }
             },
-            itemBuilder: (_) => const [
+            itemBuilder: (_) => [
               PopupMenuItem(
                 value: 'import_gpx',
-                child: Text('Importer un fichier .gpx'),
+                child: Text(
+                  context.tr('Importer un fichier .gpx', 'Import .gpx file'),
+                ),
               ),
               PopupMenuItem(
                 value: 'clear_browse',
-                child: Text('Vider le cache de navigation'),
+                child: Text(
+                  context.tr(
+                    'Vider le cache de navigation',
+                    'Clear navigation cache',
+                  ),
+                ),
               ),
             ],
           ),
@@ -765,10 +813,13 @@ class _MiniMapViewState extends State<MiniMapView> {
                       controller: _searchCtrl,
                       textInputAction: TextInputAction.search,
                       onSubmitted: (_) => _searchPlace(),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         isDense: true,
-                        hintText: 'Rechercher un lieu, une adresse…',
-                        prefixIcon: Icon(Icons.search, size: 18),
+                        hintText: context.tr(
+                          'Rechercher un lieu, une adresse…',
+                          'Search a place, address…',
+                        ),
+                        prefixIcon: const Icon(Icons.search, size: 18),
                       ),
                     ),
                   ),
@@ -798,7 +849,8 @@ class _MiniMapViewState extends State<MiniMapView> {
                             final selected = _pickedPoint == pt;
                             return ActionChip(
                               label: Text(
-                                pt.label ?? 'Lieu ${i + 1}',
+                                pt.label ??
+                                    context.tr('Lieu ${i + 1}', 'Place ${i + 1}'),
                                 style: const TextStyle(fontSize: 11),
                               ),
                               backgroundColor: selected ? sem.accentMuted : null,
@@ -815,7 +867,10 @@ class _MiniMapViewState extends State<MiniMapView> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.close, size: 16),
-                        tooltip: 'Fermer les résultats',
+                        tooltip: context.tr(
+                          'Fermer les résultats',
+                          'Close results',
+                        ),
                         onPressed: () => setState(() => _searchResults = const []),
                       ),
                     ],
@@ -908,7 +963,10 @@ class _MiniMapViewState extends State<MiniMapView> {
                                 _mapFab(
                                   cs,
                                   icon: Icons.fit_screen,
-                                  tooltip: 'Recentrer sur le trajet',
+                                  tooltip: context.tr(
+                                    'Recentrer sur le trajet',
+                                    'Center on route',
+                                  ),
                                   onTap: () => _fitRoute(_activeRoute!),
                                 ),
                               ],
@@ -918,7 +976,9 @@ class _MiniMapViewState extends State<MiniMapView> {
                                 icon: _darkMap
                                     ? Icons.light_mode_outlined
                                     : Icons.dark_mode_outlined,
-                                tooltip: _darkMap ? 'Carte claire' : 'Carte sombre',
+                                tooltip: _darkMap
+                                    ? context.tr('Carte claire', 'Light map')
+                                    : context.tr('Carte sombre', 'Dark map'),
                                 onTap: () => setState(() => _darkMap = !_darkMap),
                               ),
                             ],
@@ -957,27 +1017,35 @@ class _MiniMapViewState extends State<MiniMapView> {
                       const SizedBox(width: 6),
                       _compactActionButton('+ Pin', _savePickedPin),
                       const SizedBox(width: 4),
-                      _compactActionButton('Départ', () {
-                        setState(() {
-                          _originDraft = MapPoint(
-                            lat: _pickedPoint!.lat,
-                            lng: _pickedPoint!.lng,
-                            label: _pickedPoint!.label ?? 'Départ carte',
-                          );
-                          _tab = _MiniMapTab.planner;
-                        });
-                      }),
+                      _compactActionButton(
+                        context.tr('Départ', 'Start'),
+                        () {
+                          setState(() {
+                            _originDraft = MapPoint(
+                              lat: _pickedPoint!.lat,
+                              lng: _pickedPoint!.lng,
+                              label: _pickedPoint!.label ??
+                                  context.tr('Départ carte', 'Map start'),
+                            );
+                            _tab = _MiniMapTab.planner;
+                          });
+                        },
+                      ),
                       const SizedBox(width: 4),
-                      _compactActionButton('Arrivée', () {
-                        setState(() {
-                          _destinationDraft = MapPoint(
-                            lat: _pickedPoint!.lat,
-                            lng: _pickedPoint!.lng,
-                            label: _pickedPoint!.label ?? 'Arrivée carte',
-                          );
-                          _tab = _MiniMapTab.planner;
-                        });
-                      }),
+                      _compactActionButton(
+                        context.tr('Arrivée', 'Dest'),
+                        () {
+                          setState(() {
+                            _destinationDraft = MapPoint(
+                              lat: _pickedPoint!.lat,
+                              lng: _pickedPoint!.lng,
+                              label: _pickedPoint!.label ??
+                                  context.tr('Arrivée carte', 'Map end'),
+                            );
+                            _tab = _MiniMapTab.planner;
+                          });
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -991,13 +1059,16 @@ class _MiniMapViewState extends State<MiniMapView> {
                   _tabChip(
                     context,
                     tab: _MiniMapTab.offlineRoutes,
-                    label: 'Hors ligne (${_savedRoutes.length})',
+                    label: context.tr(
+                      'Hors ligne (${_savedRoutes.length})',
+                      'Offline (${_savedRoutes.length})',
+                    ),
                   ),
                   const SizedBox(width: 6),
                   _tabChip(
                     context,
                     tab: _MiniMapTab.planner,
-                    label: 'Itinéraire',
+                    label: context.tr('Itinéraire', 'Route'),
                   ),
                   const SizedBox(width: 6),
                   _tabChip(
@@ -1055,8 +1126,14 @@ class _MiniMapViewState extends State<MiniMapView> {
                 children: [
                   Text(
                     snap.isOffRoute
-                        ? 'Hors itinéraire (${formatDistance(snap.distanceFromRouteMeters)})'
-                        : 'Dans ${formatDistance(snap.distanceToNextStepMeters)} · ${step.instruction}',
+                        ? context.tr(
+                            'Hors itinéraire (${formatDistance(snap.distanceFromRouteMeters)})',
+                            'Off route (${formatDistance(snap.distanceFromRouteMeters)})',
+                          )
+                        : context.tr(
+                            'Dans ${formatDistance(snap.distanceToNextStepMeters)} · ${step.instruction}',
+                            'In ${formatDistance(snap.distanceToNextStepMeters)} · ${step.instruction}',
+                          ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -1066,7 +1143,10 @@ class _MiniMapViewState extends State<MiniMapView> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Reste ${formatDistance(snap.remainingMeters)} · ${formatDuration(route.durationSeconds * (1.0 - snap.progressFraction))}',
+                    context.tr(
+                      'Reste ${formatDistance(snap.remainingMeters)} · ${formatDuration(route.durationSeconds * (1.0 - snap.progressFraction))}',
+                      'Left ${formatDistance(snap.remainingMeters)} · ${formatDuration(route.durationSeconds * (1.0 - snap.progressFraction))}',
+                    ),
                     style: NoklyrTheme.monoStyle(context, fontSize: 10),
                   ),
                 ],
@@ -1076,7 +1156,12 @@ class _MiniMapViewState extends State<MiniMapView> {
               iconSize: 18,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              tooltip: _voiceGuidance ? 'Couper guidage vocal' : 'Activer guidage vocal',
+              tooltip: _voiceGuidance
+                  ? context.tr('Couper guidage vocal', 'Mute voice guidance')
+                  : context.tr(
+                      'Activer guidage vocal',
+                      'Enable voice guidance',
+                    ),
               onPressed: () => setState(() => _voiceGuidance = !_voiceGuidance),
               icon: Icon(
                 _voiceGuidance ? Icons.volume_up : Icons.volume_off_outlined,
@@ -1090,12 +1175,13 @@ class _MiniMapViewState extends State<MiniMapView> {
 
     final isOfflineMode = !widget.allowOnlineTiles || !_online;
     final tileSuffix = (route != null && route.tileCount > 0)
-        ? ' · ${route.tileCount} tuiles'
+        ? context.tr(' · ${route.tileCount} tuiles', ' · ${route.tileCount} tiles')
         : '';
     return Align(
       alignment: Alignment.topLeft,
       child: NoklyrStatusPill(
-        label: '${isOfflineMode ? 'HORS LIGNE' : 'EN LIGNE'}$tileSuffix',
+        label:
+            '${isOfflineMode ? context.tr('HORS LIGNE', 'OFFLINE') : context.tr('EN LIGNE', 'ONLINE')}$tileSuffix',
         tone: isOfflineMode ? NoklyrTone.warning : NoklyrTone.success,
         showDot: true,
       ),
@@ -1189,7 +1275,10 @@ class _MiniMapViewState extends State<MiniMapView> {
               children: [
                 Expanded(
                   child: Text(
-                    'Téléchargement des tuiles : $_dlDone / $_dlTotal (${formatBytes(_dlBytes)})',
+                    context.tr(
+                      'Téléchargement des tuiles : $_dlDone / $_dlTotal (${formatBytes(_dlBytes)})',
+                      'Downloading tiles: $_dlDone / $_dlTotal (${formatBytes(_dlBytes)})',
+                    ),
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -1199,7 +1288,10 @@ class _MiniMapViewState extends State<MiniMapView> {
                     minimumSize: Size.zero,
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   ),
-                  child: const Text('Annuler', style: TextStyle(fontSize: 11)),
+                  child: Text(
+                    context.l10n.actionCancel,
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ),
               ],
             ),
@@ -1221,7 +1313,10 @@ class _MiniMapViewState extends State<MiniMapView> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
             child: Text(
-              'Aucun itinéraire hors ligne.\nCalculez un trajet dans l\'onglet Itinéraire puis sauvegardez-le.',
+              context.tr(
+                "Aucun itinéraire hors ligne.\nCalculez un trajet dans l'onglet Itinéraire puis sauvegardez-le.",
+                'No offline routes.\nCompute a route in the Route tab and save it.',
+              ),
               textAlign: TextAlign.center,
               style: NoklyrTheme.monoStyle(context, fontSize: 11),
             ),
@@ -1260,7 +1355,7 @@ class _MiniMapViewState extends State<MiniMapView> {
                         const SizedBox(height: 2),
                         Text(
                           '${formatDistance(r.distanceMeters)} · ${formatDuration(r.durationSeconds)}'
-                          ' · ${r.origin.label ?? 'Départ'} → ${r.destination.label ?? 'Arrivée'}',
+                          ' · ${r.origin.label ?? context.tr('Départ', 'Start')} → ${r.destination.label ?? context.tr('Arrivée', 'Dest')}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: NoklyrTheme.monoStyle(context, fontSize: 10),
@@ -1268,10 +1363,16 @@ class _MiniMapViewState extends State<MiniMapView> {
                         const SizedBox(height: 6),
                         NoklyrStatusPill(
                           label: r.isOfflineMapReady
-                              ? 'Prêt hors ligne · ${r.tileCount} tuiles · ${formatBytes(r.tileBytes)}'
+                              ? context.tr(
+                                  'Prêt hors ligne · ${r.tileCount} tuiles · ${formatBytes(r.tileBytes)}',
+                                  'Offline ready · ${r.tileCount} tiles · ${formatBytes(r.tileBytes)}',
+                                )
                               : (r.tileCount > 0
-                                    ? 'Partiel · ${r.tileCount} tuiles · ${formatBytes(r.tileBytes)}'
-                                    : 'Tracé seul'),
+                                    ? context.tr(
+                                        'Partiel · ${r.tileCount} tuiles · ${formatBytes(r.tileBytes)}',
+                                        'Partial · ${r.tileCount} tiles · ${formatBytes(r.tileBytes)}',
+                                      )
+                                    : context.tr('Tracé seul', 'Path only')),
                           tone: r.isOfflineMapReady
                               ? NoklyrTone.success
                               : (r.tileCount > 0
@@ -1295,26 +1396,52 @@ class _MiniMapViewState extends State<MiniMapView> {
                           final gpx = MapRoutingService.toGpx(r);
                           Clipboard.setData(ClipboardData(text: gpx));
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Trace GPX copiée dans le presse-papiers'),
+                            SnackBar(
+                              content: Text(
+                                context.tr(
+                                  'Trace GPX copiée dans le presse-papiers',
+                                  'GPX trace copied to clipboard',
+                                ),
+                              ),
                             ),
                           );
                         case 'delete':
                           _deleteRoute(r);
                       }
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'steps', child: Text('Voir les étapes')),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'steps',
+                        child: Text(
+                          context.tr('Voir les étapes', 'View steps'),
+                        ),
+                      ),
                       PopupMenuItem(
                         value: 'download',
-                        child: Text('Télécharger / MAJ les tuiles'),
+                        child: Text(
+                          context.tr(
+                            'Télécharger / MAJ les tuiles',
+                            'Download / Update tiles',
+                          ),
+                        ),
                       ),
-                      PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: Text(context.l10n.actionRename),
+                      ),
                       PopupMenuItem(
                         value: 'export_gpx',
-                        child: Text('Exporter GPX (copier)'),
+                        child: Text(
+                          context.tr(
+                            'Exporter GPX (copier)',
+                            'Export GPX (copy)',
+                          ),
+                        ),
                       ),
-                      PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(context.l10n.actionDelete),
+                      ),
                     ],
                   ),
                 ],
@@ -1343,7 +1470,16 @@ class _MiniMapViewState extends State<MiniMapView> {
             for (final mode in MapRouteProfile.values)
               ChoiceChip(
                 avatar: Icon(_profileIcon(mode), size: 15),
-                label: Text(mode.labelFr, style: const TextStyle(fontSize: 11.5)),
+                label: Text(
+                  context.isEnglish
+                      ? switch (mode) {
+                          MapRouteProfile.driving => 'Car',
+                          MapRouteProfile.walking => 'Walk',
+                          MapRouteProfile.cycling => 'Bike',
+                        }
+                      : mode.labelFr,
+                  style: const TextStyle(fontSize: 11.5),
+                ),
                 selected: _profile == mode,
                 onSelected: (_) => setState(() => _profile = mode),
               ),
@@ -1366,9 +1502,16 @@ class _MiniMapViewState extends State<MiniMapView> {
                           badge: 'A',
                           badgeBg: sem.successBg,
                           badgeFg: sem.success,
-                          label: _originDraft?.label ?? 'Choisir le départ…',
+                          label: _originDraft?.label ??
+                              context.tr(
+                                'Choisir le départ…',
+                                'Choose start…',
+                              ),
                           onTap: () => _pickEndpointSheet(
-                            title: 'Point de départ (A)',
+                            title: context.tr(
+                              'Point de départ (A)',
+                              'Starting point (A)',
+                            ),
                             onSelected: (pt) => setState(() => _originDraft = pt),
                           ),
                         ),
@@ -1378,9 +1521,16 @@ class _MiniMapViewState extends State<MiniMapView> {
                           badge: 'B',
                           badgeBg: sem.accentMuted,
                           badgeFg: sem.accent,
-                          label: _destinationDraft?.label ?? 'Choisir l\'arrivée…',
+                          label: _destinationDraft?.label ??
+                              context.tr(
+                                "Choisir l'arrivée…",
+                                'Choose destination…',
+                              ),
                           onTap: () => _pickEndpointSheet(
-                            title: 'Destination (B)',
+                            title: context.tr(
+                              'Destination (B)',
+                              'Destination (B)',
+                            ),
                             onSelected: (pt) =>
                                 setState(() => _destinationDraft = pt),
                           ),
@@ -1389,7 +1539,10 @@ class _MiniMapViewState extends State<MiniMapView> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Inverser départ et arrivée',
+                    tooltip: context.tr(
+                      'Inverser départ et arrivée',
+                      'Swap start and destination',
+                    ),
                     onPressed: () {
                       setState(() {
                         final tmp = _originDraft;
@@ -1414,7 +1567,7 @@ class _MiniMapViewState extends State<MiniMapView> {
                       for (var i = 0; i < _waypointsDraft.length; i++)
                         Chip(
                           label: Text(
-                            '${i + 1}. ${_waypointsDraft[i].label ?? 'Étape'}',
+                            '${i + 1}. ${_waypointsDraft[i].label ?? context.tr('Étape', 'Stop')}',
                             style: const TextStyle(fontSize: 11),
                           ),
                           deleteIcon: const Icon(Icons.close, size: 14),
@@ -1434,7 +1587,7 @@ class _MiniMapViewState extends State<MiniMapView> {
                 children: [
                   OutlinedButton.icon(
                     onPressed: () => _pickEndpointSheet(
-                      title: 'Ajouter une étape',
+                      title: context.tr('Ajouter une étape', 'Add stop'),
                       onSelected: (pt) {
                         setState(() {
                           _waypointsDraft = [..._waypointsDraft, pt];
@@ -1442,7 +1595,10 @@ class _MiniMapViewState extends State<MiniMapView> {
                       },
                     ),
                     icon: const Icon(Icons.add_location_alt_outlined, size: 16),
-                    label: const Text('Étape', style: TextStyle(fontSize: 12)),
+                    label: Text(
+                      context.tr('Étape', 'Stop'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1456,7 +1612,12 @@ class _MiniMapViewState extends State<MiniMapView> {
                             )
                           : const Icon(Icons.directions, size: 17),
                       label: Text(
-                        _computingRoute ? 'Calcul…' : 'Calculer l\'itinéraire',
+                        _computingRoute
+                            ? context.tr('Calcul…', 'Computing…')
+                            : context.tr(
+                                "Calculer l'itinéraire",
+                                'Compute route',
+                              ),
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -1508,8 +1669,14 @@ class _MiniMapViewState extends State<MiniMapView> {
                         icon: const Icon(Icons.download_for_offline_outlined, size: 17),
                         label: Text(
                           route.id.isEmpty
-                              ? 'Sauvegarder hors ligne'
-                              : 'MAJ tuiles hors ligne',
+                              ? context.tr(
+                                  'Sauvegarder hors ligne',
+                                  'Save offline',
+                                )
+                              : context.tr(
+                                  'MAJ tuiles hors ligne',
+                                  'Update offline tiles',
+                                ),
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -1522,7 +1689,12 @@ class _MiniMapViewState extends State<MiniMapView> {
 
           if (route.steps.isNotEmpty) ...[
             const SizedBox(height: 10),
-            NoklyrSectionHeader(title: 'Étapes (${route.steps.length})'),
+            NoklyrSectionHeader(
+              title: context.tr(
+                'Étapes (${route.steps.length})',
+                'Steps (${route.steps.length})',
+              ),
+            ),
             for (var i = 0; i < route.steps.length; i++) ...[
               Container(
                 margin: const EdgeInsets.only(bottom: 5),
@@ -1624,7 +1796,10 @@ class _MiniMapViewState extends State<MiniMapView> {
     if (_pins.isEmpty) {
       return Center(
         child: Text(
-          'Appuyez sur la carte pour enregistrer un pin.',
+          context.tr(
+            'Appuyez sur la carte pour enregistrer un pin.',
+            'Tap the map to save a pin.',
+          ),
           style: NoklyrTheme.monoStyle(context, fontSize: 11),
         ),
       );
@@ -1662,7 +1837,7 @@ class _MiniMapViewState extends State<MiniMapView> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: 'Y aller',
+                  tooltip: context.tr('Y aller', 'Navigate'),
                   icon: const Icon(Icons.directions_outlined, size: 17),
                   onPressed: () {
                     setState(() {
@@ -1670,7 +1845,7 @@ class _MiniMapViewState extends State<MiniMapView> {
                         _originDraft = MapPoint(
                           lat: _userLocation!.lat,
                           lng: _userLocation!.lng,
-                          label: 'Ma position',
+                          label: context.tr('Ma position', 'My location'),
                         );
                       }
                       _destinationDraft = MapPoint(
@@ -1686,19 +1861,29 @@ class _MiniMapViewState extends State<MiniMapView> {
                   },
                 ),
                 IconButton(
-                  tooltip: 'Copier les coordonnées',
+                  tooltip: context.tr(
+                    'Copier les coordonnées',
+                    'Copy coordinates',
+                  ),
                   icon: const Icon(Icons.copy_outlined, size: 16),
                   onPressed: () {
                     Clipboard.setData(
                       ClipboardData(text: '${p.lat}, ${p.lng}'),
                     );
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Coordonnées copiées')),
+                      SnackBar(
+                        content: Text(
+                          context.tr(
+                            'Coordonnées copiées',
+                            'Coordinates copied',
+                          ),
+                        ),
+                      ),
                     );
                   },
                 ),
                 IconButton(
-                  tooltip: 'Supprimer',
+                  tooltip: context.l10n.actionDelete,
                   icon: const Icon(Icons.delete_outline, size: 16),
                   onPressed: () async {
                     await widget.repository.deletePin(p.id);

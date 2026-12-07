@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/companion/companion_peer.dart';
 import 'package:noklyr/data/projects/project_config.dart';
 import 'package:noklyr/data/tools/tool_access.dart';
 import 'package:noklyr/data/tools/tool_rules.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -13,12 +18,14 @@ class ProjectEditorSection extends StatelessWidget {
     required this.title,
     required this.children,
     this.initiallyExpanded = true,
+    this.summary,
     this.trailing,
   });
 
   final String title;
   final List<Widget> children;
   final bool initiallyExpanded;
+  final String? summary;
   final Widget? trailing;
 
   @override
@@ -40,13 +47,32 @@ class ProjectEditorSection extends StatelessWidget {
             initiallyExpanded: initiallyExpanded,
             maintainState: true,
             tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            title: Text(
-              title.toUpperCase(),
-              style: NoklyrTheme.monoStyle(
-                context,
-                fontSize: 10.5,
-              ).copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.7),
+            childrenPadding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+            title: Row(
+              children: [
+                Text(
+                  title.toUpperCase(),
+                  style: NoklyrTheme.monoStyle(
+                    context,
+                    fontSize: 10.5,
+                  ).copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.7),
+                ),
+                if (summary != null && summary!.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      summary!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: NoklyrTheme.monoStyle(
+                        context,
+                        fontSize: 9.5,
+                      ).copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              ],
             ),
             trailing: trailing,
             children: children,
@@ -84,14 +110,14 @@ class ProjectIdentitySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ProjectEditorSection(
-      title: 'Identité',
+      title: context.l10n.projectsIdentity,
       children: [
         TextField(
           key: const Key('project-name-field'),
           controller: nameController,
           onChanged: onNameChanged,
           decoration: InputDecoration(
-            labelText: 'Nom du projet',
+            labelText: context.tr('Nom du projet', 'Project name'),
             errorText: nameError,
           ),
         ),
@@ -103,8 +129,11 @@ class ProjectIdentitySection extends StatelessWidget {
           style: NoklyrTheme.monoStyle(context, fontSize: 12),
           decoration: InputDecoration(
             labelText: 'Slug',
-            hintText: 'mon-projet',
-            helperText: 'Minuscules, chiffres et tirets : [a-z0-9-]+',
+            hintText: context.tr('mon-projet', 'my-project'),
+            helperText: context.tr(
+              'Minuscules, chiffres et tirets : [a-z0-9-]+',
+              'Lowercase letters, digits, and hyphens: [a-z0-9-]+',
+            ),
             errorText: slugError,
           ),
         ),
@@ -114,11 +143,13 @@ class ProjectIdentitySection extends StatelessWidget {
           controller: descriptionController,
           onChanged: (_) => onChanged(),
           maxLines: 2,
-          decoration: const InputDecoration(labelText: 'Description'),
+          decoration: InputDecoration(
+            labelText: context.tr('Description', 'Description'),
+          ),
         ),
         const SizedBox(height: 14),
         Text(
-          'SOUL du projet',
+          context.tr('SOUL du projet', 'Project SOUL'),
           style: NoklyrTheme.monoStyle(context, fontSize: 11),
         ),
         const SizedBox(height: 6),
@@ -129,8 +160,11 @@ class ProjectIdentitySection extends StatelessWidget {
           minLines: 4,
           maxLines: 10,
           style: NoklyrTheme.monoStyle(context, fontSize: 12),
-          decoration: const InputDecoration(
-            hintText: 'Instructions permanentes propres à ce projet…',
+          decoration: InputDecoration(
+            hintText: context.tr(
+              'Instructions permanentes propres à ce projet…',
+              'Permanent instructions scoped to this project…',
+            ),
             alignLabelWithHint: true,
           ),
         ),
@@ -155,20 +189,34 @@ class ProjectExecutionSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final execLabel =
+        executionMode?.localizedLabel(context) ?? context.tr('Défaut', 'Default');
+    final toolLabel =
+        toolMode?.localizedLabel(context) ?? context.tr('Défaut', 'Default');
     return ProjectEditorSection(
-      title: 'Exécution',
+      title: context.l10n.projectsExecution,
+      summary: '$execLabel · $toolLabel',
       children: [
         DropdownButtonFormField<String>(
           initialValue: executionMode?.name ?? '',
           isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Mode d’exécution',
-            helperText: 'Par défaut : le mode de l’assistant s’applique.',
+          decoration: InputDecoration(
+            labelText: context.l10n.composerSectionExecutionMode,
+            helperText: context.tr(
+              'Par défaut : le mode de l’assistant s’applique.',
+              'Default: inherits the assistant setting.',
+            ),
           ),
           items: [
-            const DropdownMenuItem(value: '', child: Text('Par défaut')),
+            DropdownMenuItem(
+              value: '',
+              child: Text(context.tr('Par défaut', 'Default')),
+            ),
             for (final mode in AgentExecutionMode.values)
-              DropdownMenuItem(value: mode.name, child: Text(mode.label)),
+              DropdownMenuItem(
+                value: mode.name,
+                child: Text(mode.localizedLabel(context)),
+              ),
           ],
           onChanged: (value) => onExecutionModeChanged(_modeFrom(value)),
         ),
@@ -176,14 +224,23 @@ class ProjectExecutionSection extends StatelessWidget {
         DropdownButtonFormField<String>(
           initialValue: toolMode?.name ?? '',
           isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Mode d’outils',
-            helperText: 'Par défaut : le mode de l’assistant s’applique.',
+          decoration: InputDecoration(
+            labelText: context.l10n.composerSectionToolMode,
+            helperText: context.tr(
+              'Par défaut : le mode de l’assistant s’applique.',
+              'Default: inherits the assistant setting.',
+            ),
           ),
           items: [
-            const DropdownMenuItem(value: '', child: Text('Par défaut')),
+            DropdownMenuItem(
+              value: '',
+              child: Text(context.tr('Par défaut', 'Default')),
+            ),
             for (final mode in ToolCallingMode.values)
-              DropdownMenuItem(value: mode.name, child: Text(mode.label)),
+              DropdownMenuItem(
+                value: mode.name,
+                child: Text(mode.localizedLabel(context)),
+              ),
           ],
           onChanged: (value) => onToolModeChanged(_toolModeFrom(value)),
         ),
@@ -211,11 +268,13 @@ class ProjectAccessSection extends StatelessWidget {
     super.key,
     required this.nodes,
     required this.profiles,
+    this.pairedPeers = const [],
     required this.selectedNodeIds,
     required this.selectedProfileIds,
     required this.companions,
     required this.onToggleNode,
     required this.onToggleProfile,
+    this.onTogglePeer,
     required this.onCompanionChanged,
     required this.onAddCompanion,
     required this.onRemoveCompanion,
@@ -223,29 +282,39 @@ class ProjectAccessSection extends StatelessWidget {
 
   final List<SshNode> nodes;
   final List<S3Profile> profiles;
+  final List<CompanionPeer> pairedPeers;
   final Set<String> selectedNodeIds;
   final Set<String> selectedProfileIds;
   final List<CompanionScope> companions;
   final ValueChanged<String> onToggleNode;
   final ValueChanged<String> onToggleProfile;
+  final ValueChanged<CompanionPeer>? onTogglePeer;
   final void Function(int index, CompanionScope scope) onCompanionChanged;
   final VoidCallback onAddCompanion;
   final ValueChanged<int> onRemoveCompanion;
 
   @override
   Widget build(BuildContext context) {
+    final summary =
+        '${selectedNodeIds.length} SSH · ${selectedProfileIds.length} S3 · ${companions.length} Comp.';
     return ProjectEditorSection(
-      title: 'Accès',
+      title: context.l10n.projectsAccess,
+      summary: summary,
       initiallyExpanded: false,
       children: [
         Text(
-          'Nœuds SSH',
+          context.tr('Nœuds SSH', 'SSH Nodes'),
           style: NoklyrTheme.monoStyle(context, fontSize: 11),
         ),
         if (nodes.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 6),
-            child: Text('Aucun nœud SSH configuré.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              context.tr(
+                'Aucun nœud SSH configuré.',
+                'No SSH nodes configured.',
+              ),
+            ),
           )
         else
           for (final node in nodes)
@@ -260,13 +329,18 @@ class ProjectAccessSection extends StatelessWidget {
             ),
         const SizedBox(height: 10),
         Text(
-          'Profils S3',
+          context.tr('Profils S3', 'S3 Profiles'),
           style: NoklyrTheme.monoStyle(context, fontSize: 11),
         ),
         if (profiles.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 6),
-            child: Text('Aucun profil S3 configuré.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              context.tr(
+                'Aucun profil S3 configuré.',
+                'No S3 profiles configured.',
+              ),
+            ),
           )
         else
           for (final profile in profiles)
@@ -276,15 +350,39 @@ class ProjectAccessSection extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               value: selectedProfileIds.contains(profile.id),
               title: Text(profile.label),
-              subtitle: Text(profile.bucket.isEmpty ? 'Découverte' : profile.bucket),
+              subtitle: Text(
+                profile.bucket.isEmpty
+                    ? context.tr('Découverte', 'Discovery')
+                    : profile.bucket,
+              ),
               onChanged: (_) => onToggleProfile(profile.id),
             ),
         const SizedBox(height: 10),
+        if (pairedPeers.isNotEmpty && onTogglePeer != null) ...[
+          Text(
+            context.tr(
+              'PCs Companion appairés',
+              'Paired Desktop Companions',
+            ),
+            style: NoklyrTheme.monoStyle(context, fontSize: 11),
+          ),
+          for (final peer in pairedPeers)
+            CheckboxListTile(
+              key: Key('project-companion-peer-${peer.id}'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: companions.any((c) => c.peerId == peer.id),
+              title: Text(peer.label),
+              subtitle: Text('${peer.host}:${peer.port}'),
+              onChanged: (_) => onTogglePeer!(peer),
+            ),
+          const SizedBox(height: 6),
+        ],
         Row(
           children: [
             Expanded(
               child: Text(
-                'Périmètre Companion',
+                context.tr('Périmètre Companion', 'Companion Scopes'),
                 style: NoklyrTheme.monoStyle(context, fontSize: 11),
               ),
             ),
@@ -292,7 +390,7 @@ class ProjectAccessSection extends StatelessWidget {
               key: const Key('project-companion-add'),
               onPressed: onAddCompanion,
               icon: const Icon(Icons.add, size: 15),
-              label: const Text('Ajouter'),
+              label: Text(context.l10n.actionAdd),
             ),
           ],
         ),
@@ -372,14 +470,17 @@ class _CompanionRowState extends State<_CompanionRow> {
                   controller: _peer,
                   onChanged: (_) => _emit(),
                   style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                  decoration: const InputDecoration(
-                    labelText: 'Peer id',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Peer ID', 'Peer ID'),
                     isDense: true,
                   ),
                 ),
               ),
               IconButton(
-                tooltip: 'Retirer ce compagnon',
+                tooltip: context.tr(
+                  'Retirer ce compagnon',
+                  'Remove companion',
+                ),
                 onPressed: widget.onRemove,
                 icon: const Icon(Icons.close, size: 16),
               ),
@@ -390,8 +491,8 @@ class _CompanionRowState extends State<_CompanionRow> {
             controller: _project,
             onChanged: (_) => _emit(),
             style: NoklyrTheme.monoStyle(context, fontSize: 11),
-            decoration: const InputDecoration(
-              labelText: 'Projet',
+            decoration: InputDecoration(
+              labelText: context.tr('Projet', 'Project'),
               isDense: true,
             ),
           ),
@@ -400,8 +501,11 @@ class _CompanionRowState extends State<_CompanionRow> {
             controller: _paths,
             onChanged: (_) => _emit(),
             style: NoklyrTheme.monoStyle(context, fontSize: 11),
-            decoration: const InputDecoration(
-              labelText: 'Chemins (séparés par des virgules)',
+            decoration: InputDecoration(
+              labelText: context.tr(
+                'Chemins (séparés par des virgules)',
+                'Paths (comma-separated)',
+              ),
               isDense: true,
             ),
           ),
@@ -417,53 +521,447 @@ class ProjectMcpSection extends StatelessWidget {
     super.key,
     required this.servers,
     required this.selectedIds,
-    required this.allowlistControllers,
+    required this.selectedToolsByServer,
     required this.onToggle,
-    required this.onAllowlistChanged,
+    required this.onSelectedToolsChanged,
+    this.onDiscoverTools,
+    this.discoveringServerIds = const {},
   });
 
   final List<ExternalMcpServer> servers;
   final Set<String> selectedIds;
-  final Map<String, TextEditingController> allowlistControllers;
+  final Map<String, Set<String>> selectedToolsByServer;
   final ValueChanged<String> onToggle;
-  final ValueChanged<String> onAllowlistChanged;
+  final void Function(String serverId, Set<String> tools)
+  onSelectedToolsChanged;
+  final Future<void> Function(ExternalMcpServer server)? onDiscoverTools;
+  final Set<String> discoveringServerIds;
 
   @override
   Widget build(BuildContext context) {
+    final activeCount = selectedIds.length;
     return ProjectEditorSection(
-      title: 'MCP',
+      title: context.l10n.projectsMcp,
+      summary: context.tr(
+        '$activeCount/${servers.length} actif${activeCount > 1 ? 's' : ''}',
+        '$activeCount/${servers.length} active',
+      ),
       initiallyExpanded: false,
       children: [
         if (servers.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 6),
-            child: Text('Aucun serveur MCP externe configuré.'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              context.tr(
+                'Aucun serveur MCP externe configuré.',
+                'No external MCP servers configured.',
+              ),
+            ),
           )
         else
-          for (final server in servers) ...[
-            CheckboxListTile(
-              key: Key('project-mcp-${server.id}'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              value: selectedIds.contains(server.id),
-              title: Text(server.label),
-              subtitle: Text(server.url, maxLines: 1, overflow: TextOverflow.ellipsis),
-              onChanged: (_) => onToggle(server.id),
+          for (final server in servers)
+            ProjectMcpToolsSelector(
+              server: server,
+              enabled: selectedIds.contains(server.id),
+              selectedTools: selectedToolsByServer[server.id] ?? const {},
+              discovering: discoveringServerIds.contains(server.id),
+              onToggleEnabled: () => onToggle(server.id),
+              onSelectedToolsChanged: (next) =>
+                  onSelectedToolsChanged(server.id, next),
+              onDiscover: onDiscoverTools == null
+                  ? null
+                  : () => onDiscoverTools!(server),
             ),
-            if (selectedIds.contains(server.id))
-              Padding(
-                padding: const EdgeInsets.only(left: 12, bottom: 8),
-                child: TextField(
-                  controller: allowlistControllers[server.id],
-                  onChanged: (value) => onAllowlistChanged(server.id),
-                  style: NoklyrTheme.monoStyle(context, fontSize: 11),
-                  decoration: const InputDecoration(
-                    labelText: 'Outils autorisés (virgules, vide = tous)',
-                    isDense: true,
-                  ),
+      ],
+    );
+  }
+}
+
+/// Visual per-server MCP tool allowlist selector (cached tools + search + manual fallback).
+class ProjectMcpToolsSelector extends StatefulWidget {
+  const ProjectMcpToolsSelector({
+    super.key,
+    required this.server,
+    required this.enabled,
+    required this.selectedTools,
+    required this.onToggleEnabled,
+    required this.onSelectedToolsChanged,
+    this.onDiscover,
+    this.discovering = false,
+  });
+
+  final ExternalMcpServer server;
+  final bool enabled;
+  final Set<String> selectedTools;
+  final VoidCallback onToggleEnabled;
+  final ValueChanged<Set<String>> onSelectedToolsChanged;
+  final VoidCallback? onDiscover;
+  final bool discovering;
+
+  @override
+  State<ProjectMcpToolsSelector> createState() =>
+      _ProjectMcpToolsSelectorState();
+}
+
+class _ProjectMcpToolsSelectorState extends State<ProjectMcpToolsSelector> {
+  final _searchCtrl = TextEditingController();
+  final _manualCtrl = TextEditingController();
+  bool _customMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _customMode = widget.selectedTools.isNotEmpty;
+  }
+
+  @override
+  void didUpdateWidget(covariant ProjectMcpToolsSelector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedTools.isNotEmpty && !_customMode) {
+      _customMode = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _manualCtrl.dispose();
+    super.dispose();
+  }
+
+  List<({String name, String description})> _parsedCachedTools() {
+    try {
+      final decoded = jsonDecode(widget.server.cachedToolsJson);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded.whereType<Map>())
+          if ((item['name']?.toString().trim() ?? '').isNotEmpty)
+            (
+              name: item['name'].toString().trim(),
+              description: item['description']?.toString().trim() ?? '',
+            ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void _addManualTool() {
+    final name = _manualCtrl.text.trim();
+    if (name.isEmpty) return;
+    final next = {...widget.selectedTools, name};
+    _customMode = true;
+    _manualCtrl.clear();
+    widget.onSelectedToolsChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cached = _parsedCachedTools();
+    final cachedNames = {for (final t in cached) t.name};
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filtered = [
+      for (final t in cached)
+        if (query.isEmpty ||
+            t.name.toLowerCase().contains(query) ||
+            t.description.toLowerCase().contains(query))
+          t,
+    ];
+    final extraManual = [
+      for (final t in widget.selectedTools)
+        if (!cachedNames.contains(t)) t,
+    ];
+    final summaryLabel = !_customMode || widget.selectedTools.isEmpty
+        ? context.tr('Tous', 'All')
+        : '${widget.selectedTools.length}/${cached.isEmpty ? widget.selectedTools.length : cached.length}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CheckboxListTile(
+          key: Key('project-mcp-${widget.server.id}'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          value: widget.enabled,
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.server.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-          ],
+              if (widget.enabled) ...[
+                const SizedBox(width: 6),
+                NoklyrStatusPill(label: summaryLabel),
+              ],
+            ],
+          ),
+          subtitle: Text(
+            widget.server.url,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onChanged: (_) => widget.onToggleEnabled(),
+        ),
+        if (widget.enabled)
+          Padding(
+            padding: const EdgeInsets.only(left: 12, bottom: 10),
+            child: Material(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: cs.outline.withValues(alpha: 0.7)),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ChoiceChip(
+                      key: Key('project-mcp-all-${widget.server.id}'),
+                      label: Text(context.tr('Tous les outils', 'All tools')),
+                      selected: !_customMode,
+                      onSelected: (_) {
+                        setState(() => _customMode = false);
+                        widget.onSelectedToolsChanged(const {});
+                      },
+                    ),
+                    ChoiceChip(
+                      key: Key('project-mcp-custom-${widget.server.id}'),
+                      label: Text(context.tr('Sélection', 'Selected')),
+                      selected: _customMode,
+                      onSelected: (_) {
+                        setState(() => _customMode = true);
+                        if (widget.selectedTools.isEmpty && cached.isNotEmpty) {
+                          widget.onSelectedToolsChanged({
+                            for (final t in cached) t.name,
+                          });
+                        }
+                      },
+                    ),
+                    if (widget.onDiscover != null)
+                      OutlinedButton.icon(
+                        key: Key('project-mcp-discover-${widget.server.id}'),
+                        onPressed: widget.discovering ? null : widget.onDiscover,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                        ),
+                        icon: widget.discovering
+                            ? const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.sync, size: 14),
+                        label: Text(
+                          cached.isEmpty
+                              ? context.tr('Découvrir', 'Discover')
+                              : context.tr(
+                                  'Rafraîchir (${cached.length})',
+                                  'Refresh (${cached.length})',
+                                ),
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                      ),
+                  ],
+                ),
+                if (_customMode) ...[
+                  const SizedBox(height: 8),
+                  if (cached.isNotEmpty) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (_) => setState(() {}),
+                            style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                            decoration: InputDecoration(
+                              hintText: context.tr(
+                                'Filtrer les outils…',
+                                'Filter tools…',
+                              ),
+                              isDense: true,
+                              prefixIcon: const Icon(Icons.search, size: 16),
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => widget.onSelectedToolsChanged({
+                            for (final t in cached) t.name,
+                          }),
+                          child: Text(context.tr('Tout', 'All')),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              widget.onSelectedToolsChanged(const {}),
+                          child: Text(context.tr('Aucun', 'None')),
+                        ),
+                      ],
+                    ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final tool in filtered)
+                            CheckboxListTile(
+                              key: Key(
+                                'project-mcp-tool-${widget.server.id}-${tool.name}',
+                              ),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              value: widget.selectedTools.contains(tool.name),
+                              title: Text(
+                                tool.name,
+                                style: NoklyrTheme.monoStyle(
+                                  context,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              subtitle: tool.description.isEmpty
+                                  ? null
+                                  : Text(
+                                      tool.description,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                              onChanged: (checked) {
+                                final next = {...widget.selectedTools};
+                                if (checked == true) {
+                                  next.add(tool.name);
+                                } else {
+                                  next.remove(tool.name);
+                                }
+                                widget.onSelectedToolsChanged(next);
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        context.tr(
+                          'Aucun outil en cache — appuyez sur « Découvrir » ou ajoutez un nom manuellement.',
+                          'No cached tools — tap "Discover" or add a tool name manually.',
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  if (extraManual.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final name in extraManual)
+                          InputChip(
+                            label: Text(
+                              name,
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                            onDeleted: () {
+                              final next = {...widget.selectedTools}
+                                ..remove(name);
+                              widget.onSelectedToolsChanged(next);
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _manualCtrl,
+                          onSubmitted: (_) => _addManualTool(),
+                          style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                          decoration: InputDecoration(
+                            labelText: context.tr(
+                              'Ajouter un nom d’outil',
+                              'Add a tool name',
+                            ),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: context.l10n.actionAdd,
+                        onPressed: _addManualTool,
+                        icon: const Icon(Icons.add_circle_outline, size: 20),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Toggleable native Noklyr tool families (`web`, `ssh`, `s3`, `workspace`, etc.).
+class ProjectNativeToolsSection extends StatelessWidget {
+  const ProjectNativeToolsSection({
+    super.key,
+    required this.disabledGroups,
+    required this.onToggleGroup,
+  });
+
+  final Set<NativeToolGroup> disabledGroups;
+  final void Function(NativeToolGroup group, bool enabled) onToggleGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = NativeToolGroup.values.length;
+    final enabledCount = total - disabledGroups.length;
+    return ProjectEditorSection(
+      title: context.l10n.projectsNativeTools,
+      summary: context.tr(
+        '$enabledCount/$total actifs',
+        '$enabledCount/$total enabled',
+      ),
+      initiallyExpanded: false,
+      children: [
+        for (final group in NativeToolGroup.values)
+          SwitchListTile(
+            key: Key('project-native-${group.name}'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(group.localizedLabel(context)),
+            subtitle: Text(
+              group.localizedDescription(context),
+              style: NoklyrTheme.monoStyle(context, fontSize: 10),
+            ),
+            value: !disabledGroups.contains(group),
+            onChanged: (enabled) => onToggleGroup(group, enabled),
+          ),
       ],
     );
   }
@@ -483,7 +981,7 @@ class ProjectCategoriesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ProjectEditorSection(
-      title: 'Catégories',
+      title: context.l10n.projectsCategories,
       children: [
         for (final category in ToolAccessCategory.values) ...[
           Row(
@@ -493,11 +991,11 @@ class ProjectCategoriesSection extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      category.label,
+                      category.localizedLabel(context),
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     Text(
-                      category.description,
+                      category.localizedDescription(context),
                       style: NoklyrTheme.monoStyle(context, fontSize: 10),
                     ),
                   ],
@@ -507,18 +1005,18 @@ class ProjectCategoriesSection extends StatelessWidget {
               DropdownButton<ToolPolicy>(
                 key: Key('project-policy-${category.name}'),
                 value: policies[category] ?? ToolPolicy.confirm,
-                items: const [
-                  DropdownMenuItem(
+                items: [
+                  const DropdownMenuItem(
                     value: ToolPolicy.auto,
                     child: Text('Auto'),
                   ),
                   DropdownMenuItem(
                     value: ToolPolicy.confirm,
-                    child: Text('Confirmer'),
+                    child: Text(context.l10n.actionConfirm),
                   ),
                   DropdownMenuItem(
                     value: ToolPolicy.deny,
-                    child: Text('Refuser'),
+                    child: Text(context.l10n.actionDeny),
                   ),
                 ],
                 onChanged: (policy) {
@@ -542,12 +1040,14 @@ class ProjectRulesEditor extends StatefulWidget {
     required this.projectId,
     required this.onAdd,
     required this.onRemove,
+    this.suggestions = kKnownToolRuleSuggestions,
   });
 
   final List<ToolRule> rules;
   final String projectId;
   final ValueChanged<ToolRule> onAdd;
   final ValueChanged<String> onRemove;
+  final List<String> suggestions;
 
   @override
   State<ProjectRulesEditor> createState() => _ProjectRulesEditorState();
@@ -555,6 +1055,7 @@ class ProjectRulesEditor extends StatefulWidget {
 
 class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
   final _pattern = TextEditingController();
+  TextEditingController? _ruleFieldCtrl;
   RuleScope _scope = RuleScope.project;
   RuleMatch _match = RuleMatch.tool;
   ToolAccessCategory? _category;
@@ -570,7 +1071,12 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
   void _add() {
     final pattern = _pattern.text.trim();
     if (pattern.isEmpty) {
-      setState(() => _error = 'Le motif est obligatoire.');
+      setState(
+        () => _error = context.tr(
+          'Le motif est obligatoire.',
+          'Pattern is required.',
+        ),
+      );
       return;
     }
     final rule = ToolRule(
@@ -584,6 +1090,7 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
     );
     widget.onAdd(rule);
     _pattern.clear();
+    _ruleFieldCtrl?.clear();
     setState(() {
       _category = null;
       _policy = null;
@@ -594,7 +1101,11 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
   @override
   Widget build(BuildContext context) {
     return ProjectEditorSection(
-      title: 'Règles personnalisées',
+      title: context.l10n.projectsRules,
+      summary: context.tr(
+        '${widget.rules.length} règle${widget.rules.length > 1 ? 's' : ''}',
+        '${widget.rules.length} rule${widget.rules.length == 1 ? '' : 's'}',
+      ),
       initiallyExpanded: false,
       children: [
         for (final rule in widget.rules)
@@ -606,16 +1117,16 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
               rule.pattern,
               style: NoklyrTheme.monoStyle(context, fontSize: 11),
             ),
-            subtitle: Text(_ruleSummary(rule), maxLines: 2),
+            subtitle: Text(_ruleSummary(context, rule), maxLines: 2),
             trailing: IconButton(
-              tooltip: 'Supprimer la règle',
+              tooltip: context.tr('Supprimer la règle', 'Delete rule'),
               onPressed: () => widget.onRemove(rule.id),
               icon: const Icon(Icons.delete_outline, size: 17),
             ),
           ),
         const Divider(height: 18),
         Text(
-          'Nouvelle règle',
+          context.tr('Nouvelle règle', 'New rule'),
           style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
         ),
         const SizedBox(height: 6),
@@ -626,18 +1137,18 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
                 key: const Key('project-rule-scope'),
                 initialValue: _scope,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Portée',
+                decoration: InputDecoration(
+                  labelText: context.tr('Portée', 'Scope'),
                   isDense: true,
                 ),
-                items: const [
+                items: [
                   DropdownMenuItem(
                     value: RuleScope.project,
-                    child: Text('Projet'),
+                    child: Text(context.tr('Projet', 'Project')),
                   ),
                   DropdownMenuItem(
                     value: RuleScope.global,
-                    child: Text('Globale'),
+                    child: Text(context.tr('Globale', 'Global')),
                   ),
                 ],
                 onChanged: (value) =>
@@ -650,23 +1161,26 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
                 key: const Key('project-rule-match'),
                 initialValue: _match,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Correspond à',
+                decoration: InputDecoration(
+                  labelText: context.tr('Correspond à', 'Match on'),
                   isDense: true,
                 ),
-                items: const [
-                  DropdownMenuItem(value: RuleMatch.tool, child: Text('Outil')),
+                items: [
+                  DropdownMenuItem(
+                    value: RuleMatch.tool,
+                    child: Text(context.tr('Outil', 'Tool')),
+                  ),
                   DropdownMenuItem(
                     value: RuleMatch.server,
-                    child: Text('Serveur'),
+                    child: Text(context.tr('Serveur', 'Server')),
                   ),
                   DropdownMenuItem(
                     value: RuleMatch.prefix,
-                    child: Text('Préfixe'),
+                    child: Text(context.tr('Préfixe', 'Prefix')),
                   ),
                   DropdownMenuItem(
                     value: RuleMatch.category,
-                    child: Text('Catégorie'),
+                    child: Text(context.tr('Catégorie', 'Category')),
                   ),
                 ],
                 onChanged: (value) =>
@@ -676,19 +1190,39 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
           ],
         ),
         const SizedBox(height: 8),
-        TextField(
-          key: const Key('project-rule-pattern'),
-          controller: _pattern,
-          onChanged: (_) {
+        Autocomplete<String>(
+          optionsBuilder: (textEditingValue) {
+            final q = textEditingValue.text.trim().toLowerCase();
+            if (q.isEmpty) return widget.suggestions.take(10);
+            return widget.suggestions.where(
+              (s) => s.toLowerCase().contains(q),
+            );
+          },
+          onSelected: (selection) {
+            _pattern.text = selection;
             if (_error != null) setState(() => _error = null);
           },
-          style: NoklyrTheme.monoStyle(context, fontSize: 11),
-          decoration: InputDecoration(
-            labelText: 'Motif',
-            hintText: 'noklyr_ssh_exec, fs_, read…',
-            isDense: true,
-            errorText: _error,
-          ),
+          fieldViewBuilder:
+              (context, fieldController, focusNode, onFieldSubmitted) {
+                _ruleFieldCtrl = fieldController;
+                return TextField(
+                  key: const Key('project-rule-pattern'),
+                  controller: fieldController,
+                  focusNode: focusNode,
+                  onChanged: (val) {
+                    _pattern.text = val;
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  onSubmitted: (_) => onFieldSubmitted(),
+                  style: NoklyrTheme.monoStyle(context, fontSize: 11),
+                  decoration: InputDecoration(
+                    labelText: context.tr('Motif', 'Pattern'),
+                    hintText: 'noklyr_ssh_exec, fs_, read…',
+                    isDense: true,
+                    errorText: _error,
+                  ),
+                );
+              },
         ),
         const SizedBox(height: 8),
         Row(
@@ -698,16 +1232,19 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
                 key: const Key('project-rule-category'),
                 initialValue: _category?.name ?? '',
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Catégorie forcée',
+                decoration: InputDecoration(
+                  labelText: context.tr('Catégorie forcée', 'Force category'),
                   isDense: true,
                 ),
                 items: [
-                  const DropdownMenuItem(value: '', child: Text('Aucune')),
+                  DropdownMenuItem(
+                    value: '',
+                    child: Text(context.tr('Aucune', 'None')),
+                  ),
                   for (final category in ToolAccessCategory.values)
                     DropdownMenuItem(
                       value: category.name,
-                      child: Text(category.label),
+                      child: Text(category.localizedLabel(context)),
                     ),
                 ],
                 onChanged: (value) => setState(
@@ -721,15 +1258,24 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
                 key: const Key('project-rule-policy'),
                 initialValue: _policy?.name ?? '',
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Politique',
+                decoration: InputDecoration(
+                  labelText: context.tr('Politique', 'Policy'),
                   isDense: true,
                 ),
-                items: const [
-                  DropdownMenuItem(value: '', child: Text('Aucune')),
-                  DropdownMenuItem(value: 'auto', child: Text('Auto')),
-                  DropdownMenuItem(value: 'confirm', child: Text('Confirmer')),
-                  DropdownMenuItem(value: 'deny', child: Text('Refuser')),
+                items: [
+                  DropdownMenuItem(
+                    value: '',
+                    child: Text(context.tr('Aucune', 'None')),
+                  ),
+                  const DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                  DropdownMenuItem(
+                    value: 'confirm',
+                    child: Text(context.l10n.actionConfirm),
+                  ),
+                  DropdownMenuItem(
+                    value: 'deny',
+                    child: Text(context.l10n.actionDeny),
+                  ),
                 ],
                 onChanged: (value) => setState(() => _policy = _policyFrom(value)),
               ),
@@ -743,7 +1289,7 @@ class _ProjectRulesEditorState extends State<ProjectRulesEditor> {
             key: const Key('project-rule-add'),
             onPressed: _add,
             icon: const Icon(Icons.add, size: 15),
-            label: const Text('Ajouter la règle'),
+            label: Text(context.tr('Ajouter la règle', 'Add rule')),
           ),
         ),
       ],
@@ -758,16 +1304,18 @@ ToolPolicy? _policyFrom(String? raw) {
   return null;
 }
 
-String _ruleSummary(ToolRule rule) {
-  final scope = rule.scope == RuleScope.project ? 'Projet' : 'Globale';
+String _ruleSummary(BuildContext context, ToolRule rule) {
+  final scope = rule.scope == RuleScope.project
+      ? context.tr('Projet', 'Project')
+      : context.tr('Globale', 'Global');
   final match = switch (rule.match) {
-    RuleMatch.tool => 'outil',
-    RuleMatch.server => 'serveur',
-    RuleMatch.prefix => 'préfixe',
-    RuleMatch.category => 'catégorie',
+    RuleMatch.tool => context.tr('outil', 'tool'),
+    RuleMatch.server => context.tr('serveur', 'server'),
+    RuleMatch.prefix => context.tr('préfixe', 'prefix'),
+    RuleMatch.category => context.tr('catégorie', 'category'),
   };
   final outcome = [
-    if (rule.category != null) '→ ${rule.category!.label}',
+    if (rule.category != null) '→ ${rule.category!.localizedLabel(context)}',
     if (rule.policy != null) '⇒ ${rule.policy!.name}',
   ].join(' ');
   return '$scope · $match « ${rule.pattern} » $outcome';

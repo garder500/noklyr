@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -49,7 +50,10 @@ class NodeMetricsDashboard extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'METRICS (AGENTLESS SSH)',
+                context.tr(
+                  'MÉTRIQUES (SSH SANS AGENT)',
+                  'METRICS (AGENTLESS SSH)',
+                ),
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
             ),
@@ -61,7 +65,9 @@ class NodeMetricsDashboard extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             NoklyrStatusPill(
-              label: isLive ? 'Live 5s' : 'Démarrer le live',
+              label: isLive
+                  ? 'Live 5s'
+                  : context.tr('Démarrer le live', 'Start live'),
               tone: isLive ? NoklyrTone.accent : NoklyrTone.neutral,
               showDot: isLive,
               icon: isLive ? null : Icons.play_arrow_rounded,
@@ -102,7 +108,7 @@ class NodeMetricsDashboard extends StatelessWidget {
                           ? '—'
                           : (metrics.cpuCores > 0
                               ? '${metrics.cpuCores} vCPU'
-                              : 'load ${metrics.loadAvg}'),
+                              : '${context.tr('charge', 'load')} ${metrics.loadAvg}'),
                       baseColor: sem.accent,
                     ),
                   ),
@@ -118,7 +124,7 @@ class NodeMetricsDashboard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _RadialMetricGauge(
-                      label: 'DISK /',
+                      label: context.tr('DISQUE /', 'DISK /'),
                       percent: metrics?.diskUsedPercent,
                       sublabel: metrics?.diskSummary ?? '—',
                       baseColor: sem.info,
@@ -138,8 +144,14 @@ class NodeMetricsDashboard extends StatelessWidget {
                     ),
                     child: Text(
                       isProbing
-                          ? 'Collecte SSH en cours...'
-                          : 'Appuyez sur Probe ou Live 5s pour afficher les graphiques serveur',
+                          ? context.tr(
+                              'Collecte SSH en cours...',
+                              'Collecting SSH metrics...',
+                            )
+                          : context.tr(
+                              'Appuyez sur Sonder ou Live 5s pour afficher les graphiques serveur',
+                              'Tap Probe or Live 5s to display server charts',
+                            ),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
@@ -348,7 +360,7 @@ class _LoadAverageSection extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'LOAD AVERAGE',
+                context.tr('CHARGE MOYENNE', 'LOAD AVERAGE'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
@@ -561,7 +573,7 @@ class _LiveHistorySection extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'HISTORIQUE LIVE',
+                context.tr('HISTORIQUE LIVE', 'LIVE HISTORY'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
@@ -766,7 +778,10 @@ class _SystemFooterStrip extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'Uptime : ${metrics.uptime}',
+                context.tr(
+                  'Disponibilité : ${metrics.uptime}',
+                  'Uptime: ${metrics.uptime}',
+                ),
                 style: NoklyrTheme.monoStyle(context, fontSize: 11)
                     .copyWith(color: cs.onSurface),
               ),

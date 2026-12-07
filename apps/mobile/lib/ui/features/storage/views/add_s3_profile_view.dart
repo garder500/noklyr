@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/storage/view_models/storage_view_model.dart';
 
@@ -89,6 +90,10 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
 
   Future<void> _testAndDiscover() async {
     if (!_formKey.currentState!.validate()) return;
+    final restrictedHint = context.tr(
+      '\nAstuce : cette clé IAM semble restreinte à un bucket précis. Saisissez le nom du bucket ci-dessus.',
+      '\nTip: this IAM key appears restricted to a specific bucket. Enter the bucket name above.',
+    );
     setState(() {
       _testing = true;
       _testError = null;
@@ -109,7 +114,7 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
       if (!mounted) return;
       final raw = e.toString();
       final hint = raw.contains('403') || raw.contains('AccessDenied')
-          ? '\nAstuce : cette clé IAM semble restreinte à un bucket précis. Saisissez le nom du bucket ci-dessus.'
+          ? restrictedHint
           : '';
       setState(() => _testError = '$raw$hint');
     } finally {
@@ -172,7 +177,9 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _isEditing ? 'Modifier le compte S3' : 'Nouveau compte S3',
+          _isEditing
+              ? context.tr('Modifier le compte S3', 'Edit S3 Account')
+              : context.tr('Nouveau compte S3', 'New S3 Account'),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
@@ -180,7 +187,7 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
               onPressed: _saving ? null : _submit,
-              child: const Text('Save'),
+              child: Text(context.l10n.actionSave),
             ),
           ),
         ],
@@ -193,7 +200,7 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
               Text(
-                'PROVIDER PRESET',
+                context.tr('PRÉRÉGLAGE FOURNISSEUR', 'PROVIDER PRESET'),
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
               const SizedBox(height: 8),
@@ -227,8 +234,11 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                     children: [
                       TextFormField(
                         controller: _labelCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Label (optionnel)',
+                        decoration: InputDecoration(
+                          labelText: context.tr(
+                            'Label (optionnel)',
+                            'Label (optional)',
+                          ),
                           hintText: 'r2-prod / minio-homelab',
                         ),
                       ),
@@ -238,11 +248,12 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                         style: NoklyrTheme.monoStyle(context, fontSize: 12)
                             .copyWith(color: cs.onSurface),
                         decoration: InputDecoration(
-                          labelText: 'Endpoint URL',
+                          labelText: context.tr('URL Endpoint', 'Endpoint URL'),
                           hintText: _provider.endpointHint,
                         ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? context.tr('Requis', 'Required')
+                            : null,
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -254,9 +265,15 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                               onChanged: (_) => setState(() {}),
                               style: NoklyrTheme.monoStyle(context, fontSize: 12)
                                   .copyWith(color: cs.onSurface),
-                              decoration: const InputDecoration(
-                                labelText: 'Bucket (optionnel — vide = discovery)',
-                                hintText: 'Laisser vide pour découvrir',
+                              decoration: InputDecoration(
+                                labelText: context.tr(
+                                  'Bucket (optionnel — vide = discovery)',
+                                  'Bucket (optional — empty = discovery)',
+                                ),
+                                hintText: context.tr(
+                                  'Laisser vide pour découvrir',
+                                  'Leave empty to discover',
+                                ),
                               ),
                             ),
                           ),
@@ -266,8 +283,8 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                               controller: _regionCtrl,
                               style: NoklyrTheme.monoStyle(context, fontSize: 12)
                                   .copyWith(color: cs.onSurface),
-                              decoration: const InputDecoration(
-                                labelText: 'Region',
+                              decoration: InputDecoration(
+                                labelText: context.tr('Région', 'Region'),
                               ),
                             ),
                           ),
@@ -276,7 +293,9 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                       const SizedBox(height: 8),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Path-style URL'),
+                        title: Text(
+                          context.tr('URL Path-style', 'Path-style URL'),
+                        ),
                         subtitle: Text(
                           _pathStyle
                               ? 'endpoint/bucket/key (R2, MinIO)'
@@ -304,8 +323,9 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                         decoration: const InputDecoration(
                           labelText: 'Access Key ID',
                         ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? context.tr('Requis', 'Required')
+                            : null,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -314,7 +334,10 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                         style: NoklyrTheme.monoStyle(context, fontSize: 12)
                             .copyWith(color: cs.onSurface),
                         decoration: InputDecoration(
-                          labelText: 'Secret Access Key (encrypted in Vault)',
+                          labelText: context.tr(
+                            'Secret Access Key (chiffré dans le coffre)',
+                            'Secret Access Key (encrypted in Vault)',
+                          ),
                           suffixIcon: IconButton(
                             icon: Icon(
                               _obscureSecret
@@ -326,8 +349,9 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                                 setState(() => _obscureSecret = !_obscureSecret),
                           ),
                         ),
-                        validator: (v) =>
-                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? context.tr('Requis', 'Required')
+                            : null,
                       ),
                       const SizedBox(height: 14),
                       OutlinedButton.icon(
@@ -343,8 +367,14 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                             : const Icon(Icons.radar_outlined, size: 16),
                         label: Text(
                           _testing
-                              ? 'Découverte des buckets...'
-                              : 'Tester & découvrir les buckets',
+                              ? context.tr(
+                                  'Découverte des buckets...',
+                                  'Discovering buckets...',
+                                )
+                              : context.tr(
+                                  'Tester & découvrir les buckets',
+                                  'Test & Discover Buckets',
+                                ),
                         ),
                       ),
                     ],
@@ -382,7 +412,10 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${_discoveredBuckets!.length} bucket(s) découvert(s)',
+                        context.tr(
+                          '${_discoveredBuckets!.length} bucket(s) découvert(s)',
+                          '${_discoveredBuckets!.length} bucket(s) discovered',
+                        ),
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: cs.onSurface,
@@ -395,7 +428,10 @@ class _AddS3ProfileViewState extends State<AddS3ProfileView> {
                         children: [
                           ChoiceChip(
                             label: Text(
-                              'Tous (discovery)',
+                              context.tr(
+                                'Tous (discovery)',
+                                'All (discovery)',
+                              ),
                               style: NoklyrTheme.monoStyle(
                                 context,
                                 fontSize: 11,

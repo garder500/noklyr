@@ -6,6 +6,7 @@ import 'package:noklyr/data/services/ssh_config_io.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -176,9 +177,10 @@ class _NodesViewState extends State<NodesView> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.drive_file_move_outline, size: 20),
-              title: const Text('Changer de groupe'),
+              title: Text(sheetCtx.tr('Changer de groupe', 'Change group')),
               subtitle: Text(
-                _vm.groupNameFor(node.groupId) ?? 'Aucun groupe',
+                _vm.groupNameFor(node.groupId) ??
+                    sheetCtx.tr('Aucun groupe', 'No group'),
                 style: Theme.of(sheetCtx).textTheme.bodySmall,
               ),
               onTap: () => Navigator.of(sheetCtx).pop('assign'),
@@ -188,9 +190,12 @@ class _NodesViewState extends State<NodesView> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.folder_open_outlined, size: 20),
-              title: const Text('Fichiers (SFTP)'),
+              title: Text(sheetCtx.tr('Fichiers (SFTP)', 'Files (SFTP)')),
               subtitle: Text(
-                'Parcourir et transférer sans ouvrir de terminal',
+                sheetCtx.tr(
+                  'Parcourir et transférer sans ouvrir de terminal',
+                  'Browse and transfer without opening a terminal',
+                ),
                 style: Theme.of(sheetCtx).textTheme.bodySmall,
               ),
               onTap: () => Navigator.of(sheetCtx).pop('sftp'),
@@ -199,14 +204,17 @@ class _NodesViewState extends State<NodesView> {
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.edit_outlined, size: 20),
-              title: const Text('Modifier le serveur'),
+              title: Text(sheetCtx.tr('Modifier le serveur', 'Edit server')),
               onTap: () => Navigator.of(sheetCtx).pop('edit'),
             ),
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.delete_outline, size: 20, color: cs.error),
-              title: Text('Supprimer', style: TextStyle(color: cs.error)),
+              title: Text(
+                sheetCtx.l10n.actionDelete,
+                style: TextStyle(color: cs.error),
+              ),
               onTap: () => Navigator.of(sheetCtx).pop('delete'),
             ),
           ],
@@ -242,19 +250,28 @@ class _NodesViewState extends State<NodesView> {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text('Supprimer « ${node.label} » ?'),
-            content: const Text(
-              'Le serveur et ses snippets sont retirés de l’appareil. '
-              'Le groupe reste en place.',
+            title: Text(
+              ctx.tr(
+                'Supprimer « ${node.label} » ?',
+                'Delete "${node.label}"?',
+              ),
+            ),
+            content: Text(
+              ctx.tr(
+                'Le serveur et ses snippets sont retirés de l’appareil. '
+                    'Le groupe reste en place.',
+                'The server and its snippets will be removed from this '
+                    'device. The group remains.',
+              ),
             ),
             actions: [
               OutlinedButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Annuler'),
+                child: Text(ctx.l10n.actionCancel),
               ),
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Supprimer'),
+                child: Text(ctx.l10n.actionDelete),
               ),
             ],
           ),
@@ -291,10 +308,13 @@ class _NodesViewState extends State<NodesView> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Nœuds'),
+            title: Text(context.tr('Nœuds', 'Nodes')),
             actions: [
               IconButton(
-                tooltip: 'Ping hosts (TCP)',
+                tooltip: context.tr(
+                  'Tester la latence TCP',
+                  'Ping hosts (TCP)',
+                ),
                 onPressed: _vm.isPinging ? null : _vm.pingAllNodes,
                 icon: _vm.isPinging
                     ? const SizedBox(
@@ -315,7 +335,7 @@ class _NodesViewState extends State<NodesView> {
                     ),
                     minimumSize: Size.zero,
                   ),
-                  child: const Text('+ Node'),
+                  child: Text(context.tr('+ Nœud', '+ Node')),
                 ),
               ),
             ],
@@ -328,10 +348,18 @@ class _NodesViewState extends State<NodesView> {
                     ? NoklyrEmptyState(
                         icon: Icons.terminal_outlined,
                         badge: 'SSH · v0.1',
-                        title: 'No SSH nodes yet',
-                        subtitle:
-                            'Connect VPS, Raspberry Pi, or private Tailscale/WireGuard hosts with Ed25519 keys, agentless metrics, snippets, and multi-session terminal.',
-                        actionLabel: '+ Add SSH Node',
+                        title: context.tr(
+                          'Aucun nœud SSH',
+                          'No SSH nodes yet',
+                        ),
+                        subtitle: context.tr(
+                          'Connectez vos VPS, Raspberry Pi ou hôtes Tailscale/WireGuard avec clés Ed25519, métriques sans agent, snippets et terminal multi-session.',
+                          'Connect VPS, Raspberry Pi, or private Tailscale/WireGuard hosts with Ed25519 keys, agentless metrics, snippets, and multi-session terminal.',
+                        ),
+                        actionLabel: context.tr(
+                          '+ Ajouter un nœud SSH',
+                          '+ Add SSH Node',
+                        ),
                         onAction: _openAddNode,
                       )
                     : RefreshIndicator(
@@ -345,7 +373,10 @@ class _NodesViewState extends State<NodesView> {
                               style: NoklyrTheme.monoStyle(context, fontSize: 12)
                                   .copyWith(color: cs.onSurface),
                               decoration: InputDecoration(
-                                hintText: 'Rechercher un hôte, une IP, un utilisateur…',
+                                hintText: context.tr(
+                                  'Rechercher un hôte, une IP, un utilisateur…',
+                                  'Search host, IP, user…',
+                                ),
                                 hintStyle:
                                     NoklyrTheme.monoStyle(context, fontSize: 12),
                                 prefixIcon: const Icon(Icons.search, size: 18),
@@ -392,7 +423,10 @@ class _NodesViewState extends State<NodesView> {
                             if (activeSessions.isNotEmpty) ...[
                               const SizedBox(height: 14),
                               Text(
-                                'ACTIVE SESSIONS (${activeSessions.length})',
+                                context.tr(
+                                  'SESSIONS ACTIVES (${activeSessions.length})',
+                                  'ACTIVE SESSIONS (${activeSessions.length})',
+                                ),
                                 style:
                                     NoklyrTheme.monoStyle(context, fontSize: 10),
                               ),
@@ -437,7 +471,10 @@ class _NodesViewState extends State<NodesView> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'GROUPES (${groups.length})',
+                                    context.tr(
+                                      'GROUPES (${groups.length})',
+                                      'GROUPS (${groups.length})',
+                                    ),
                                     style: NoklyrTheme.monoStyle(
                                       context,
                                       fontSize: 10,
@@ -458,12 +495,17 @@ class _NodesViewState extends State<NodesView> {
                                   ),
                                   icon: const Icon(Icons.create_new_folder_outlined,
                                       size: 16),
-                                  label: const Text('Nouveau groupe'),
+                                  label: Text(
+                                    context.tr('Nouveau groupe', 'New group'),
+                                  ),
                                 ),
                                 IconButton(
                                   key: const Key('ssh-config-import'),
                                   onPressed: _importSshConfig,
-                                  tooltip: 'Importer ~/.ssh/config',
+                                  tooltip: context.tr(
+                                    'Importer ~/.ssh/config',
+                                    'Import ~/.ssh/config',
+                                  ),
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.file_download_outlined,
                                       size: 18),
@@ -471,7 +513,10 @@ class _NodesViewState extends State<NodesView> {
                                 IconButton(
                                   key: const Key('ssh-config-export'),
                                   onPressed: _exportSshConfig,
-                                  tooltip: 'Exporter ~/.ssh/config',
+                                  tooltip: context.tr(
+                                    'Exporter ~/.ssh/config',
+                                    'Export ~/.ssh/config',
+                                  ),
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.file_upload_outlined,
                                       size: 18),
@@ -485,7 +530,10 @@ class _NodesViewState extends State<NodesView> {
                                 padding: const EdgeInsets.only(top: 24),
                                 child: Center(
                                   child: Text(
-                                    'Aucun nœud ne correspond à ce filtre.',
+                                    context.tr(
+                                      'Aucun nœud ne correspond à ce filtre.',
+                                      'No nodes match this filter.',
+                                    ),
                                     style: NoklyrTheme.monoStyle(context),
                                   ),
                                 ),
@@ -516,11 +564,19 @@ class _NodesViewState extends State<NodesView> {
   /// les `ProxyJump` sont recâblés sur les nœuds importés quand l'hôte existe,
   /// et les forwards/env/keepalive sont conservés.
   Future<void> _importSshConfig() async {
+    final noHostMsg = context.tr(
+      'Aucun bloc « Host » exploitable dans ce fichier.',
+      'No usable "Host" block found in this file.',
+    );
+    final chainWord = context.tr('chaîne(s) de bastions', 'bastion chain(s)');
+    final importedWord = context.tr('nœud(s) importé(s)', 'node(s) imported');
     final controller = TextEditingController();
     final text = await showDialog<String>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Importer ~/.ssh/config'),
+        title: Text(
+          dialogCtx.tr('Importer ~/.ssh/config', 'Import ~/.ssh/config'),
+        ),
         content: SizedBox(
           width: 520,
           child: TextField(
@@ -539,12 +595,12 @@ class _NodesViewState extends State<NodesView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Annuler'),
+            child: Text(dialogCtx.l10n.actionCancel),
           ),
           FilledButton(
             key: const Key('ssh-config-import-apply'),
             onPressed: () => Navigator.of(dialogCtx).pop(controller.text),
-            child: const Text('Importer'),
+            child: Text(dialogCtx.tr('Importer', 'Import')),
           ),
         ],
       ),
@@ -555,7 +611,7 @@ class _NodesViewState extends State<NodesView> {
     final warnings = <String>[];
     final entries = parseSshConfig(text, warnings: warnings);
     if (entries.isEmpty) {
-      _snack('Aucun bloc « Host » exploitable dans ce fichier.');
+      _snack(noHostMsg);
       return;
     }
 
@@ -597,11 +653,11 @@ class _NodesViewState extends State<NodesView> {
     await _vm.reload();
     if (!mounted) return;
     final suffix = [
-      if (chained > 0) '$chained chaîne(s) de bastions',
+      if (chained > 0) '$chained $chainWord',
       ...warnings.take(2),
     ].join(' · ');
     _snack(
-      '${created.length} nœud(s) importé(s)${suffix.isEmpty ? '' : ' · $suffix'}',
+      '${created.length} $importedWord${suffix.isEmpty ? '' : ' · $suffix'}',
     );
   }
 
@@ -609,14 +665,22 @@ class _NodesViewState extends State<NodesView> {
   /// presse-papiers (aperçu éditable avant copie).
   Future<void> _exportSshConfig() async {
     if (_vm.allNodes.isEmpty) {
-      _snack('Aucun nœud à exporter.');
+      _snack(
+        context.tr('Aucun nœud à exporter.', 'No nodes to export.'),
+      );
       return;
     }
+    final copiedMsg = context.tr(
+      'Config copiée dans le presse-papiers.',
+      'Config copied to clipboard.',
+    );
     final text = exportSshConfig(_vm.allNodes);
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Exporter ~/.ssh/config'),
+        title: Text(
+          dialogCtx.tr('Exporter ~/.ssh/config', 'Export ~/.ssh/config'),
+        ),
         content: SizedBox(
           width: 520,
           child: SingleChildScrollView(
@@ -629,17 +693,17 @@ class _NodesViewState extends State<NodesView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Fermer'),
+            child: Text(dialogCtx.l10n.actionClose),
           ),
           FilledButton.icon(
             key: const Key('ssh-config-export-copy'),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: text));
               Navigator.of(dialogCtx).pop();
-              _snack('Config copiée dans le presse-papiers.');
+              _snack(copiedMsg);
             },
             icon: const Icon(Icons.copy_all_outlined, size: 16),
-            label: const Text('Copier'),
+            label: Text(dialogCtx.tr('Copier', 'Copy')),
           ),
         ],
       ),
@@ -746,7 +810,7 @@ class _NodesViewState extends State<NodesView> {
                   ),
                   PopupMenuButton<_GroupMenuAction>(
                     key: Key('ssh-group-menu-${group.id}'),
-                    tooltip: 'Actions du groupe',
+                    tooltip: context.tr('Actions du groupe', 'Group actions'),
                     iconSize: 18,
                     padding: EdgeInsets.zero,
                     onSelected: (action) {
@@ -759,18 +823,22 @@ class _NodesViewState extends State<NodesView> {
                           _deleteGroup(group);
                       }
                     },
-                    itemBuilder: (_) => const [
+                    itemBuilder: (ctx) => [
                       PopupMenuItem(
                         value: _GroupMenuAction.rename,
-                        child: Text('Renommer'),
+                        child: Text(ctx.l10n.actionRename),
                       ),
                       PopupMenuItem(
                         value: _GroupMenuAction.addChild,
-                        child: Text('Créer un sous-groupe'),
+                        child: Text(
+                          ctx.tr('Créer un sous-groupe', 'Create subgroup'),
+                        ),
                       ),
                       PopupMenuItem(
                         value: _GroupMenuAction.delete,
-                        child: Text('Supprimer le groupe'),
+                        child: Text(
+                          ctx.tr('Supprimer le groupe', 'Delete group'),
+                        ),
                       ),
                     ],
                   ),
@@ -800,7 +868,10 @@ class _NodesViewState extends State<NodesView> {
             Padding(
               padding: EdgeInsets.only(left: indent + 12, bottom: 8),
               child: Text(
-                'Dossier vide — appui long sur un nœud pour le déplacer.',
+                context.tr(
+                  'Dossier vide — appui long sur un nœud pour le déplacer.',
+                  'Empty folder — long-press a node to move it.',
+                ),
                 style: NoklyrTheme.monoStyle(context, fontSize: 10),
               ),
             ),
@@ -984,8 +1055,10 @@ class _NodeCard extends StatelessWidget {
                             if (jumpCount > 0)
                               _MiniTag(
                                 icon: Icons.alt_route,
-                                label:
-                                    'via $jumpCount saut${jumpCount > 1 ? 's' : ''}',
+                                label: context.tr(
+                                  'via $jumpCount saut${jumpCount > 1 ? 's' : ''}',
+                                  'via $jumpCount hop${jumpCount > 1 ? 's' : ''}',
+                                ),
                               ),
                           ],
                         ),

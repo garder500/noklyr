@@ -183,6 +183,10 @@ class AgentEndpointsTable extends Table {
   BoolColumn get enableVisualPreview =>
       boolean().withDefault(const Constant(true))();
 
+  /// Master switch: `false` disables all tools for this assistant (pure chat).
+  BoolColumn get enableTools =>
+      boolean().withDefault(const Constant(true))();
+
   DateTimeColumn get createdAt => dateTime()();
 
   @override
@@ -534,7 +538,7 @@ class NoklyrDatabase extends _$NoklyrDatabase {
   }
 
   @override
-  int get schemaVersion => 27;
+  int get schemaVersion => 28;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -765,6 +769,12 @@ class NoklyrDatabase extends _$NoklyrDatabase {
             );
             await m.addColumn(sshNodesTable, sshNodesTable.agentForwarding);
             await m.addColumn(sshNodesTable, sshNodesTable.extraPassword);
+          }
+          if (from < 28) {
+            await m.addColumn(
+              agentEndpointsTable,
+              agentEndpointsTable.enableTools,
+            );
           }
         },
       );

@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/sftp_browser_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 
@@ -38,13 +40,22 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
   String _path = '/';
   bool _loading = true;
   bool _busy = false;
+  bool _bootstrapped = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _path = SftpBrowserService.normalizePath(widget.initialPath);
-    _bootstrap();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_bootstrapped) {
+      _bootstrapped = true;
+      _bootstrap();
+    }
   }
 
   @override
@@ -54,6 +65,10 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
   }
 
   Future<void> _bootstrap() async {
+    final errPrefix = context.tr(
+      'Connexion SFTP impossible',
+      'SFTP connection failed',
+    );
     setState(() {
       _loading = true;
       _error = null;
@@ -75,22 +90,30 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Connexion SFTP impossible : $e';
+        _error = '$errPrefix : $e';
         _loading = false;
       });
     }
   }
 
   Future<void> _load(String path) async {
+    final target = SftpBrowserService.normalizePath(path);
+    final notOpenMsg = context.tr(
+      'Session SFTP non ouverte.',
+      'SFTP session not open.',
+    );
+    final listErrPrefix = context.tr(
+      'Impossible de lister « $target »',
+      'Unable to list "$target"',
+    );
     final service = _service;
     if (service == null) {
       setState(() {
-        _error = 'Session SFTP non ouverte.';
+        _error = notOpenMsg;
         _loading = false;
       });
       return;
     }
-    final target = SftpBrowserService.normalizePath(path);
     setState(() {
       _loading = true;
       _error = null;
@@ -112,7 +135,7 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Impossible de lister « $target » : $e';
+        _error = '$listErrPrefix : $e';
         _loading = false;
       });
     }
@@ -130,11 +153,19 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     final service = _service;
     if (service == null) return;
     final picked = await FilePicker.pickFiles();
-    if (picked.isEmpty) return;
+    if (picked.isEmpty || !mounted) return;
     final file = picked.first;
+    final unavailableMsg = context.tr(
+      'Fichier local indisponible pour « ${file.name} ».',
+      'Local file unavailable for "${file.name}".',
+    );
+    final uploadedMsg = context.tr(
+      '« ${file.name} » téléversé dans $_path.',
+      '"${file.name}" uploaded to $_path.',
+    );
     final localPath = file.path;
     if (localPath == null || localPath.isEmpty) {
-      _snack('Fichier local indisponible pour « ${file.name} ».');
+      _snack(unavailableMsg);
       return;
     }
     final remotePath = SftpBrowserService.joinPath(_path, file.name);
@@ -142,7 +173,7 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     try {
       await service.upload(localPath, remotePath);
       await _load(_path);
-      _snack('« ${file.name} » téléversé dans $_path.');
+      _snack(uploadedMsg);
     } on SftpBrowserException catch (e) {
       _snack(e.message);
     } finally {
@@ -153,17 +184,22 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
   Future<void> _download(SftpEntry entry) async {
     final service = _service;
     if (service == null) return;
+    final dlVerb = context.tr('téléchargé vers', 'downloaded to');
+    final writeErrPrefix = context.tr(
+      'Écriture locale impossible',
+      'Local write failed',
+    );
     setState(() => _busy = true);
     try {
       final directory = Directory('${Directory.systemTemp.path}/noklyr_sftp');
       await directory.create(recursive: true);
       final localPath = '${directory.path}/${entry.name}';
       await service.download(entry.path, localPath);
-      _snack('« ${entry.name} » téléchargé vers $localPath.');
+      _snack('« ${entry.name} » $dlVerb $localPath.');
     } on SftpBrowserException catch (e) {
       _snack(e.message);
     } on FileSystemException catch (e) {
-      _snack('Écriture locale impossible : ${e.message}');
+      _snack('$writeErrPrefix : ${e.message}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -173,27 +209,39 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     final service = _service;
     if (service == null) return;
     final sem = NoklyrTheme.semantic(context);
+    final deletedMsg = context.tr(
+      '« ${entry.name} » supprimé.',
+      '"${entry.name}" deleted.',
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Supprimer ?'),
+          title: Text(dialogContext.tr('Supprimer ?', 'Delete?')),
           content: Text(
             entry.isDirectory
-                ? '« ${entry.name} » et tout son contenu seront supprimés '
-                    'définitivement du serveur distant.'
-                : '« ${entry.name} » sera supprimé définitivement du serveur '
+                ? dialogContext.tr(
+                    '« ${entry.name} » et tout son contenu seront supprimés '
+                    'définitivement du serveur distant.',
+                    '"${entry.name}" and all its contents will be permanently '
+                    'deleted from the remote server.',
+                  )
+                : dialogContext.tr(
+                    '« ${entry.name} » sera supprimé définitivement du serveur '
                     'distant.',
+                    '"${entry.name}" will be permanently deleted from the '
+                    'remote server.',
+                  ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Annuler'),
+              child: Text(dialogContext.l10n.actionCancel),
             ),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: sem.danger),
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Supprimer'),
+              child: Text(dialogContext.l10n.actionDelete),
             ),
           ],
         );
@@ -205,7 +253,7 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     try {
       await service.remove(entry.path, recursive: entry.isDirectory);
       await _load(_path);
-      _snack('« ${entry.name} » supprimé.');
+      _snack(deletedMsg);
     } on SftpBrowserException catch (e) {
       _snack(e.message);
     } finally {
@@ -216,40 +264,52 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
   Future<void> _rename(SftpEntry entry) async {
     final service = _service;
     if (service == null) return;
+    final slashMsg = context.tr(
+      'Le nom ne doit pas contenir « / ».',
+      'Name must not contain "/".',
+    );
     final controller = TextEditingController(text: entry.name);
     final newName = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Renommer'),
+          title: Text(dialogContext.l10n.actionRename),
           content: TextField(
             controller: controller,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Nouveau nom'),
+            decoration: InputDecoration(
+              labelText: dialogContext.tr('Nouveau nom', 'New name'),
+            ),
             onSubmitted: (value) =>
                 Navigator.of(dialogContext).pop(value.trim()),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Annuler'),
+              child: Text(dialogContext.l10n.actionCancel),
             ),
             FilledButton(
               onPressed: () =>
                   Navigator.of(dialogContext).pop(controller.text.trim()),
-              child: const Text('Renommer'),
+              child: Text(dialogContext.l10n.actionRename),
             ),
           ],
         );
       },
     );
     controller.dispose();
-    if (newName == null || newName.isEmpty || newName == entry.name) return;
+    if (!mounted || newName == null || newName.isEmpty || newName == entry.name) {
+      return;
+    }
     if (newName.contains('/')) {
-      _snack('Le nom ne doit pas contenir « / ».');
+      _snack(slashMsg);
       return;
     }
 
+    final renamedMsg = context.tr(
+      '« ${entry.name} » renommé en « $newName ».',
+      '"${entry.name}" renamed to "$newName".',
+    );
     setState(() => _busy = true);
     try {
       await service.rename(
@@ -257,7 +317,7 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
         SftpBrowserService.joinPath(_path, newName),
       );
       await _load(_path);
-      _snack('« ${entry.name} » renommé en « $newName ».');
+      _snack(renamedMsg);
     } on SftpBrowserException catch (e) {
       _snack(e.message);
     } finally {
@@ -283,14 +343,14 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Dossier parent',
+            tooltip: context.tr('Dossier parent', 'Parent folder'),
             onPressed: _path == '/' ? null : () => _load(
               SftpBrowserService.parentPath(_path),
             ),
             icon: const Icon(Icons.arrow_upward_rounded),
           ),
           IconButton(
-            tooltip: 'Téléverser un fichier',
+            tooltip: context.tr('Téléverser un fichier', 'Upload file'),
             onPressed: service == null || _busy ? null : _upload,
             icon: const Icon(Icons.cloud_upload_outlined),
           ),
@@ -330,12 +390,15 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(top: 48),
-          children: const [
+          children: [
             NoklyrEmptyState(
               icon: Icons.folder_open_rounded,
-              title: 'Dossier vide',
-              subtitle: 'Aucun fichier visible ici. Téléversez un fichier ou '
-                  'remontez dans l’arborescence.',
+              title: context.tr('Dossier vide', 'Empty folder'),
+              subtitle: context.tr(
+                'Aucun fichier visible ici. Téléversez un fichier ou '
+                'remontez dans l’arborescence.',
+                'No visible files here. Upload a file or navigate up.',
+              ),
             ),
           ],
         ),
@@ -352,8 +415,9 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
           final entry = _entries[index];
           return _SftpTile(
             entry: entry,
-            formatSize: service?.formatSize ?? (bytes) => '$bytes o',
-            formatDate: _formatDate,
+            formatSize: service?.formatSize ??
+                (bytes) => '$bytes ${context.tr('o', 'B')}',
+            formatDate: (d) => _formatDate(context, d),
             onTap: () => _open(entry),
             onDelete: () => _confirmDelete(entry),
             onRename: () => _rename(entry),
@@ -372,12 +436,9 @@ class _SftpBrowserViewState extends State<SftpBrowserView> {
     }
   }
 
-  static String _formatDate(DateTime? date) {
+  static String _formatDate(BuildContext context, DateTime? date) {
     if (date == null) return '—';
-    final local = date.toLocal();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(local.day)}/${two(local.month)}/${local.year} '
-        '${two(local.hour)}:${two(local.minute)}';
+    return DateFormat.yMd(context.langCode).add_Hm().format(date.toLocal());
   }
 }
 
@@ -395,7 +456,12 @@ class _BreadcrumbBar extends StatelessWidget {
         : path.split('/').where((s) => s.isNotEmpty).toList();
 
     final crumbs = <Widget>[
-      _crumb(context, label: 'racine', target: '/', isLast: segments.isEmpty),
+      _crumb(
+        context,
+        label: context.tr('racine', 'root'),
+        target: '/',
+        isLast: segments.isEmpty,
+      ),
     ];
     final buffer = StringBuffer();
     for (var i = 0; i < segments.length; i++) {
@@ -483,7 +549,7 @@ class _SftpTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final sem = NoklyrTheme.semantic(context);
     final subtitle = entry.isDirectory
-        ? 'Dossier'
+        ? context.tr('Dossier', 'Folder')
         : '${formatSize(entry.sizeBytes)} · ${formatDate(entry.modifiedAt)}';
 
     return ListTile(
@@ -508,7 +574,7 @@ class _SftpTile extends StatelessWidget {
         style: NoklyrTheme.monoStyle(context, fontSize: 11),
       ),
       trailing: PopupMenuButton<String>(
-        tooltip: 'Actions',
+        tooltip: context.tr('Actions', 'Actions'),
         onSelected: (value) {
           switch (value) {
             case 'download':
@@ -521,20 +587,20 @@ class _SftpTile extends StatelessWidget {
         },
         itemBuilder: (context) => [
           if (onDownload != null)
-            const PopupMenuItem(
+            PopupMenuItem(
               value: 'download',
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.download_rounded),
-                title: Text('Télécharger'),
+                leading: const Icon(Icons.download_rounded),
+                title: Text(context.tr('Télécharger', 'Download')),
               ),
             ),
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'rename',
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.drive_file_rename_outline_rounded),
-              title: Text('Renommer'),
+              leading: const Icon(Icons.drive_file_rename_outline_rounded),
+              title: Text(context.l10n.actionRename),
             ),
           ),
           PopupMenuItem(
@@ -542,7 +608,10 @@ class _SftpTile extends StatelessWidget {
             child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.delete_outline_rounded, color: sem.danger),
-              title: Text('Supprimer', style: TextStyle(color: sem.danger)),
+              title: Text(
+                context.l10n.actionDelete,
+                style: TextStyle(color: sem.danger),
+              ),
             ),
           ),
         ],
@@ -569,7 +638,10 @@ class _ErrorState extends StatelessWidget {
             Icon(Icons.error_outline_rounded, size: 40, color: sem.danger),
             const SizedBox(height: 14),
             Text(
-              'Impossible de lister ce dossier',
+              context.tr(
+                'Impossible de lister ce dossier',
+                'Unable to list this folder',
+              ),
               style: Theme.of(context).textTheme.titleMedium,
               textAlign: TextAlign.center,
             ),
@@ -583,7 +655,7 @@ class _ErrorState extends StatelessWidget {
             FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded),
-              label: const Text('Réessayer'),
+              label: Text(context.l10n.actionRetry),
             ),
           ],
         ),

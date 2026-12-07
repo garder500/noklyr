@@ -71,6 +71,9 @@ class MainActivity : FlutterActivity() {
         internal var pendingAssistLaunch: Map<String, Any?>? = null
         internal var pendingSharePayload: Map<String, Any?>? = null
 
+        /** Dernier `noklyr://pair?...` reçu, tant que Dart ne l'a pas consommé. */
+        internal var pendingDeepLink: String? = null
+
         private const val REQ_AUDIO_PERMISSION = 4101
         private const val REQ_CAMERA_CAPTURE = 4102
         private const val REQ_CAMERA_PERMISSION = 4103
@@ -100,9 +103,11 @@ class MainActivity : FlutterActivity() {
     private val deviceHarnessChannelName = "com.noklyr.app/device_harness"
     private val wakeWordChannelName = "com.noklyr.app/wake_word"
     private val shareIntakeChannelName = "com.noklyr.app/share_intake"
+    private val deepLinkChannelName = "com.noklyr.app/deeplink"
     private val gameNetP2pChannelName = "com.noklyr.app/game_net_p2p"
     private val gameNetHotspotChannelName = "com.noklyr.app/game_net_hotspot"
     private val gameNetMulticastChannelName = "com.noklyr.app/game_net_multicast"
+    private val appUpdateChannelName = "com.noklyr.app/app_update"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var webViewBridge: WebViewBridge
@@ -112,6 +117,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var gameNetP2pBridge: GameNetP2pBridge
     private lateinit var gameNetHotspotBridge: GameNetHotspotBridge
     private lateinit var gameNetMulticastBridge: GameNetMulticastBridge
+    private var appUpdateBridge: AppUpdateBridge? = null
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -142,11 +148,13 @@ class MainActivity : FlutterActivity() {
     private var pendingWakeEnableResult: MethodChannel.Result? = null
     private var pausedWakeWordForVoice = false
     private var shareIntakeChannel: MethodChannel? = null
+    private var deepLinkChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleAssistOrWakeIntent(intent)
         handleShareIntent(intent)
+        handleDeepLinkIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -154,6 +162,26 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         handleAssistOrWakeIntent(intent)
         handleShareIntent(intent)
+        handleDeepLinkIntent(intent)
+    }
+
+    /**
+     * Appairage compagnon en USB : le PC lance
+     * `adb shell am start -d "noklyr://pair?h=127.0.0.1&p=8765&t=…"`.
+     * Le lien est aussi lu au démarrage à froid (pendingDeepLink).
+     */
+    private fun handleDeepLinkIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (!data.scheme.equals("noklyr", ignoreCase = true)) return
+        if (!"pair".equals(data.host, ignoreCase = true)) return
+        val url = data.toString()
+        if (url.isBlank()) return
+        pendingDeepLink = url
+        // On NE vide PAS `pendingDeepLink` ici : au démarrage à froid, Dart
+        // n'a pas encore posé son handler (l'engine existe avant `main()`), et
+        // un invokeMethod sans écouteur répond « null » — vider à ce moment
+        // perdait le lien. Dart consomme explicitement via `getPendingLink`.
+        deepLinkChannel?.invokeMethod("onLink", mapOf("url" to url))
     }
 
     private fun handleAssistOrWakeIntent(intent: Intent?) {
@@ -392,6 +420,16 @@ class MainActivity : FlutterActivity() {
         // Live OCR camera (Translate Pro "Live" mode): CameraX preview platform view.
         flutterEngine.platformViewsController.registry
             .registerViewFactory("noklyr/live_ocr_view", LiveOcrViewFactory(this))
+        // Confined HTML5 extension UI WebView (https://noklyr.local/extensions/<slug>/ui/...).
+        flutterEngine.platformViewsController.registry
+            .registerViewFactory(
+                "noklyr/extension_webview",
+                ExtensionWebViewFactory(flutterEngine.dartExecutor.binaryMessenger),
+            )
+        appUpdateBridge = AppUpdateBridge(
+            this,
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, appUpdateChannelName),
+        )
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.noklyr.app/live_ocr")
             .setStreamHandler(LiveOcrHub.streamHandler)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.noklyr.app/live_ocr_ctl")
@@ -701,6 +739,24 @@ class MainActivity : FlutterActivity() {
         pendingSharePayload?.let { payload ->
             pendingSharePayload = null
             shareCh.invokeMethod("onShareReceived", payload)
+        }
+
+        val linkCh = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deepLinkChannelName)
+        deepLinkChannel = linkCh
+        linkCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getPendingLink" -> {
+                    val url = pendingDeepLink
+                    pendingDeepLink = null
+                    result.success(url)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+        pendingDeepLink?.let { url ->
+            pendingDeepLink = null
+            linkCh.invokeMethod("onLink", mapOf("url" to url))
         }
 
         val agentBgChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, agentBgChannelName)
@@ -1597,9 +1653,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        appUpdateBridge?.onResume()
+    }
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (appUpdateBridge?.onActivityResult(requestCode, resultCode) == true) {
+            return
+        }
         if (requestCode == REQ_CAMERA_CAPTURE) {
             val res = pendingCameraResult
             val file = pendingCameraFile
@@ -2153,6 +2217,8 @@ class MainActivity : FlutterActivity() {
         wakeWordChannel = null
         shareIntakeChannel?.setMethodCallHandler(null)
         shareIntakeChannel = null
+        appUpdateBridge?.dispose()
+        appUpdateBridge = null
         localLlmBridge.unload()
         speechRecognizer?.destroy()
         tts?.shutdown()

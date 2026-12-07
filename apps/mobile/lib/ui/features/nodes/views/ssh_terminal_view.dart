@@ -3,6 +3,7 @@ import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/ssh_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
 import 'package:noklyr/ui/features/nodes/views/tofu_dialog.dart';
@@ -34,14 +35,23 @@ class _SshTerminalViewState extends State<SshTerminalView> {
   double _fontSize = 12;
   bool _ctrlArmed = false;
   bool _showSnippets = false;
+  bool _started = false;
   List<SshSnippet> _snippets = const [];
 
   @override
   void initState() {
     super.initState();
     _activeNodeId = widget.initialNode.id;
-    _ensureConnected(widget.initialNode);
     _loadSnippets(_activeNodeId);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _ensureConnected(widget.initialNode);
+    }
   }
 
   Future<void> _loadSnippets(String nodeId) async {
@@ -57,6 +67,15 @@ class _SshTerminalViewState extends State<SshTerminalView> {
     String? jumpTrustFingerprint,
   }) async {
     if (widget.sessionManager.hasSession(node.id)) return;
+
+    final notTrustedMsg = context.tr(
+      'Connexion annulée (clé hôte non approuvée).',
+      'Connection cancelled (host key not trusted).',
+    );
+    final mismatchMsg = context.tr(
+      'Connexion bloquée : empreinte SSH incompatible.',
+      'Connection blocked: SSH host key mismatch.',
+    );
 
     setState(() {
       _connecting = true;
@@ -103,7 +122,7 @@ class _SshTerminalViewState extends State<SshTerminalView> {
         );
         return;
       }
-      setState(() => _error = 'Connection cancelled (host key not trusted).');
+      setState(() => _error = notTrustedMsg);
     } on HostKeyMismatchException catch (e) {
       if (!mounted) return;
       final accept = await showTofuMismatchDialog(context, e);
@@ -117,7 +136,7 @@ class _SshTerminalViewState extends State<SshTerminalView> {
         );
         return;
       }
-      setState(() => _error = 'Connection blocked: SSH host key mismatch.');
+      setState(() => _error = mismatchMsg);
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString());
@@ -231,14 +250,20 @@ class _SshTerminalViewState extends State<SshTerminalView> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Decrease font size',
+                tooltip: context.tr(
+                  'Réduire la taille de police',
+                  'Decrease font size',
+                ),
                 onPressed: () => setState(
                   () => _fontSize = (_fontSize - 1).clamp(9, 20),
                 ),
                 icon: const Icon(Icons.text_decrease, size: 18),
               ),
               IconButton(
-                tooltip: 'Increase font size',
+                tooltip: context.tr(
+                  'Augmenter la taille de police',
+                  'Increase font size',
+                ),
                 onPressed: () => setState(
                   () => _fontSize = (_fontSize + 1).clamp(9, 20),
                 ),
@@ -257,7 +282,10 @@ class _SshTerminalViewState extends State<SshTerminalView> {
                             const CircularProgressIndicator(strokeWidth: 2),
                             const SizedBox(height: 12),
                             Text(
-                              'Connecting to ${widget.initialNode.endpointDisplay}...',
+                              context.tr(
+                                'Connexion à ${widget.initialNode.endpointDisplay}...',
+                                'Connecting to ${widget.initialNode.endpointDisplay}...',
+                              ),
                               style: NoklyrTheme.monoStyle(context),
                             ),
                           ],
@@ -280,14 +308,21 @@ class _SshTerminalViewState extends State<SshTerminalView> {
                                   FilledButton(
                                     onPressed: () =>
                                         _ensureConnected(widget.initialNode),
-                                    child: const Text('Retry'),
+                                    child: Text(context.l10n.actionRetry),
                                   ),
                                 ],
                               ),
                             ),
                           )
                         : activeSession == null
-                            ? const Center(child: Text('No active session'))
+                            ? Center(
+                                child: Text(
+                                  context.tr(
+                                    'Aucune session active',
+                                    'No active session',
+                                  ),
+                                ),
+                              )
                             : TerminalView(
                                 activeSession.terminal,
                                 theme: termTheme,

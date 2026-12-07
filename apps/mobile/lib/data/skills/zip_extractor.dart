@@ -161,6 +161,81 @@ class ZipExtractor {
     return body.takeBytes();
   }
 
+  /// Builds a pure-Dart ZIP archive using Raw Deflate (method 8) when smaller,
+  /// or Stored (method 0) otherwise. Rejects traversal/absolute entry paths.
+  static Uint8List buildZip(
+    Map<String, List<int>> entries, {
+    bool compress = true,
+  }) {
+    final body = BytesBuilder(copy: false);
+    final central = BytesBuilder(copy: false);
+    var count = 0;
+
+    for (final entry in entries.entries) {
+      final cleanKey = _sanitizeEntryPath(entry.key);
+      if (cleanKey == null) continue;
+      final nameBytes = utf8.encode(cleanKey);
+      final rawData = Uint8List.fromList(entry.value);
+      final crc = _crc32(rawData);
+
+      var method = 0;
+      var payload = rawData;
+      if (compress && rawData.isNotEmpty) {
+        final deflated = Uint8List.fromList(
+          ZLibEncoder(raw: true).convert(rawData),
+        );
+        if (deflated.length < rawData.length) {
+          method = 8;
+          payload = deflated;
+        }
+      }
+
+      final localOffset = body.length;
+
+      final local = ByteData(30);
+      local.setUint32(0, 0x04034b50, Endian.little);
+      local.setUint16(4, 20, Endian.little);
+      local.setUint16(6, 0x0800, Endian.little); // UTF-8
+      local.setUint16(8, method, Endian.little);
+      local.setUint32(14, crc, Endian.little);
+      local.setUint32(18, payload.length, Endian.little);
+      local.setUint32(22, rawData.length, Endian.little);
+      local.setUint16(26, nameBytes.length, Endian.little);
+      body.add(local.buffer.asUint8List());
+      body.add(nameBytes);
+      body.add(payload);
+
+      final cd = ByteData(46);
+      cd.setUint32(0, 0x02014b50, Endian.little);
+      cd.setUint16(4, 20, Endian.little);
+      cd.setUint16(6, 20, Endian.little);
+      cd.setUint16(8, 0x0800, Endian.little);
+      cd.setUint16(10, method, Endian.little);
+      cd.setUint32(16, crc, Endian.little);
+      cd.setUint32(20, payload.length, Endian.little);
+      cd.setUint32(24, rawData.length, Endian.little);
+      cd.setUint16(28, nameBytes.length, Endian.little);
+      cd.setUint32(42, localOffset, Endian.little);
+      central.add(cd.buffer.asUint8List());
+      central.add(nameBytes);
+      count++;
+    }
+
+    final cdOffset = body.length;
+    final cdBytes = central.takeBytes();
+    body.add(cdBytes);
+
+    final eocd = ByteData(22);
+    eocd.setUint32(0, 0x06054b50, Endian.little);
+    eocd.setUint16(8, count, Endian.little);
+    eocd.setUint16(10, count, Endian.little);
+    eocd.setUint32(12, cdBytes.length, Endian.little);
+    eocd.setUint32(16, cdOffset, Endian.little);
+    body.add(eocd.buffer.asUint8List());
+
+    return body.takeBytes();
+  }
+
   static int _findEocd(Uint8List bytes) {
     if (bytes.length < 22) return -1;
     final minOffset = (bytes.length - 65557).clamp(0, bytes.length - 22);

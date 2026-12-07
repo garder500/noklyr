@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// Onboarding guidé du premier lancement : 3 pages, retour/suivant/terminer.
@@ -32,52 +33,76 @@ class OnboardingPage {
   final List<String> bullets;
 }
 
-const List<OnboardingPage> _pages = [
-  OnboardingPage(
-    icon: Icons.radar_outlined,
-    title: 'Noklyr, ton cockpit local-first',
-    lead:
-        'Tes assistants, tes fichiers et tes serveurs vivent sur cet appareil. '
-        'Rien ne transite par nos serveurs : tu choisis chaque destination.',
-    bullets: [
-      'Un coffre chiffré pour les clés et les conversations',
-      'Un workspace VFS pour les fichiers de travail',
-      'Un agent qui agit sur SSH, S3 et tes outils locaux',
-    ],
-  ),
-  OnboardingPage(
-    icon: Icons.smart_toy_outlined,
-    title: 'Connecte ton premier assistant',
-    lead:
-        'Ouvre l’onglet Réglages › Assistants pour ajouter un fournisseur '
-        '(OpenAI, DeepSeek, Ollama, gateway maison) et choisir l’assistant '
-        'par défaut.',
-    bullets: [
-      'Réglages › Assistants : créer ou modifier un assistant',
-      'Réglages › Serveurs MCP & OAuth : brancher des outils distants',
-      'L’onglet Agent reste l’accueil : dicte, partage ou écris',
-    ],
-  ),
-  OnboardingPage(
-    icon: Icons.workspaces_outline,
-    title: 'Workspace & Infra',
-    lead:
-        'Workspace rassemble tes fichiers VFS, ton SOUL, tes skills, tes plans '
-        'et le Cockpit. Infra regroupe les transports : SSH, S3 et Companion PC.',
-    bullets: [
-      'Workspace › Fichiers : parcourir et prévisualiser le VFS',
-      'Workspace › SOUL : identité globale et par projet',
-      'Infra : terminal SSH, stockage S3, projets du compagnon',
-    ],
-  ),
-];
+List<OnboardingPage> _localizedPages(BuildContext context) {
+  final l10n = context.l10n;
+  return [
+    OnboardingPage(
+      icon: Icons.radar_outlined,
+      title: l10n.onboardingStep1Title,
+      lead: l10n.onboardingStep1Body,
+      bullets: [
+        context.tr(
+          'Un coffre chiffré pour les clés et les conversations',
+          'Encrypted vault for keys and conversations',
+        ),
+        context.tr(
+          'Un workspace VFS pour les fichiers de travail',
+          'A VFS workspace for your files and projects',
+        ),
+        context.tr(
+          'Un agent qui agit sur SSH, S3 et tes outils locaux',
+          'An agent acting over SSH, S3, and your local tools',
+        ),
+      ],
+    ),
+    OnboardingPage(
+      icon: Icons.smart_toy_outlined,
+      title: l10n.onboardingStep2Title,
+      lead: l10n.onboardingStep2Body,
+      bullets: [
+        context.tr(
+          'Réglages › Assistants : créer ou modifier un assistant',
+          'Settings › Assistants: create or edit an assistant',
+        ),
+        context.tr(
+          'Réglages › Serveurs MCP & OAuth : brancher des outils distants',
+          'Settings › MCP & OAuth Servers: connect remote tools',
+        ),
+        context.tr(
+          'L’onglet Agent reste l’accueil : dicte, partage ou écris',
+          'The Agent tab stays your home: dictate, share, or write',
+        ),
+      ],
+    ),
+    OnboardingPage(
+      icon: Icons.workspaces_outline,
+      title: l10n.onboardingStep3Title,
+      lead: l10n.onboardingStep3Body,
+      bullets: [
+        context.tr(
+          'Workspace › Fichiers : parcourir et prévisualiser le VFS',
+          'Workspace › Files: browse and preview the VFS',
+        ),
+        context.tr(
+          'Workspace › SOUL : identité globale et par projet',
+          'Workspace › SOUL: global and project-level identity',
+        ),
+        context.tr(
+          'Infra : terminal SSH, stockage S3, projets du compagnon',
+          'Infra: SSH terminal, S3 storage, companion PCs',
+        ),
+      ],
+    ),
+  ];
+}
 
 class _OnboardingViewState extends State<OnboardingView> {
   final PageController _controller = PageController();
   int _index = 0;
   bool _busy = false;
+  static const int _pageCount = 3;
 
-  bool get _isLast => _index == _pages.length - 1;
+  bool get _isLast => _index == _pageCount - 1;
 
   @override
   void dispose() {
@@ -131,6 +156,8 @@ class _OnboardingViewState extends State<OnboardingView> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final pages = _localizedPages(context);
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
@@ -142,19 +169,19 @@ class _OnboardingViewState extends State<OnboardingView> {
                 padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                 child: TextButton(
                   onPressed: _busy ? null : _skip,
-                  child: const Text('Passer'),
+                  child: Text(l10n.actionSkip),
                 ),
               ),
             ),
             Expanded(
               child: PageView.builder(
                 controller: _controller,
-                itemCount: _pages.length,
+                itemCount: pages.length,
                 onPageChanged: (index) => setState(() => _index = index),
                 itemBuilder: (context, index) => _OnboardingPageView(
-                  page: _pages[index],
+                  page: pages[index],
                   step: index + 1,
-                  total: _pages.length,
+                  total: pages.length,
                 ),
               ),
             ),
@@ -163,7 +190,7 @@ class _OnboardingViewState extends State<OnboardingView> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  for (var i = 0; i < _pages.length; i++)
+                  for (var i = 0; i < pages.length; i++)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: Container(
@@ -185,14 +212,14 @@ class _OnboardingViewState extends State<OnboardingView> {
                   if (_index > 0)
                     OutlinedButton(
                       onPressed: _busy ? null : _back,
-                      child: const Text('Retour'),
+                      child: Text(l10n.actionBack),
                     )
                   else
                     const SizedBox.shrink(),
                   const Spacer(),
                   FilledButton(
                     onPressed: _busy ? null : _next,
-                    child: Text(_isLast ? 'Terminer' : 'Suivant'),
+                    child: Text(_isLast ? l10n.actionFinish : l10n.actionNext),
                   ),
                 ],
               ),
@@ -217,6 +244,7 @@ class _OnboardingPageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final sem = NoklyrTheme.semantic(context);
 
@@ -226,7 +254,7 @@ class _OnboardingPageView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Étape $step / $total',
+            l10n.onboardingStep(step, total),
             style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
               color: cs.onSurfaceVariant,
               letterSpacing: 0.6,

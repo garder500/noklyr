@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:noklyr/data/extensions/extensions_service.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
@@ -14,9 +15,12 @@ import 'package:noklyr/data/repositories/mcp_peers_repository.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
 import 'package:noklyr/data/sandbox/sandbox_service.dart';
 import 'package:noklyr/data/services/agent_background_service.dart';
+import 'package:noklyr/data/services/agent_preferences.dart';
+import 'package:noklyr/data/services/app_update_service.dart';
 import 'package:noklyr/data/services/background_loop_service.dart';
 import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
@@ -27,6 +31,7 @@ import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/onboarding_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
+import 'package:noklyr/data/services/link_intake_service.dart';
 import 'package:noklyr/data/services/share_intake_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/data/services/visual_preview_service.dart';
@@ -39,6 +44,7 @@ import 'package:noklyr/data/vfs/mounts/nodes_vfs_mount.dart';
 import 'package:noklyr/data/vfs/mounts/s3_vfs_mount.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/workspace_store.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/shell/noklyr_shell.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_logo.dart';
@@ -112,6 +118,13 @@ Future<void> main() async {
   final sandboxRuntimeManager = SandboxRuntimeManager(
     runtimesRoot: Directory('${appSupportDir.path}/runtimes'),
   );
+  final packageManagerService = PackageManagerService(
+    runtimeManager: sandboxRuntimeManager,
+  );
+  final extensionsService = ExtensionsService(
+    workspace: workspaceStore,
+    packageManager: packageManagerService,
+  );
   final scriptRunnerService = ScriptRunnerService(
     nodesRepository: nodesRepository,
     workspaceStore: workspaceStore,
@@ -131,7 +144,10 @@ Future<void> main() async {
     workspace: workspaceStore,
     cockpitRepository: cockpitRepository,
   );
-  final skillsService = SkillsService(workspace: workspaceStore);
+  final skillsService = SkillsService(
+    workspace: workspaceStore,
+    extensionsService: extensionsService,
+  );
   final cockpitViewModel = CockpitViewModel(
     repository: cockpitRepository,
     onDeviceAi: onDeviceAi,
@@ -167,6 +183,8 @@ Future<void> main() async {
     onDeviceAiService: onDeviceAi,
     scriptRunnerService: scriptRunnerService,
     visualPreviewService: visualPreviewService,
+    packageManager: packageManagerService,
+    extensionsService: extensionsService,
     mcpClient: externalMcpClient,
     notificationService: notificationService,
     onAppStateChanged: () async {
@@ -211,10 +229,17 @@ Future<void> main() async {
   final sessionManager = SshSessionManager();
   final wakeWordService = WakeWordService()..attachChannelHandler();
   final shareIntakeService = ShareIntakeService()..attachChannelHandler();
+  // Appairage compagnon par USB : `adb shell am start -d "noklyr://pair?..."`.
+  final linkIntakeService = LinkIntakeService();
+  await linkIntakeService.attachChannelHandler();
+  final appUpdateService = AppUpdateService();
+  final localeController = await LocaleController.load(AgentPreferences());
 
   runApp(
     NoklyrApp(
       themeController: ThemeController(),
+      localeController: localeController,
+      appUpdateService: appUpdateService,
       cockpitViewModel: cockpitViewModel,
       nodesRepository: nodesRepository,
       nodesViewModel: nodesViewModel,
@@ -236,6 +261,9 @@ Future<void> main() async {
       soulService: soulService,
       skillsService: skillsService,
       sandboxRuntimeManager: sandboxRuntimeManager,
+      packageManagerService: packageManagerService,
+      extensionsService: extensionsService,
+      sandboxService: sandboxService,
       cockpitRepository: cockpitRepository,
       onboardingService: onboardingService,
       onboardingCompleted: onboardingCompleted,
@@ -247,6 +275,8 @@ class NoklyrApp extends StatelessWidget {
   const NoklyrApp({
     super.key,
     required this.themeController,
+    this.localeController,
+    this.appUpdateService,
     required this.cockpitViewModel,
     required this.nodesRepository,
     required this.nodesViewModel,
@@ -264,9 +294,13 @@ class NoklyrApp extends StatelessWidget {
     this.mlKitToolsService,
     this.wakeWordService,
     this.shareIntakeService,
+    this.linkIntakeService,
     this.soulService,
     this.skillsService,
     this.sandboxRuntimeManager,
+    this.packageManagerService,
+    this.extensionsService,
+    this.sandboxService,
     this.cockpitRepository,
     this.companionStore,
     this.onboardingService,
@@ -275,6 +309,8 @@ class NoklyrApp extends StatelessWidget {
   });
 
   final ThemeController themeController;
+  final LocaleController? localeController;
+  final AppUpdateService? appUpdateService;
   final CockpitViewModel cockpitViewModel;
   final NodesRepository nodesRepository;
   final NodesViewModel nodesViewModel;
@@ -292,9 +328,13 @@ class NoklyrApp extends StatelessWidget {
   final MlKitToolsService? mlKitToolsService;
   final WakeWordService? wakeWordService;
   final ShareIntakeService? shareIntakeService;
+  final LinkIntakeService? linkIntakeService;
   final SoulService? soulService;
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
+  final PackageManagerService? packageManagerService;
+  final ExtensionsService? extensionsService;
+  final SandboxService? sandboxService;
   final CockpitRepository? cockpitRepository;
   final CompanionStore? companionStore;
 
@@ -306,8 +346,13 @@ class NoklyrApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveLocaleController = localeController;
+    final listenables = <Listenable>[
+      themeController,
+      ?effectiveLocaleController,
+    ];
     return ListenableBuilder(
-      listenable: themeController,
+      listenable: Listenable.merge(listenables),
       builder: (context, _) {
         final overlay = NoklyrTheme.overlayStyleFor(
           themeController.isDark ? Brightness.dark : Brightness.light,
@@ -320,6 +365,10 @@ class NoklyrApp extends StatelessWidget {
             theme: NoklyrTheme.light(),
             darkTheme: NoklyrTheme.dark(),
             themeMode: themeController.mode,
+            localizationsDelegates: LocaleController.localizationsDelegates,
+            supportedLocales: LocaleController.supportedLocales,
+            locale: effectiveLocaleController?.locale,
+            localeResolutionCallback: LocaleController.localeResolutionCallback,
             home: NoklyrSplashGate(
               skipSplash: skipSplash,
               child: _OnboardingGate(
@@ -327,6 +376,8 @@ class NoklyrApp extends StatelessWidget {
                 completed: onboardingCompleted,
                 child: NoklyrShell(
                   themeController: themeController,
+                  localeController: effectiveLocaleController,
+                  appUpdateService: appUpdateService,
                   cockpitViewModel: cockpitViewModel,
                   nodesRepository: nodesRepository,
                   nodesViewModel: nodesViewModel,
@@ -344,9 +395,13 @@ class NoklyrApp extends StatelessWidget {
                   mlKitToolsService: mlKitToolsService,
                   wakeWordService: wakeWordService,
                   shareIntakeService: shareIntakeService,
+                  linkIntakeService: linkIntakeService,
                   soulService: soulService,
                   skillsService: skillsService,
                   sandboxRuntimeManager: sandboxRuntimeManager,
+                  packageManagerService: packageManagerService,
+                  extensionsService: extensionsService,
+                  sandboxService: sandboxService,
                   cockpitRepository: cockpitRepository,
                   companionStore: companionStore,
                 ),

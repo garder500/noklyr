@@ -105,6 +105,33 @@ Normal text with **bold**, *italic*, ~~deprecated~~, and `ssh_exec`.
   );
 
   testWidgets(
+    'fits 2-column GFM tables within 360px viewport without right clipping',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const md = '''
+| Chemin réseau | Résultat |
+|---|---|
+| `sandbox_exec js` → `fetch()` | ❌ `Failed to fetch` (même sur example.com) — CSP du WebView local bloque toute sortie réseau |
+| **SSH node → `curl`** | ✅ OK (c'est mon seul egress) |
+''';
+
+      await tester.pumpWidget(wrap(const EditorialMarkdown(text: md)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(Table), findsOneWidget);
+      // 2-column table fits directly inside width without needing horizontal scroll.
+      final hScrolls = tester
+          .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .where((s) => s.scrollDirection == Axis.horizontal);
+      expect(hScrolls, isEmpty);
+      final tableBox = tester.getSize(find.byType(Table));
+      expect(tableBox.width, lessThanOrEqualTo(336));
+    },
+  );
+
+  testWidgets(
     'renders closed and unclosed code fences without escaping < > &',
     (tester) async {
       const closedAndUnclosed = '''

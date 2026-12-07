@@ -1,18 +1,23 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/data/companion/companion_peer.dart';
+import 'package:noklyr/data/companion/companion_store.dart';
 import 'package:noklyr/data/projects/project_config.dart';
 import 'package:noklyr/data/projects/project_store.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/repositories/storage_repository.dart';
+import 'package:noklyr/data/services/external_mcp_client.dart';
 import 'package:noklyr/data/tools/tool_access.dart';
 import 'package:noklyr/data/tools/tool_rules.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
-import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/projects/widgets/project_editor_sections.dart';
 
 /// Formulaire d'édition d'un projet : identité, exécution, accès, MCP,
-/// catégories et règles personnalisées. Persiste via [ProjectStore].
+/// outils natifs, catégories et règles personnalisées. Persiste via [ProjectStore].
 class ProjectEditorView extends StatefulWidget {
   const ProjectEditorView({
     super.key,
@@ -21,6 +26,9 @@ class ProjectEditorView extends StatefulWidget {
     required this.nodesRepository,
     required this.storageRepository,
     required this.agentRepository,
+    this.isNew = false,
+    this.companionStore,
+    this.onDiscoverMcpTools,
   });
 
   final ProjectStore store;
@@ -28,6 +36,10 @@ class ProjectEditorView extends StatefulWidget {
   final NodesRepository nodesRepository;
   final StorageRepository storageRepository;
   final AgentRepository agentRepository;
+  final bool isNew;
+  final CompanionStore? companionStore;
+  final Future<List<Map<String, dynamic>>> Function(ExternalMcpServer server)?
+  onDiscoverMcpTools;
 
   @override
   State<ProjectEditorView> createState() => _ProjectEditorViewState();
@@ -46,14 +58,18 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
   late final TextEditingController _soul = TextEditingController(
     text: widget.config.soul ?? '',
   );
-  late final Map<String, TextEditingController> _allowlist = {
+
+  late final Map<String, Set<String>> _allowlist = {
     for (final entry in widget.config.mcpToolAllowlist.entries)
-      entry.key: TextEditingController(text: entry.value.join(', ')),
+      entry.key: Set.of(entry.value),
   };
 
   late final Set<String> _ssh = {...widget.config.sshNodeIds};
   late final Set<String> _s3 = {...widget.config.s3ProfileIds};
   late final Set<String> _mcp = {...widget.config.mcpServerIds};
+  late final Set<NativeToolGroup> _disabledNativeGroups = {
+    ...widget.config.disabledNativeToolGroups,
+  };
   late final List<CompanionScope> _companions = [
     ...widget.config.companionScopes,
   ];
@@ -63,6 +79,8 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
   };
   late final List<ToolRule> _rules = [...widget.config.rules];
 
+  String? _persistedProjectId;
+  late String _savedName;
   AgentExecutionMode? _executionMode;
   ToolCallingMode? _toolMode;
   bool _slugEdited = false;
@@ -75,10 +93,16 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
   List<SshNode> _nodes = const [];
   List<S3Profile> _profiles = const [];
   List<ExternalMcpServer> _servers = const [];
+  List<CompanionPeer> _pairedPeers = const [];
+  final Set<String> _discoveringServers = <String>{};
 
   @override
   void initState() {
     super.initState();
+    _persistedProjectId = (widget.isNew || widget.config.projectId.isEmpty)
+        ? null
+        : widget.config.projectId;
+    _savedName = widget.config.name;
     _executionMode = widget.config.executionMode;
     _toolMode = widget.config.toolMode;
     _slugEdited = widget.config.slug != ProjectConfig.slugify(widget.config.name);
@@ -89,10 +113,15 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
     List<SshNode> nodes = const [];
     List<S3Profile> profiles = const [];
     List<ExternalMcpServer> servers = const [];
+    List<CompanionPeer> peers = const [];
     try {
       nodes = await widget.nodesRepository.listNodes();
       profiles = await widget.storageRepository.listProfiles();
       servers = await widget.agentRepository.listExternalMcpServers();
+      final cStore =
+          widget.companionStore ??
+          CompanionStore(agentRepository: widget.agentRepository);
+      peers = await cStore.peers();
     } catch (_) {
       // Les accès restent éditables à partir de la config existante.
     }
@@ -101,6 +130,7 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
       _nodes = nodes;
       _profiles = profiles;
       _servers = servers;
+      _pairedPeers = peers;
     });
   }
 
@@ -110,9 +140,6 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
     _description.dispose();
     _slug.dispose();
     _soul.dispose();
-    for (final controller in _allowlist.values) {
-      controller.dispose();
-    }
     super.dispose();
   }
 
@@ -132,27 +159,12 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
     _touch();
   }
 
-  TextEditingController _allowlistController(String serverId) {
-    return _allowlist.putIfAbsent(
-      serverId,
-      () => TextEditingController(
-        text: (widget.config.mcpToolAllowlist[serverId] ?? const []).join(', '),
-      ),
-    );
-  }
-
-  static List<String> _csv(String raw) => raw
-      .split(',')
-      .map((value) => value.trim())
-      .where((value) => value.isNotEmpty)
-      .toList(growable: false);
-
-  ProjectConfig _buildConfig() {
+  ProjectConfig _buildConfig(String projectId) {
     final name = _name.text.trim();
     final description = _description.text.trim();
     final soul = _soul.text.trim();
     return ProjectConfig(
-      projectId: widget.config.projectId,
+      projectId: projectId,
       slug: _slug.text.trim(),
       name: name,
       description: description.isEmpty ? null : description,
@@ -168,22 +180,100 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
       mcpServerIds: _mcp.toList(growable: false),
       mcpToolAllowlist: {
         for (final id in _mcp)
-          id: _csv(_allowlist[id]?.text ?? ''),
+          id: (_allowlist[id] ?? const <String>{}).toList(growable: false)
+            ..sort(),
       },
       categoryPolicies: _policies,
       rules: List.of(_rules),
+      disabledNativeToolGroups: Set.of(_disabledNativeGroups),
       updatedAt: DateTime.now(),
     );
+  }
+
+  Future<void> _discoverTools(ExternalMcpServer server) async {
+    if (_discoveringServers.contains(server.id)) return;
+    setState(() => _discoveringServers.add(server.id));
+    try {
+      final tools = await (widget.onDiscoverMcpTools != null
+          ? widget.onDiscoverMcpTools!(server)
+          : ExternalMcpClient().discoverTools(server));
+      final updated = server.copyWith(
+        cachedToolsJson: jsonEncode(tools),
+        lastSyncedAt: DateTime.now(),
+      );
+      await widget.agentRepository.updateExternalMcpServer(updated);
+      final refreshed = await widget.agentRepository.listExternalMcpServers();
+      if (!mounted) return;
+      setState(() {
+        _servers = refreshed;
+        _discoveringServers.remove(server.id);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _discoveringServers.remove(server.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Découverte MCP impossible : $e',
+              'MCP discovery failed: $e',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  List<String> _ruleSuggestions() {
+    final suggestions = <String>{...kKnownToolRuleSuggestions};
+    for (final server in _servers) {
+      if (!_mcp.contains(server.id)) continue;
+      final prefix = server.label.toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9]+'),
+        '_',
+      );
+      suggestions.add('mcp__${prefix}__');
+      try {
+        final raw = jsonDecode(server.cachedToolsJson);
+        if (raw is List) {
+          for (final item in raw.whereType<Map>()) {
+            final name = item['name']?.toString().trim() ?? '';
+            if (name.isNotEmpty) suggestions.add('mcp__${prefix}__$name');
+          }
+        }
+      } catch (_) {}
+    }
+    return suggestions.toList(growable: false);
+  }
+
+  void _togglePeer(CompanionPeer peer) {
+    setState(() {
+      final existingIndex = _companions.indexWhere((c) => c.peerId == peer.id);
+      if (existingIndex != -1) {
+        _companions.removeAt(existingIndex);
+      } else {
+        _companions.add(
+          CompanionScope(peerId: peer.id, project: _slug.text.trim()),
+        );
+      }
+    });
+    _touch();
   }
 
   Future<void> _save() async {
     if (_saving) return;
     final name = _name.text.trim();
     final slug = _slug.text.trim();
-    final nameError = name.isEmpty ? 'Le nom est obligatoire.' : null;
+    final desc = _description.text.trim();
+    final nameError = name.isEmpty
+        ? context.tr('Le nom est obligatoire.', 'Name is required.')
+        : null;
     final slugError = RegExp(r'^[a-z0-9-]+$').hasMatch(slug)
         ? null
-        : 'Slug invalide : minuscules, chiffres et tirets uniquement.';
+        : context.tr(
+            'Slug invalide : minuscules, chiffres et tirets uniquement.',
+            'Invalid slug: lowercase letters, digits, and hyphens only.',
+          );
     if (nameError != null || slugError != null) {
       setState(() {
         _nameError = nameError;
@@ -193,28 +283,43 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
     }
     setState(() => _saving = true);
     try {
-      // L'identité fait foi dans ProjectsTable : sans renommage Cockpit, le
-      // nom saisi serait écrasé à la prochaine lecture du projet.
-      if (name != widget.config.name) {
-        await widget.store.cockpitRepository.renameProject(
-          widget.config.projectId,
-          name,
+      var projectId = _persistedProjectId;
+      if (projectId == null) {
+        final created = await widget.store.cockpitRepository.createProject(
+          name: name,
+          description: desc.isEmpty ? null : desc,
         );
+        projectId = created.id;
+        _persistedProjectId = projectId;
+        _savedName = name;
+      } else if (name != _savedName) {
+        // L'identité fait foi dans ProjectsTable : sans renommage Cockpit, le
+        // nom saisi serait écrasé à la prochaine lecture du projet.
+        await widget.store.cockpitRepository.renameProject(projectId, name);
+        _savedName = name;
       }
-      await widget.store.saveProject(_buildConfig());
+      await widget.store.saveProject(_buildConfig(projectId));
       if (!mounted) return;
       setState(() {
         _dirty = false;
         _saving = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Projet enregistré.')),
+        SnackBar(
+          content: Text(
+            context.tr('Projet enregistré.', 'Project saved.'),
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Enregistrement impossible : $e')),
+        SnackBar(
+          content: Text(
+            context.tr('Enregistrement impossible : $e', 'Unable to save: $e'),
+          ),
+        ),
       );
     }
   }
@@ -227,21 +332,26 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
     final leave = await showNoklyrDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Modifications non enregistrées'),
-        content: const Text(
-          'Ce projet a des modifications non enregistrées. '
-          'Quitter maintenant les abandonnera.',
+        title: Text(
+          ctx.tr('Modifications non enregistrées', 'Unsaved changes'),
+        ),
+        content: Text(
+          ctx.tr(
+            'Ce projet a des modifications non enregistrées. '
+            'Quitter maintenant les abandonnera.',
+            'This project has unsaved changes. Leaving now will discard them.',
+          ),
         ),
         actions: [
           TextButton(
             key: const Key('project-editor-stay'),
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Rester'),
+            child: Text(ctx.l10n.actionStay),
           ),
           FilledButton(
             key: const Key('project-editor-discard'),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Quitter sans enregistrer'),
+            child: Text(ctx.l10n.actionDiscard),
           ),
         ],
       ),
@@ -259,7 +369,6 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final sem = NoklyrTheme.semantic(context);
     return PopScope(
       canPop: _allowPop || !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -267,13 +376,17 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_name.text.trim().isEmpty ? 'Projet' : _name.text.trim()),
+          title: Text(
+            _name.text.trim().isEmpty
+                ? context.tr('Projet', 'Project')
+                : _name.text.trim(),
+          ),
           actions: [
             if (_dirty)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: NoklyrStatusPill(
-                  label: 'Modifié',
+                  label: context.l10n.statusModified,
                   tone: NoklyrTone.warning,
                 ),
               ),
@@ -313,6 +426,7 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
                     ProjectAccessSection(
                       nodes: _nodes,
                       profiles: _profiles,
+                      pairedPeers: _pairedPeers,
                       selectedNodeIds: _ssh,
                       selectedProfileIds: _s3,
                       companions: _companions,
@@ -328,6 +442,7 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
                         });
                         _touch();
                       },
+                      onTogglePeer: _togglePeer,
                       onCompanionChanged: (index, scope) {
                         setState(() => _companions[index] = scope);
                         _touch();
@@ -348,19 +463,37 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
                     ProjectMcpSection(
                       servers: _servers,
                       selectedIds: _mcp,
-                      allowlistControllers: _allowlist,
+                      selectedToolsByServer: _allowlist,
+                      discoveringServerIds: _discoveringServers,
                       onToggle: (id) {
                         setState(() {
                           if (_mcp.contains(id)) {
                             _mcp.remove(id);
                           } else {
                             _mcp.add(id);
-                            _allowlistController(id);
+                            _allowlist.putIfAbsent(id, () => <String>{});
                           }
                         });
                         _touch();
                       },
-                      onAllowlistChanged: (id) => _touch(),
+                      onSelectedToolsChanged: (serverId, nextTools) {
+                        setState(() => _allowlist[serverId] = nextTools);
+                        _touch();
+                      },
+                      onDiscoverTools: _discoverTools,
+                    ),
+                    ProjectNativeToolsSection(
+                      disabledGroups: _disabledNativeGroups,
+                      onToggleGroup: (group, enabled) {
+                        setState(() {
+                          if (enabled) {
+                            _disabledNativeGroups.remove(group);
+                          } else {
+                            _disabledNativeGroups.add(group);
+                          }
+                        });
+                        _touch();
+                      },
                     ),
                     ProjectCategoriesSection(
                       policies: _policies,
@@ -371,7 +504,9 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
                     ),
                     ProjectRulesEditor(
                       rules: _rules,
-                      projectId: widget.config.projectId,
+                      projectId:
+                          _persistedProjectId ?? widget.config.projectId,
+                      suggestions: _ruleSuggestions(),
                       onAdd: (rule) {
                         setState(() => _rules.add(rule));
                         _touch();
@@ -392,14 +527,6 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
                 ),
                 child: Row(
                   children: [
-                    if (_dirty)
-                      Text(
-                        'Modifié',
-                        style: NoklyrTheme.monoStyle(
-                          context,
-                          fontSize: 10.5,
-                        ).copyWith(color: sem.warning),
-                      ),
                     const Spacer(),
                     FilledButton.icon(
                       key: const Key('project-editor-save'),
@@ -411,7 +538,7 @@ class _ProjectEditorViewState extends State<ProjectEditorView> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.save_outlined, size: 16),
-                      label: const Text('Enregistrer'),
+                      label: Text(context.l10n.actionSave),
                     ),
                   ],
                 ),

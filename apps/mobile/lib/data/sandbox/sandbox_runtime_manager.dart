@@ -79,6 +79,15 @@ class SandboxRuntimeManager {
   Directory get pyodideDirectory =>
       Directory(p.join(runtimesRoot.path, 'pyodide-$pyodideVersion'));
 
+  String get baseCdnUrl =>
+      _baseCdnUrl.endsWith('/') ? _baseCdnUrl : '$_baseCdnUrl/';
+
+  Directory get packagesRootDirectory =>
+      Directory(p.join(runtimesRoot.path, 'packages'));
+
+  Directory get jsPackagesDirectory =>
+      Directory(p.join(runtimesRoot.path, 'packages', 'js'));
+
   File get _manifestFile =>
       File(p.join(pyodideDirectory.path, '.ready.json'));
 

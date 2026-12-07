@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_fields.dart';
@@ -9,6 +11,9 @@ import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_fields.dart';
 /// servers this assistant may call.
 Widget harnessToolsSection(
   BuildContext context, {
+  required bool enableTools,
+  required bool isLocal,
+  required ValueChanged<bool> onEnableToolsChanged,
   required AgentExecutionMode executionMode,
   required ToolCallingMode toolCallingMode,
   required ValueChanged<AgentExecutionMode> onExecutionModeChanged,
@@ -23,12 +28,16 @@ Widget harnessToolsSection(
   required Set<String> selectedMcpIds,
   required ValueChanged<String> onToggleMcp,
 }) {
+  final l10n = context.l10n;
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SizedBox(height: 16),
       Text(
-        'OUTILS LOCAUX ET MODE D’EXÉCUTION',
+        context.tr(
+          'OUTILS LOCAUX ET MODE D’EXÉCUTION',
+          'LOCAL TOOLS & EXECUTION MODE',
+        ),
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       const SizedBox(height: 8),
@@ -38,108 +47,122 @@ Widget harnessToolsSection(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<AgentExecutionMode>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: AgentExecutionMode.policy,
-                      label: Text('Politique'),
-                    ),
-                    ButtonSegment(
-                      value: AgentExecutionMode.ask,
-                      label: Text('Demander'),
-                    ),
-                    ButtonSegment(
-                      value: AgentExecutionMode.auto,
-                      label: Text('Auto'),
-                    ),
-                  ],
-                  selected: {executionMode},
-                  onSelectionChanged: (set) =>
-                      onExecutionModeChanged(set.first),
+              SwitchListTile(
+                key: const Key('endpoint-enable-tools'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.endpointEnableToolsTitle),
+                subtitle: Text(
+                  isLocal
+                      ? l10n.endpointEnableToolsLocalSub
+                      : l10n.endpointEnableToolsRemoteSub,
+                  style: NoklyrTheme.monoStyle(context, fontSize: 10),
                 ),
+                value: enableTools,
+                onChanged: onEnableToolsChanged,
               ),
-              const SizedBox(height: 12),
-              Text(
-                'ARCHITECTURE DES OUTILS',
-                style: NoklyrTheme.monoStyle(context, fontSize: 10),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<ToolCallingMode>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: ToolCallingMode.fileDriven,
-                      label: Text('File'),
-                    ),
-                    ButtonSegment(
-                      value: ToolCallingMode.code,
-                      label: Text('Code'),
-                    ),
-                    ButtonSegment(
-                      value: ToolCallingMode.classic,
-                      label: Text('Classique'),
-                    ),
-                    ButtonSegment(
-                      value: ToolCallingMode.plan,
-                      label: Text('Plan'),
-                    ),
-                  ],
-                  selected: {toolCallingMode},
-                  onSelectionChanged: (set) => onToolCallingChanged(set.first),
+              if (enableTools) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<AgentExecutionMode>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final mode in AgentExecutionMode.values)
+                        ButtonSegment(
+                          value: mode,
+                          label: Text(mode.localizedLabel(context)),
+                        ),
+                    ],
+                    selected: {executionMode},
+                    onSelectionChanged: (set) =>
+                        onExecutionModeChanged(set.first),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              _toolSwitch(
-                context,
-                title: 'Outils SSH locaux',
-                subtitle: 'Nœuds, sonde de métriques, exec, extraits',
-                value: enableSsh,
-                onChanged: onSshChanged,
-              ),
-              _toolSwitch(
-                context,
-                title: 'Outils S3 locaux',
-                subtitle: 'Buckets, listage, lecture/écriture, presign',
-                value: enableS3,
-                onChanged: onS3Changed,
-              ),
-              _toolSwitch(
-                context,
-                title: 'Mémoire locale chiffrée',
-                subtitle: 'Notes persistantes entre les conversations',
-                value: enableMemory,
-                onChanged: onMemoryChanged,
-              ),
-              if (mcpServers.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Text(
-                  'SERVEURS MCP DE CET ASSISTANT',
+                  context.tr('ARCHITECTURE DES OUTILS', 'TOOL ARCHITECTURE'),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10),
                 ),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final server in mcpServers)
-                      FilterChip(
-                        label: Text(
-                          server.label,
-                          style: NoklyrTheme.monoStyle(
-                            context,
-                            fontSize: 11,
-                          ),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<ToolCallingMode>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final mode in ToolCallingMode.values)
+                        ButtonSegment(
+                          value: mode,
+                          label: Text(mode.localizedLabel(context)),
                         ),
-                        selected: selectedMcpIds.contains(server.id),
-                        onSelected: (_) => onToggleMcp(server.id),
-                      ),
-                  ],
+                    ],
+                    selected: {toolCallingMode},
+                    onSelectionChanged: (set) =>
+                        onToolCallingChanged(set.first),
+                  ),
                 ),
+                const SizedBox(height: 8),
+                _toolSwitch(
+                  context,
+                  title: context.tr('Outils SSH locaux', 'Local SSH tools'),
+                  subtitle: context.tr(
+                    'Nœuds, sonde de métriques, exec, extraits',
+                    'Nodes, metrics probe, exec, snippets',
+                  ),
+                  value: enableSsh,
+                  onChanged: onSshChanged,
+                ),
+                _toolSwitch(
+                  context,
+                  title: context.tr('Outils S3 locaux', 'Local S3 tools'),
+                  subtitle: context.tr(
+                    'Buckets, listage, lecture/écriture, presign',
+                    'Buckets, listing, read/write, presign',
+                  ),
+                  value: enableS3,
+                  onChanged: onS3Changed,
+                ),
+                _toolSwitch(
+                  context,
+                  title: context.tr(
+                    'Mémoire locale chiffrée',
+                    'Encrypted local memory',
+                  ),
+                  subtitle: context.tr(
+                    'Notes persistantes entre les conversations',
+                    'Persistent notes across conversations',
+                  ),
+                  value: enableMemory,
+                  onChanged: onMemoryChanged,
+                ),
+                if (mcpServers.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    context.tr(
+                      'SERVEURS MCP DE CET ASSISTANT',
+                      'MCP SERVERS FOR THIS ASSISTANT',
+                    ),
+                    style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final server in mcpServers)
+                        FilterChip(
+                          label: Text(
+                            server.label,
+                            style: NoklyrTheme.monoStyle(
+                              context,
+                              fontSize: 11,
+                            ),
+                          ),
+                          selected: selectedMcpIds.contains(server.id),
+                          onSelected: (_) => onToggleMcp(server.id),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ],
           ),
@@ -194,7 +217,10 @@ Widget visualPreviewSection(
     children: [
       const SizedBox(height: 16),
       Text(
-        'RENDU VISUEL & VISION (SUB-AGENT)',
+        context.tr(
+          'RENDU VISUEL & VISION (SUB-AGENT)',
+          'VISUAL PREVIEW & VISION (SUB-AGENT)',
+        ),
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       const SizedBox(height: 8),
@@ -206,9 +232,14 @@ Widget visualPreviewSection(
             children: [
               _toolSwitch(
                 context,
-                title: 'Aperçu visuel WebView (noklyr_preview_render)',
-                subtitle:
-                    'Capture l’écran rendu + erreurs console/DOM et résume via un modèle Vision isolé',
+                title: context.tr(
+                  'Aperçu visuel WebView (noklyr_preview_render)',
+                  'WebView Visual Preview (noklyr_preview_render)',
+                ),
+                subtitle: context.tr(
+                  'Capture l’écran rendu + erreurs console/DOM et résume via un modèle Vision isolé',
+                  'Captures rendered screen + console/DOM logs and summarizes via an isolated Vision model',
+                ),
                 value: enableVisualPreview,
                 onChanged: onVisualPreviewChanged,
               ),
@@ -218,15 +249,25 @@ Widget visualPreviewSection(
                   key: const Key('vision-endpoint-dropdown'),
                   initialValue: validSelectedId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Assistant Vision',
-                    helperText:
-                        'Sub-conversation éphémère : n’encombre pas le contexte principal',
+                  decoration: InputDecoration(
+                    labelText: context.tr(
+                      'Assistant Vision',
+                      'Vision Assistant',
+                    ),
+                    helperText: context.tr(
+                      'Sub-conversation éphémère : n’encombre pas le contexte principal',
+                      'Ephemeral sub-conversation: keeps main context clean',
+                    ),
                   ),
                   items: [
-                    const DropdownMenuItem<String?>(
+                    DropdownMenuItem<String?>(
                       value: null,
-                      child: Text('Même assistant (par défaut)'),
+                      child: Text(
+                        context.tr(
+                          'Même assistant (par défaut)',
+                          'Same assistant (default)',
+                        ),
+                      ),
                     ),
                     for (final ep in availableVisionEndpoints)
                       DropdownMenuItem<String?>(
@@ -247,10 +288,18 @@ Widget visualPreviewSection(
                       child: providerTextField(
                         context,
                         controller: visionModelCtrl,
-                        label: 'Modèle Vision (optionnel)',
-                        hint: 'ex. gpt-4o, claude-sonnet-4-5, qwen2.5-vl',
-                        helper:
-                            'Laisser vide pour utiliser le modèle par défaut de l’assistant Vision',
+                        label: context.tr(
+                          'Modèle Vision (optionnel)',
+                          'Vision model (optional)',
+                        ),
+                        hint: context.tr(
+                          'ex. gpt-4o, claude-sonnet-4-5, qwen2.5-vl',
+                          'e.g. gpt-4o, claude-sonnet-4-5, qwen2.5-vl',
+                        ),
+                        helper: context.tr(
+                          'Laisser vide pour utiliser le modèle par défaut de l’assistant Vision',
+                          'Leave blank to use the Vision assistant’s default model',
+                        ),
                       ),
                     ),
                     if (onFetchVisionModels != null) ...[
@@ -259,7 +308,11 @@ Widget visualPreviewSection(
                         onPressed: fetchingVisionModels
                             ? null
                             : onFetchVisionModels,
-                        child: Text(fetchingVisionModels ? '…' : 'Lister'),
+                        child: Text(
+                          fetchingVisionModels
+                              ? '…'
+                              : context.tr('Lister', 'List'),
+                        ),
                       ),
                     ],
                   ],
@@ -309,16 +362,19 @@ Widget contextAndStyleSection(
     children: [
       const SizedBox(height: 16),
       Text(
-        'CONTEXTE, COMPACTION & STYLE',
+        context.tr(
+          'CONTEXTE, COMPACTION & STYLE',
+          'CONTEXT, COMPACTION & STYLE',
+        ),
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       const SizedBox(height: 8),
       Card(
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
-          title: const Text('Réglages avancés'),
+          title: Text(context.tr('Réglages avancés', 'Advanced settings')),
           subtitle: Text(
-            '${responseStyle.name} · compaction ${autoCompactEnabled ? '$autoCompactThresholdPercent%' : 'off'}',
+            '${responseStyle.localizedLabel(context)} · compaction ${autoCompactEnabled ? '$autoCompactThresholdPercent%' : 'off'}',
             style: NoklyrTheme.monoStyle(context, fontSize: 10),
           ),
           childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
@@ -327,7 +383,7 @@ Widget contextAndStyleSection(
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'STYLE DE RÉPONSE',
+                  context.tr('STYLE DE RÉPONSE', 'RESPONSE STYLE'),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10),
                 ),
               ),
@@ -336,19 +392,12 @@ Widget contextAndStyleSection(
                 width: double.infinity,
                 child: SegmentedButton<ResponseStyle>(
                   showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: ResponseStyle.concise,
-                      label: Text('Concis'),
-                    ),
-                    ButtonSegment(
-                      value: ResponseStyle.normal,
-                      label: Text('Normal'),
-                    ),
-                    ButtonSegment(
-                      value: ResponseStyle.detailed,
-                      label: Text('Détaillé'),
-                    ),
+                  segments: [
+                    for (final style in ResponseStyle.values)
+                      ButtonSegment(
+                        value: style,
+                        label: Text(style.localizedLabel(context)),
+                      ),
                   ],
                   selected: {responseStyle},
                   onSelectionChanged: (set) =>
@@ -360,7 +409,10 @@ Widget contextAndStyleSection(
             providerTextField(
               context,
               controller: contextWindowCtrl,
-              label: 'Fenêtre de contexte (tokens)',
+              label: context.tr(
+                'Fenêtre de contexte (tokens)',
+                'Context window (tokens)',
+              ),
               hint: 'Auto',
               keyboardType: TextInputType.number,
             ),
@@ -368,9 +420,11 @@ Widget contextAndStyleSection(
               const SizedBox(height: 8),
               _toolSwitch(
                 context,
-                title: 'Compaction automatique',
-                subtitle:
-                    'Résume les anciens échanges au seuil choisi ou sur dépassement',
+                title: context.tr('Compaction automatique', 'Auto compaction'),
+                subtitle: context.tr(
+                  'Résume les anciens échanges au seuil choisi ou sur dépassement',
+                  'Summarizes older turns at the selected threshold or on overflow',
+                ),
                 value: autoCompactEnabled,
                 onChanged: onAutoCompactChanged,
               ),
@@ -401,8 +455,14 @@ Widget contextAndStyleSection(
                 providerTextField(
                   context,
                   controller: compactionModelCtrl,
-                  label: 'Modèle de compaction (optionnel)',
-                  hint: 'même que l’assistant',
+                  label: context.tr(
+                    'Modèle de compaction (optionnel)',
+                    'Compaction model (optional)',
+                  ),
+                  hint: context.tr(
+                    'même que l’assistant',
+                    'same as assistant',
+                  ),
                 ),
               ],
             ],

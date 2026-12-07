@@ -3,6 +3,7 @@ import 'package:noklyr/data/minigames/mini_game_generator_service.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -27,7 +28,7 @@ class MiniGamesView extends StatefulWidget {
 }
 
 class _MiniGamesViewState extends State<MiniGamesView> {
-  static const _quickIdeas = [
+  static const _quickIdeasFr = [
     (
       'Donjon IA',
       'game',
@@ -52,6 +53,34 @@ class _MiniGamesViewState extends State<MiniGamesView> {
       'Pomodoro Focus',
       'app',
       'Minuteur Pomodoro 25/5 tactile avec compteur de sessions et son WebAudio léger',
+    ),
+  ];
+
+  static const _quickIdeasEn = [
+    (
+      'AI Dungeon',
+      'game',
+      'Portrait turn-based narrative RPG using window.GameAI.askJson to generate rooms, monsters and choices with gold score & offline fallback',
+    ),
+    (
+      'Adaptive AI Quiz',
+      'game',
+      'Dynamic quiz using window.GameAI.askJson to generate player-adapted questions with combo score & persistent High Score',
+    ),
+    (
+      'Flappy Obsidian',
+      'game',
+      'Minimalist touch arcade with smooth tap-to-fly physics and dynamic obstacles',
+    ),
+    (
+      'Touch Breakout',
+      'game',
+      'Portrait brick breaker controlled by finger drag with combos and power-ups',
+    ),
+    (
+      'Pomodoro Focus',
+      'app',
+      'Touch 25/5 Pomodoro timer with session counter and lightweight WebAudio chimes',
     ),
   ];
 
@@ -89,8 +118,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
     final ep = widget.agentViewModel.selectedEndpoint;
     if (ep == null) {
       setState(
-        () => _error =
-            'Configurez d’abord un assistant IA (Local Gemma/Qwen ou Distant) dans l’onglet Agent.',
+        () => _error = context.tr(
+          'Configurez d’abord un assistant IA (Local Gemma/Qwen ou Distant) dans l’onglet Agent.',
+          'Configure an AI assistant (Local Gemma/Qwen or Remote) in the Agent tab first.',
+        ),
       );
       return;
     }
@@ -98,6 +129,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
     final titleCtrl = TextEditingController();
     final promptCtrl = TextEditingController();
     String category = 'game';
+    final ideas = context.isEnglish ? _quickIdeasEn : _quickIdeasFr;
 
     final confirmed = await showNoklyrSheet<bool>(
       context: context,
@@ -108,7 +140,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Générer avec ${ep.label}',
+                ctx.tr(
+                  'Générer avec ${ep.label}',
+                  'Generate with ${ep.label}',
+                ),
                 style: Theme.of(ctx)
                     .textTheme
                     .titleMedium
@@ -116,7 +151,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Format mobile-first, API window.GameAI & Top Score persistant inclus.',
+                ctx.tr(
+                  'Format mobile-first, API window.GameAI & Top Score persistant inclus.',
+                  'Mobile-first format, window.GameAI API & persistent High Score included.',
+                ),
                 style: Theme.of(ctx)
                     .textTheme
                     .bodySmall
@@ -126,7 +164,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: _quickIdeas.map((idea) {
+                children: ideas.map((idea) {
                   return ActionChip(
                     label: Text(
                       idea.$1,
@@ -144,9 +182,12 @@ class _MiniGamesViewState extends State<MiniGamesView> {
               const SizedBox(height: 10),
               SegmentedButton<String>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 'game', label: Text('Mini-Jeu')),
-                  ButtonSegment(value: 'app', label: Text('Mini-App')),
+                segments: [
+                  ButtonSegment(
+                    value: 'game',
+                    label: Text(ctx.tr('Mini-Jeu', 'Mini-Game')),
+                  ),
+                  const ButtonSegment(value: 'app', label: Text('Mini-App')),
                 ],
                 selected: {category},
                 onSelectionChanged: (v) =>
@@ -155,18 +196,27 @@ class _MiniGamesViewState extends State<MiniGamesView> {
               const SizedBox(height: 10),
               TextField(
                 controller: titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Titre',
-                  hintText: 'Donjon IA / Quiz / Breakout',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('Titre', 'Title'),
+                  hintText: ctx.tr(
+                    'Donjon IA / Quiz / Breakout',
+                    'AI Dungeon / Quiz / Breakout',
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: promptCtrl,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Décrivez le jeu ou mini-app',
-                  hintText: 'Règles, contrôles tactiles, difficulté, usage IA...',
+                decoration: InputDecoration(
+                  labelText: ctx.tr(
+                    'Décrivez le jeu ou mini-app',
+                    'Describe the game or mini-app',
+                  ),
+                  hintText: ctx.tr(
+                    'Règles, contrôles tactiles, difficulté, usage IA...',
+                    'Rules, touch controls, difficulty, AI usage...',
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -176,7 +226,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                   Navigator.of(ctx).pop(true);
                 },
                 icon: const Icon(Icons.auto_awesome, size: 16),
-                label: const Text('Générer & Lancer'),
+                label: Text(ctx.tr('Générer & Lancer', 'Generate & Launch')),
               ),
             ],
           ),
@@ -250,7 +300,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
           Future<void> startFreshMatch() async {
             final created = await widget.repository.createMatch(
               gameId: game.id,
-              name: 'Partie ${matches.length + 1}',
+              name: context.tr(
+                'Partie ${matches.length + 1}',
+                'Match ${matches.length + 1}',
+              ),
               configJson: game.configJson,
             );
             if (!ctx.mounted) return;
@@ -267,13 +320,16 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                   children: [
                     Expanded(
                       child: NoklyrSectionHeader(
-                        title: '${game.title} · Parties (${matches.length})',
+                        title: ctx.tr(
+                          '${game.title} · Parties (${matches.length})',
+                          '${game.title} · Matches (${matches.length})',
+                        ),
                       ),
                     ),
                     FilledButton.icon(
                       onPressed: startFreshMatch,
                       icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Nouvelle'),
+                      label: Text(ctx.tr('Nouvelle', 'New')),
                     ),
                   ],
                 ),
@@ -282,7 +338,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                   child: matches.isEmpty
                       ? Center(
                           child: Text(
-                            'Aucune partie enregistrée.\nAppuyez sur « Nouvelle » pour démarrer une partie dédiée.',
+                            ctx.tr(
+                              'Aucune partie enregistrée.\nAppuyez sur « Nouvelle » pour démarrer une partie dédiée.',
+                              'No matches recorded.\nTap "New" to start a dedicated match.',
+                            ),
                             textAlign: TextAlign.center,
                             style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                               color: Theme.of(ctx).colorScheme.onSurfaceVariant,
@@ -337,16 +396,16 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                                   ),
                                   NoklyrStatusPill(
                                     label: m.status == 'finished'
-                                        ? 'TERMINÉE'
+                                        ? ctx.tr('TERMINÉE', 'FINISHED')
                                         : m.status == 'archived'
-                                        ? 'ARCHIVÉE'
-                                        : 'ACTIVE',
+                                        ? ctx.tr('ARCHIVÉE', 'ARCHIVED')
+                                        : ctx.tr('ACTIVE', 'ACTIVE'),
                                     tone: m.status == 'active'
                                         ? NoklyrTone.success
                                         : NoklyrTone.neutral,
                                   ),
                                   IconButton(
-                                    tooltip: 'Supprimer',
+                                    tooltip: ctx.l10n.actionDelete,
                                     icon: const Icon(
                                       Icons.delete_outline,
                                       size: 18,
@@ -401,7 +460,11 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.auto_awesome, size: 15),
-              label: Text(_generating ? 'Génération...' : '+ Générer'),
+              label: Text(
+                _generating
+                    ? context.tr('Génération...', 'Generating...')
+                    : context.tr('+ Générer', '+ Generate'),
+              ),
             ),
           ),
         ],
@@ -432,7 +495,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              'Génération mobile-first avec Top Score & GameAI en cours...',
+                              context.tr(
+                                'Génération mobile-first avec Top Score & GameAI en cours...',
+                                'Mobile-first generation with High Score & GameAI in progress...',
+                              ),
                               style:
                                   NoklyrTheme.monoStyle(context, fontSize: 11),
                             ),
@@ -486,7 +552,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                                   ),
                                   const SizedBox(width: 4),
                                   IconButton(
-                                    tooltip: 'Parties',
+                                    tooltip: context.tr('Parties', 'Matches'),
                                     visualDensity: VisualDensity.compact,
                                     constraints: const BoxConstraints(
                                       minWidth: 34,
@@ -500,7 +566,7 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                                     onPressed: () => _openQuickMatchesSheet(g),
                                   ),
                                   IconButton(
-                                    tooltip: 'Supprimer',
+                                    tooltip: context.l10n.actionDelete,
                                     visualDensity: VisualDensity.compact,
                                     constraints: const BoxConstraints(
                                       minWidth: 34,
@@ -531,8 +597,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                                     ),
                                   if (matchCount > 0)
                                     NoklyrStatusPill(
-                                      label:
-                                          '$matchCount partie${matchCount > 1 ? 's' : ''}',
+                                      label: context.tr(
+                                        '$matchCount partie${matchCount > 1 ? 's' : ''}',
+                                        '$matchCount match${matchCount > 1 ? 'es' : ''}',
+                                      ),
                                       tone: NoklyrTone.accent,
                                     ),
                                   NoklyrStatusPill(
@@ -557,7 +625,10 @@ class _MiniGamesViewState extends State<MiniGamesView> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'par ${g.createdBy}',
+                                context.tr(
+                                  'par ${g.createdBy}',
+                                  'by ${g.createdBy}',
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: NoklyrTheme.monoStyle(

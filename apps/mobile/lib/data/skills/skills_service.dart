@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:noklyr/data/extensions/extensions_service.dart';
 import 'package:noklyr/data/skills/skill_models.dart';
 import 'package:noklyr/data/skills/zip_extractor.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
@@ -15,10 +16,13 @@ import 'package:noklyr/domain/models/noklyr_models.dart';
 class SkillsService {
   SkillsService({
     required this.workspace,
+    ExtensionsService? extensionsService,
     http.Client? httpClient,
-  }) : _http = httpClient ?? http.Client();
+  }) : _extensions = extensionsService ?? ExtensionsService(workspace: workspace),
+       _http = httpClient ?? http.Client();
 
   final WorkspaceStore workspace;
+  final ExtensionsService _extensions;
   final http.Client _http;
 
   static const String _disabledFilePath = '/skills/.disabled.json';
@@ -149,6 +153,7 @@ tags: [python, data]
     final skillRoot = VfsPath.parse('/skills');
     final entries = await workspace.list(skillRoot, depth: 1);
     final docs = <SkillDocument>[];
+    final seenSlugs = <String>{};
 
     for (final entry in entries) {
       if (!entry.isDir) continue;
@@ -157,7 +162,20 @@ tags: [python, data]
         slug,
         enabled: !disabled.contains(slug),
       );
-      if (doc != null) docs.add(doc);
+      if (doc != null) {
+        docs.add(doc);
+        seenSlugs.add(slug.toLowerCase());
+      }
+    }
+
+    final activeExtensions = await _extensions.listActiveExtensions();
+    for (final ext in activeExtensions) {
+      if (!ext.hasSkill || seenSlugs.contains(ext.slug.toLowerCase())) continue;
+      final doc = await _loadExtensionSkill(ext.slug);
+      if (doc != null) {
+        docs.add(doc);
+        seenSlugs.add(ext.slug.toLowerCase());
+      }
     }
 
     docs.sort(
@@ -170,7 +188,35 @@ tags: [python, data]
     await workspace.ensureInitialized();
     final clean = sanitizeSlug(slug);
     final disabled = await _readDisabledSlugs();
-    return _loadSkillFromDir(clean, enabled: !disabled.contains(clean));
+    final direct = await _loadSkillFromDir(clean, enabled: !disabled.contains(clean));
+    if (direct != null) return direct;
+    final activeExtensions = await _extensions.listActiveExtensions();
+    for (final ext in activeExtensions) {
+      if (ext.hasSkill && ext.slug.toLowerCase() == clean.toLowerCase()) {
+        return _loadExtensionSkill(ext.slug);
+      }
+    }
+    return null;
+  }
+
+  Future<SkillDocument?> _loadExtensionSkill(String extSlug) async {
+    final skillVfs = '/extensions/$extSlug/SKILL.md';
+    try {
+      final mainFile = await workspace.read(
+        VfsPath.parse(skillVfs),
+        maxChars: 256 * 1024,
+      );
+      if (mainFile.isBinary) return null;
+      return parseSkillMarkdown(
+        extSlug,
+        mainFile.content,
+        enabled: true,
+        sourcePath: skillVfs,
+      );
+    } on VfsException catch (e) {
+      if (e.code == VfsErrorCode.notFound) return null;
+      rethrow;
+    }
   }
 
   Future<SkillDocument?> _loadSkillFromDir(
@@ -258,6 +304,7 @@ tags: [python, data]
     final disabled = await _readDisabledSlugs();
     final entries = await workspace.list(VfsPath.parse('/skills'), depth: 1);
     final metas = <SkillMeta>[];
+    final seenSlugs = <String>{};
 
     for (final entry in entries) {
       if (!entry.isDir) continue;
@@ -276,6 +323,32 @@ tags: [python, data]
             enabled: !disabled.contains(slug),
           ),
         );
+        seenSlugs.add(slug.toLowerCase());
+      } on VfsException catch (e) {
+        if (e.code == VfsErrorCode.notFound) continue;
+        rethrow;
+      }
+    }
+
+    final activeExtensions = await _extensions.listActiveExtensions();
+    for (final ext in activeExtensions) {
+      if (!ext.hasSkill || seenSlugs.contains(ext.slug.toLowerCase())) continue;
+      final skillVfs = '/extensions/${ext.slug}/SKILL.md';
+      try {
+        final head = await workspace.read(
+          VfsPath.parse(skillVfs),
+          maxChars: maxFrontmatterReadChars,
+        );
+        if (head.isBinary) continue;
+        metas.add(
+          parseSkillFrontmatterOnly(
+            ext.slug,
+            head.content,
+            enabled: true,
+            sourcePath: skillVfs,
+          ),
+        );
+        seenSlugs.add(ext.slug.toLowerCase());
       } on VfsException catch (e) {
         if (e.code == VfsErrorCode.notFound) continue;
         rethrow;
@@ -299,12 +372,12 @@ tags: [python, data]
     final buf = StringBuffer()
       ..writeln('## Available Skills')
       ..writeln(
-        'Load `/skills/<slug>/SKILL.md` with `fs_read` when a task matches a skill below:',
+        'Load `<path>` (e.g. `/skills/<slug>/SKILL.md` or `/extensions/<slug>/SKILL.md`) with `fs_read` when a task matches a skill below:',
       );
     var omitted = 0;
     for (var i = 0; i < enabled.length; i++) {
       final m = enabled[i];
-      final line = '- `/skills/${m.slug}/SKILL.md` (**${m.name}**): ${m.description}';
+      final line = '- `${m.vfsPath}` (**${m.name}**): ${m.description}';
       if (i > 0 && buf.length + line.length + 80 > maxPromptIndexChars) {
         omitted = enabled.length - i;
         break;
@@ -338,7 +411,7 @@ tags: [python, data]
         : 'Applique le skill /${target.meta.slug} (${target.meta.name}).';
     final turnSuffix =
         '## Active Skill Invocation: /${target.meta.slug} (${target.meta.name})\n'
-        'Path: /skills/${target.meta.slug}/SKILL.md\n'
+        'Path: ${target.meta.vfsPath}\n'
         '${target.meta.allowedTools.isNotEmpty ? 'Recommended tools: ${target.meta.allowedTools.join(', ')}\n' : ''}\n'
         '${target.body}';
 

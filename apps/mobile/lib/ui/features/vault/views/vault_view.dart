@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
 import 'package:noklyr/data/services/device_harness_service.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
@@ -10,6 +11,7 @@ import 'package:noklyr/data/services/ssh_key_generator.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -41,6 +43,7 @@ class VaultView extends StatelessWidget {
     this.soulService,
     this.skillsService,
     this.sandboxRuntimeManager,
+    this.packageManagerService,
     this.agentViewModel,
     this.cockpitRepository,
   });
@@ -57,6 +60,7 @@ class VaultView extends StatelessWidget {
   final SoulService? soulService;
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
+  final PackageManagerService? packageManagerService;
   final AgentViewModel? agentViewModel;
   final CockpitRepository? cockpitRepository;
 
@@ -100,11 +104,16 @@ class VaultView extends StatelessWidget {
           Future<void> save() async {
             final label = labelCtrl.text.trim();
             final pem = pemCtrl.text.trim();
+            final reqErr = ctx.tr(
+              'Renseignez un nom de clé et une clé privée PEM.',
+              'Enter a key name and PEM private key.',
+            );
+            final importErr = ctx.tr(
+              'Import impossible',
+              'Import failed',
+            );
             if (label.isEmpty || pem.isEmpty) {
-              setModalState(
-                () => dialogError =
-                    'Renseignez un nom de clé et une clé privée PEM.',
-              );
+              setModalState(() => dialogError = reqErr);
               return;
             }
             setModalState(() {
@@ -123,13 +132,15 @@ class VaultView extends StatelessWidget {
               if (!ctx.mounted) return;
               setModalState(() {
                 busy = false;
-                dialogError = 'Import impossible : $e';
+                dialogError = '$importErr : $e';
               });
             }
           }
 
           return AlertDialog(
-            title: const Text('Importer une clé SSH privée'),
+            title: Text(
+              ctx.tr('Importer une clé SSH privée', 'Import Private SSH Key'),
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -137,8 +148,8 @@ class VaultView extends StatelessWidget {
                 children: [
                   TextField(
                     controller: labelCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Nom de la clé',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Nom de la clé', 'Key name'),
                       hintText: 'id_ed25519_noklyr',
                     ),
                   ),
@@ -147,8 +158,11 @@ class VaultView extends StatelessWidget {
                     controller: passCtrl,
                     obscureText: true,
                     onChanged: (_) => detect(),
-                    decoration: const InputDecoration(
-                      labelText: 'Passphrase (si la clé est protégée)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Passphrase (si la clé est protégée)',
+                        'Passphrase (if key is encrypted)',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -157,18 +171,28 @@ class VaultView extends StatelessWidget {
                     maxLines: 6,
                     onChanged: (_) => detect(),
                     style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
-                    decoration: const InputDecoration(
-                      labelText: 'Clé privée (OpenSSH / PEM)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Clé privée (OpenSSH / PEM)',
+                        'Private key (OpenSSH / PEM)',
+                      ),
                       hintText: '-----BEGIN OPENSSH PRIVATE KEY-----',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     detectedAlgorithm == null
-                        ? 'Algorithme détecté automatiquement à l’import '
-                            '(Ed25519 / RSA / ECDSA).'
-                        : 'Algorithme détecté : $detectedAlgorithm',
+                        ? ctx.tr(
+                            'Algorithme détecté automatiquement à l’import '
+                            '(Ed25519 / RSA / ECDSA).',
+                            'Algorithm auto-detected on import '
+                            '(Ed25519 / RSA / ECDSA).',
+                          )
+                        : ctx.tr(
+                            'Algorithme détecté : $detectedAlgorithm',
+                            'Detected algorithm: $detectedAlgorithm',
+                          ),
                     style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                         ),
@@ -188,11 +212,15 @@ class VaultView extends StatelessWidget {
             actions: [
               OutlinedButton(
                 onPressed: busy ? null : () => Navigator.of(ctx).pop(),
-                child: const Text('Annuler'),
+                child: Text(ctx.l10n.actionCancel),
               ),
               FilledButton(
                 onPressed: busy ? null : save,
-                child: Text(busy ? 'Import…' : 'Importer'),
+                child: Text(
+                  busy
+                      ? ctx.tr('Import…', 'Importing…')
+                      : ctx.tr('Importer', 'Import'),
+                ),
               ),
             ],
           );
@@ -212,21 +240,29 @@ class VaultView extends StatelessWidget {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Appairer un nœud noklyr-mcp'),
+        title: Text(
+          ctx.tr('Appairer un nœud noklyr-mcp', 'Pair a noklyr-mcp Node'),
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Run `noklyr-mcp pair --endpoint http://<ip>:8787` on your VPS/Pi and paste the pairing URI:',
+                ctx.tr(
+                  'Exécutez `noklyr-mcp pair --endpoint http://<ip>:8787` sur votre VPS/Pi puis collez l’URI d’appairage :',
+                  'Run `noklyr-mcp pair --endpoint http://<ip>:8787` on your VPS/Pi and paste the pairing URI:',
+                ),
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: labelCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Libellé du nœud (optionnel)',
+                decoration: InputDecoration(
+                  labelText: ctx.tr(
+                    'Libellé du nœud (optionnel)',
+                    'Node label (optional)',
+                  ),
                   hintText: 'vps-prod-mcp',
                 ),
               ),
@@ -234,27 +270,37 @@ class VaultView extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: () => runGuarded(
-                    ctx,
-                    () async {
-                      final mlKit = MlKitToolsService();
-                      final photo = await mlKit.capturePhoto();
-                      if (photo == null) return;
-                      final codes = await mlKit.scanBarcodeFromFile(photo);
-                      final raw = codes.isEmpty
-                          ? ''
-                          : codes.first.rawValue.trim();
-                      if (raw.isEmpty) {
-                        throw const FormatException(
-                          'Aucun QR code lisible sur la photo.',
-                        );
-                      }
-                      uriCtrl.text = raw;
-                    },
-                    errorPrefix: 'Scan QR impossible',
-                  ),
+                  onPressed: () {
+                    final noQrMsg = ctx.tr(
+                      'Aucun QR code lisible sur la photo.',
+                      'No readable QR code in photo.',
+                    );
+                    final scanErrPrefix = ctx.tr(
+                      'Scan QR impossible',
+                      'QR scan failed',
+                    );
+                    runGuarded(
+                      ctx,
+                      () async {
+                        final mlKit = MlKitToolsService();
+                        final photo = await mlKit.capturePhoto();
+                        if (photo == null) return;
+                        final codes = await mlKit.scanBarcodeFromFile(photo);
+                        final raw = codes.isEmpty
+                            ? ''
+                            : codes.first.rawValue.trim();
+                        if (raw.isEmpty) {
+                          throw FormatException(noQrMsg);
+                        }
+                        uriCtrl.text = raw;
+                      },
+                      errorPrefix: scanErrPrefix,
+                    );
+                  },
                   icon: const Icon(Icons.qr_code_scanner, size: 16),
-                  label: const Text('Scanner un QR (ML Kit)'),
+                  label: Text(
+                    ctx.tr('Scanner un QR (ML Kit)', 'Scan QR (ML Kit)'),
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -262,10 +308,10 @@ class VaultView extends StatelessWidget {
                 controller: uriCtrl,
                 maxLines: 3,
                 style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
-                decoration: const InputDecoration(
-                  labelText: 'URI d’appairage',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('URI d’appairage', 'Pairing URI'),
                   hintText: 'noklyr://pair?v=1&ep=...&pk=...&tok=...',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -274,7 +320,7 @@ class VaultView extends StatelessWidget {
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () async {
@@ -290,7 +336,7 @@ class VaultView extends StatelessWidget {
                 if (ctx.mounted) Navigator.of(ctx).pop();
               }
             },
-            child: const Text('Appairer (X25519)'),
+            child: Text(ctx.tr('Appairer (X25519)', 'Pair (X25519)')),
           ),
         ],
       ),
@@ -303,7 +349,7 @@ class VaultView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Vault'),
+        title: Text(context.l10n.settingsVaultTitle),
       ),
       body: SafeArea(
         top: false,
@@ -343,7 +389,7 @@ class VaultView extends StatelessWidget {
                             ),
                             const SizedBox(width: 10),
                             Text(
-                              'Vault local-first',
+                              context.tr('Vault local-first', 'Local-first Vault'),
                               style: Theme.of(context)
                                   .textTheme
                                   .titleSmall
@@ -358,7 +404,10 @@ class VaultView extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'All profiles, SSH keys, S3 tokens, and chat logs remain encrypted on this device. Zero central cloud.',
+                          context.tr(
+                            'Tous les profils, clés SSH, tokens S3 et journaux restent chiffrés sur cet appareil. Zéro cloud central.',
+                            'All profiles, SSH keys, S3 tokens, and chat logs remain encrypted on this device. Zero central cloud.',
+                          ),
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                                 height: 1.4,
@@ -387,7 +436,10 @@ class VaultView extends StatelessWidget {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Workspace IA (SOUL · Skills · Sandbox)',
+                                context.tr(
+                                  'Workspace IA (SOUL · Skills · Sandbox)',
+                                  'AI Workspace (SOUL · Skills · Sandbox)',
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -400,7 +452,10 @@ class VaultView extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Configurez le pré-prompt /SOUL.md, vos Skills Claude Code (/skills/) et les runtimes locaux (JS, WebView, Pyodide Python).',
+                          context.tr(
+                            'Configurez le pré-prompt /SOUL.md, vos Skills Claude Code (/skills/) et les runtimes locaux (JS, WebView, Pyodide Python).',
+                            'Configure the /SOUL.md pre-prompt, your Claude Code Skills (/skills/) and local runtimes (JS, WebView, Pyodide Python).',
+                          ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 10),
@@ -449,6 +504,10 @@ class VaultView extends StatelessWidget {
                                       builder: (_) => SandboxRuntimesView(
                                         runtimeManager: sandboxRuntimeManager!,
                                         scriptRunner: scriptRunnerService,
+                                        packageManager:
+                                            packageManagerService ??
+                                            agentViewModel?.toolsRegistry
+                                                .packageManager,
                                       ),
                                     ),
                                   );
@@ -497,9 +556,12 @@ class VaultView extends StatelessWidget {
                     children: [
                       ListTile(
                         leading: const Icon(Icons.key_outlined),
-                        title: const Text('Clés SSH'),
+                        title: Text(context.tr('Clés SSH', 'SSH Keys')),
                         subtitle: Text(
-                          '${keys.length} clé(s) dans le vault chiffré',
+                          context.tr(
+                            '${keys.length} clé(s) dans le vault chiffré',
+                            '${keys.length} key(s) in encrypted vault',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         trailing: OutlinedButton(
@@ -511,7 +573,7 @@ class VaultView extends StatelessWidget {
                             ),
                             minimumSize: Size.zero,
                           ),
-                          child: const Text('+ Importer'),
+                          child: Text(context.tr('+ Importer', '+ Import')),
                         ),
                       ),
                       for (final key in keys) ...[
@@ -536,9 +598,17 @@ class VaultView extends StatelessWidget {
                       const Divider(),
                       ListTile(
                         leading: const Icon(Icons.qr_code_scanner_outlined),
-                        title: const Text('Nœuds MCP appairés'),
+                        title: Text(
+                          context.tr(
+                            'Nœuds MCP appairés',
+                            'Paired MCP Nodes',
+                          ),
+                        ),
                         subtitle: Text(
-                          '${peers.length} appairé(s) · $sharedSshCount SSH, $sharedS3Count S3 partagés',
+                          context.tr(
+                            '${peers.length} appairé(s) · $sharedSshCount SSH, $sharedS3Count S3 partagés',
+                            '${peers.length} paired · $sharedSshCount SSH, $sharedS3Count S3 shared',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         trailing: OutlinedButton(
@@ -552,7 +622,7 @@ class VaultView extends StatelessWidget {
                             ),
                             minimumSize: Size.zero,
                           ),
-                          child: const Text('+ Appairer'),
+                          child: Text(context.tr('+ Appairer', '+ Pair')),
                         ),
                       ),
                       for (final peer in peers) ...[
@@ -587,7 +657,9 @@ class VaultView extends StatelessWidget {
                                   ),
                                   minimumSize: Size.zero,
                                 ),
-                                child: const Text('Synchroniser'),
+                                child: Text(
+                                  context.tr('Synchroniser', 'Sync'),
+                                ),
                               ),
                               IconButton(
                                 icon: const Icon(Icons.delete_outline, size: 18),
@@ -601,9 +673,17 @@ class VaultView extends StatelessWidget {
                       const Divider(),
                       ListTile(
                         leading: const Icon(Icons.api_outlined),
-                        title: const Text('APIs business & dev'),
+                        title: Text(
+                          context.tr(
+                            'APIs business & dev',
+                            'Business & Dev APIs',
+                          ),
+                        ),
                         subtitle: Text(
-                          'GitHub CI/code, Stripe, PayPal, REST sur mesure',
+                          context.tr(
+                            'GitHub CI/code, Stripe, PayPal, REST sur mesure',
+                            'GitHub CI/code, Stripe, PayPal, custom REST',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         trailing: const Icon(Icons.chevron_right, size: 18),
@@ -622,9 +702,17 @@ class VaultView extends StatelessWidget {
                         const Divider(),
                         ListTile(
                           leading: const Icon(Icons.code_outlined),
-                          title: const Text('Outils script dynamiques'),
+                          title: Text(
+                            context.tr(
+                              'Outils script dynamiques',
+                              'Dynamic Script Tools',
+                            ),
+                          ),
                           subtitle: Text(
-                            'Outils JS / SH / SSH réutilisables créés par l’IA',
+                            context.tr(
+                              'Outils JS / SH / SSH réutilisables créés par l’IA',
+                              'Reusable JS / SH / SSH tools created by AI',
+                            ),
                             style: NoklyrTheme.monoStyle(context, fontSize: 11),
                           ),
                           trailing: const Icon(Icons.chevron_right, size: 18),
@@ -643,9 +731,17 @@ class VaultView extends StatelessWidget {
                       const Divider(),
                       ListTile(
                         leading: const Icon(Icons.notifications_active_outlined),
-                        title: const Text('Rappels & boucles de fond'),
+                        title: Text(
+                          context.tr(
+                            'Rappels & boucles de fond',
+                            'Reminders & Background Loops',
+                          ),
+                        ),
                         subtitle: Text(
-                          '${automationsViewModel.tasks.where((t) => t.enabled).length} active(s) · WorkManager + notification locale',
+                          context.tr(
+                            '${automationsViewModel.tasks.where((t) => t.enabled).length} active(s) · WorkManager + notification locale',
+                            '${automationsViewModel.tasks.where((t) => t.enabled).length} active · WorkManager + local notification',
+                          ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         trailing: const Icon(Icons.chevron_right, size: 18),
@@ -667,11 +763,17 @@ class VaultView extends StatelessWidget {
                               ? Icons.dark_mode_outlined
                               : Icons.light_mode_outlined,
                         ),
-                        title: const Text('Mode sombre'),
+                        title: Text(context.tr('Mode sombre', 'Dark Mode')),
                         subtitle: Text(
                           themeController.isDark
-                              ? 'Ardoise sombre (#0A0B0E)'
-                              : 'Ardoise claire (#F7F8FA)',
+                              ? context.tr(
+                                  'Ardoise sombre (#0A0B0E)',
+                                  'Dark slate (#0A0B0E)',
+                                )
+                              : context.tr(
+                                  'Ardoise claire (#F7F8FA)',
+                                  'Light slate (#F7F8FA)',
+                                ),
                           style: NoklyrTheme.monoStyle(context, fontSize: 11),
                         ),
                         value: themeController.isDark,
@@ -774,7 +876,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
             break;
         }
       },
-      errorPrefix: 'Demande de permission « ${domain.label} » impossible',
+      errorPrefix: context.tr(
+        'Demande de permission « ${domain.label} » impossible',
+        'Permission request "${domain.label}" failed',
+      ),
     );
     await _refresh();
   }
@@ -793,7 +898,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
         if (!mounted) return;
         setState(() => _status = next);
       },
-      errorPrefix: 'Activation « ${domain.label} » impossible',
+      errorPrefix: context.tr(
+        'Activation « ${domain.label} » impossible',
+        'Toggle "${domain.label}" failed',
+      ),
     );
   }
 
@@ -801,7 +909,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
     await runGuarded(
       context,
       () => _service.openDefaultAssistantSettings(),
-      errorPrefix: 'Ouverture des réglages d’assistant impossible',
+      errorPrefix: context.tr(
+        'Ouverture des réglages d’assistant impossible',
+        'Failed to open assistant settings',
+      ),
     );
   }
 
@@ -813,7 +924,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
         if (!mounted) return;
         setState(() => _wakeConfig = next);
       },
-      errorPrefix: 'Activation du mot-clé d’éveil impossible',
+      errorPrefix: context.tr(
+        'Activation du mot-clé d’éveil impossible',
+        'Wake word activation failed',
+      ),
     );
   }
 
@@ -823,24 +937,29 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
       final saved = await showNoklyrDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Mot-clé d’éveil (« Hey … »)'),
+          title: Text(
+            ctx.tr('Mot-clé d’éveil (« Hey … »)', 'Wake Word ("Hey …")'),
+          ),
           content: TextField(
             controller: ctrl,
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Expression vocale',
+            decoration: InputDecoration(
+              labelText: ctx.tr('Expression vocale', 'Voice phrase'),
               hintText: 'Hey Noklyr',
-              helperText: 'Ex. « Hey Noklyr », « Hey Jarvis »',
+              helperText: ctx.tr(
+                'Ex. « Hey Noklyr », « Hey Jarvis »',
+                'e.g. "Hey Noklyr", "Hey Jarvis"',
+              ),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
+              child: Text(ctx.l10n.actionCancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('Enregistrer'),
+              child: Text(ctx.l10n.actionSave),
             ),
           ],
         ),
@@ -881,7 +1000,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Téléphone & permissions',
+                  context.tr(
+                    'Téléphone & permissions',
+                    'Phone & Permissions',
+                  ),
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -889,7 +1011,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
               ),
               IconButton(
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                tooltip: 'Actualiser les permissions',
+                tooltip: context.tr(
+                  'Actualiser les permissions',
+                  'Refresh permissions',
+                ),
                 visualDensity: VisualDensity.compact,
                 onPressed: _refresh,
               ),
@@ -897,7 +1022,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
           ),
           const SizedBox(height: 4),
           Text(
-            'Cockpit modulaire 100% Play Store : seuls les domaines actifs et autorisés sont exposés au LLM.',
+            context.tr(
+              'Cockpit modulaire 100% Play Store : seuls les domaines actifs et autorisés sont exposés au LLM.',
+              'Modular 100% Play Store Cockpit: only active and permitted domains are exposed to the LLM.',
+            ),
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
@@ -907,19 +1035,25 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
             children: [
               Expanded(
                 child: Text(
-                  'Dossiers SAF autorisés (${status.safFolders.length})',
+                  context.tr(
+                    'Dossiers SAF autorisés (${status.safFolders.length})',
+                    'Authorized SAF folders (${status.safFolders.length})',
+                  ),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               NoklyrStatusPill(
-                label: '+ Ajouter un dossier',
+                label: context.tr('+ Ajouter un dossier', '+ Add Folder'),
                 tone: NoklyrTone.accent,
                 onTap: () => runGuarded(
                   context,
                   _pickSafFolder,
-                  errorPrefix: 'Ajout du dossier impossible',
+                  errorPrefix: context.tr(
+                    'Ajout du dossier impossible',
+                    'Add folder failed',
+                  ),
                 ),
               ),
             ],
@@ -927,7 +1061,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
           const SizedBox(height: 6),
           if (status.safFolders.isEmpty)
             Text(
-              'Aucun dossier autorisé — ajoutez Documents ou Download pour activer les outils fichiers.',
+              context.tr(
+                'Aucun dossier autorisé — ajoutez Documents ou Download pour activer les outils fichiers.',
+                'No folders authorized — add Documents or Downloads to enable file tools.',
+              ),
               style: NoklyrTheme.monoStyle(context, fontSize: 11),
             )
           else
@@ -953,7 +1090,10 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
                     onDeleted: () => runGuarded(
                       context,
                       () => _removeSafFolder(folder.uri),
-                      errorPrefix: 'Retrait du dossier impossible',
+                      errorPrefix: context.tr(
+                        'Retrait du dossier impossible',
+                        'Remove folder failed',
+                      ),
                     ),
                   ),
               ],
@@ -970,11 +1110,11 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
                 final active = status.isDomainActive(domain);
                 final label = !hasPerm
                     ? (domain == DeviceHarnessDomain.files
-                        ? '+ Dossier'
-                        : 'Autoriser')
+                        ? context.tr('+ Dossier', '+ Folder')
+                        : context.l10n.actionAllow)
                     : active
-                        ? 'Actif'
-                        : 'Coupé';
+                        ? context.tr('Actif', 'Active')
+                        : context.tr('Coupé', 'Off');
                 final tone = !hasPerm
                     ? NoklyrTone.warning
                     : active
@@ -996,10 +1136,15 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
           const Divider(height: 16),
           _PermissionActionRow(
             icon: Icons.assistant_rounded,
-            title: 'Assistant Android',
-            subtitle: 'Définir Noklyr comme assistant numérique',
+            title: context.tr('Assistant Android', 'Android Assistant'),
+            subtitle: context.tr(
+              'Définir Noklyr comme assistant numérique',
+              'Set Noklyr as digital assistant',
+            ),
             granted: assistantActive,
-            actionLabel: assistantActive ? 'Actif' : 'Configurer',
+            actionLabel: assistantActive
+                ? context.tr('Actif', 'Active')
+                : context.tr('Configurer', 'Setup'),
             onAction: _openAssistantSettings,
           ),
           const Divider(height: 16),
@@ -1012,13 +1157,19 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Wake Word (« ${_wakeConfig.phrase} »)',
+                      context.tr(
+                        'Wake Word (« ${_wakeConfig.phrase} »)',
+                        'Wake Word ("${_wakeConfig.phrase}")',
+                      ),
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      'Service micro en arrière-plan (notification persistante Android)',
+                      context.tr(
+                        'Service micro en arrière-plan (notification persistante Android)',
+                        'Background mic service (persistent Android notification)',
+                      ),
                       style: NoklyrTheme.monoStyle(context, fontSize: 11),
                     ),
                   ],
@@ -1026,12 +1177,17 @@ class _PhoneHarnessCardState extends State<_PhoneHarnessCard>
               ),
               IconButton(
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                tooltip: 'Modifier le mot-clé',
+                tooltip: context.tr(
+                  'Modifier le mot-clé',
+                  'Edit wake word',
+                ),
                 visualDensity: VisualDensity.compact,
                 onPressed: _editWakePhrase,
               ),
               NoklyrStatusPill(
-                label: wakeActive ? 'Actif' : 'Inactif',
+                label: wakeActive
+                    ? context.tr('Actif', 'Active')
+                    : context.tr('Inactif', 'Inactive'),
                 tone: wakeActive ? NoklyrTone.success : NoklyrTone.neutral,
                 showDot: true,
                 onTap: _toggleWakeWord,

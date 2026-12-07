@@ -4,6 +4,7 @@ import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -99,7 +100,14 @@ class _SoulEditorViewState extends State<SoulEditorView> {
         _projectDirty = false;
       });
     } catch (e) {
-      if (mounted) setState(() => _statusMessage = 'Erreur chargement : $e');
+      if (mounted) {
+        setState(
+          () => _statusMessage = context.tr(
+            'Erreur chargement : $e',
+            'Load error: $e',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -155,7 +163,10 @@ class _SoulEditorViewState extends State<SoulEditorView> {
       if (!mounted) return;
       setState(() {
         _assembled = assembled;
-        _statusMessage = 'SOUL enregistré dans le workspace.';
+        _statusMessage = context.tr(
+          'SOUL enregistré dans le workspace.',
+          'SOUL saved to workspace.',
+        );
       });
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -173,7 +184,10 @@ class _SoulEditorViewState extends State<SoulEditorView> {
       _globalDirty = false;
       _assembled = assembled;
       _saving = false;
-      _statusMessage = 'SOUL global réinitialisé.';
+      _statusMessage = context.tr(
+        'SOUL global réinitialisé.',
+        'Global SOUL reset.',
+      );
     });
   }
 
@@ -189,7 +203,10 @@ class _SoulEditorViewState extends State<SoulEditorView> {
       _projectDirty = false;
       _assembled = assembled;
       _saving = false;
-      _statusMessage = 'SOUL du projet "${proj.name}" effacé.';
+      _statusMessage = context.tr(
+        'SOUL du projet "${proj.name}" effacé.',
+        'Project "${proj.name}" SOUL cleared.',
+      );
     });
   }
 
@@ -197,7 +214,10 @@ class _SoulEditorViewState extends State<SoulEditorView> {
     _globalCtrl.text = preset.content;
     setState(() {
       _globalDirty = true;
-      _statusMessage = 'Preset « ${preset.name} » chargé (non encore enregistré).';
+      _statusMessage = context.tr(
+        'Preset « ${preset.name} » chargé (non encore enregistré).',
+        'Preset "${preset.name}" loaded (not saved yet).',
+      );
     });
   }
 
@@ -230,7 +250,7 @@ class _SoulEditorViewState extends State<SoulEditorView> {
                 Icons.save_outlined,
                 color: isDirty ? cs.primary : null,
               ),
-              tooltip: 'Enregistrer',
+              tooltip: context.l10n.actionSave,
               onPressed: _tab == 2 ? null : _saveCurrent,
             ),
         ],
@@ -244,10 +264,16 @@ class _SoulEditorViewState extends State<SoulEditorView> {
                 children: [
                   SegmentedButton<int>(
                     showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 0, label: Text('Global')),
-                      ButtonSegment(value: 1, label: Text('Projet')),
-                      ButtonSegment(value: 2, label: Text('Aperçu')),
+                    segments: [
+                      const ButtonSegment(value: 0, label: Text('Global')),
+                      ButtonSegment(
+                        value: 1,
+                        label: Text(context.tr('Projet', 'Project')),
+                      ),
+                      ButtonSegment(
+                        value: 2,
+                        label: Text(context.tr('Aperçu', 'Preview')),
+                      ),
                     ],
                     selected: {_tab},
                     onSelectionChanged: (set) async {
@@ -296,15 +322,15 @@ class _SoulEditorViewState extends State<SoulEditorView> {
               style: NoklyrTheme.monoStyle(context, fontSize: 12),
             ),
             if (_globalDirty)
-              const NoklyrStatusPill(
-                label: 'Modifié',
+              NoklyrStatusPill(
+                label: context.tr('Modifié', 'Modified'),
                 tone: NoklyrTone.warning,
               ),
           ],
         ),
         const SizedBox(height: 8),
         Text(
-          'Presets rapides',
+          context.tr('Presets rapides', 'Quick presets'),
           style: Theme.of(context).textTheme.labelMedium,
         ),
         const SizedBox(height: 6),
@@ -340,12 +366,14 @@ class _SoulEditorViewState extends State<SoulEditorView> {
             FilledButton.icon(
               onPressed: _saving ? null : _saveCurrent,
               icon: const Icon(Icons.save_outlined, size: 16),
-              label: const Text('Enregistrer /SOUL.md'),
+              label: Text(
+                context.tr('Enregistrer /SOUL.md', 'Save /SOUL.md'),
+              ),
             ),
             OutlinedButton.icon(
               onPressed: _saving ? null : _resetGlobal,
               icon: const Icon(Icons.restart_alt_rounded, size: 16),
-              label: const Text('Réinitialiser'),
+              label: Text(context.tr('Réinitialiser', 'Reset')),
             ),
           ],
         ),
@@ -358,7 +386,10 @@ class _SoulEditorViewState extends State<SoulEditorView> {
       return NoklyrSurfaceCard(
         padding: const EdgeInsets.all(14),
         child: Text(
-          'Aucun projet Cockpit créé pour le moment. Créez un projet ou écrivez directement dans `/projects/<nom>/SOUL.md`.',
+          context.tr(
+            'Aucun projet Cockpit créé pour le moment. Créez un projet ou écrivez directement dans `/projects/<nom>/SOUL.md`.',
+            'No project created yet. Create a project or write directly to `/projects/<name>/SOUL.md`.',
+          ),
           style: Theme.of(context).textTheme.bodyMedium,
         ),
       );
@@ -371,9 +402,9 @@ class _SoulEditorViewState extends State<SoulEditorView> {
         DropdownButtonFormField<String>(
           initialValue: selected?.id,
           isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Projet cible',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: context.tr('Projet cible', 'Target project'),
+            border: const OutlineInputBorder(),
           ),
           items: [
             for (final p in _projects)
@@ -401,8 +432,8 @@ class _SoulEditorViewState extends State<SoulEditorView> {
                 style: NoklyrTheme.monoStyle(context, fontSize: 11),
               ),
               if (_projectDirty)
-                const NoklyrStatusPill(
-                  label: 'Modifié',
+                NoklyrStatusPill(
+                  label: context.tr('Modifié', 'Modified'),
                   tone: NoklyrTone.warning,
                 ),
             ],
@@ -428,12 +459,14 @@ class _SoulEditorViewState extends State<SoulEditorView> {
             FilledButton.icon(
               onPressed: _saving ? null : _saveCurrent,
               icon: const Icon(Icons.save_outlined, size: 16),
-              label: const Text('Enregistrer projet'),
+              label: Text(context.tr('Enregistrer projet', 'Save project')),
             ),
             OutlinedButton.icon(
               onPressed: _saving ? null : _clearProjectSoul,
               icon: const Icon(Icons.delete_outline, size: 16),
-              label: const Text('Effacer SOUL projet'),
+              label: Text(
+                context.tr('Effacer SOUL projet', 'Clear project SOUL'),
+              ),
             ),
           ],
         ),
@@ -444,7 +477,9 @@ class _SoulEditorViewState extends State<SoulEditorView> {
   Widget _buildPreviewTab(BuildContext context, ColorScheme cs) {
     final assembled = _assembled;
     if (assembled == null) {
-      return const Center(child: Text('Aperçu indisponible'));
+      return Center(
+        child: Text(context.tr('Aperçu indisponible', 'Preview unavailable')),
+      );
     }
 
     return Column(
@@ -460,24 +495,27 @@ class _SoulEditorViewState extends State<SoulEditorView> {
             ),
             NoklyrStatusPill(
               label: assembled.globalSoul.isNotEmpty
-                  ? 'Global: actif'
-                  : 'Global: vide',
+                  ? context.tr('Global: actif', 'Global: active')
+                  : context.tr('Global: vide', 'Global: empty'),
               tone: assembled.globalSoul.isNotEmpty
                   ? NoklyrTone.success
                   : NoklyrTone.neutral,
             ),
             NoklyrStatusPill(
               label: assembled.projectSoul.isNotEmpty
-                  ? 'Projet (${assembled.projectName}): actif'
-                  : 'Projet: aucun',
+                  ? context.tr(
+                      'Projet (${assembled.projectName}): actif',
+                      'Project (${assembled.projectName}): active',
+                    )
+                  : context.tr('Projet: aucun', 'Project: none'),
               tone: assembled.projectSoul.isNotEmpty
                   ? NoklyrTone.success
                   : NoklyrTone.neutral,
             ),
             NoklyrStatusPill(
               label: assembled.assistantPrompt.isNotEmpty
-                  ? 'Assistant: actif'
-                  : 'Assistant: aucun',
+                  ? context.tr('Assistant: actif', 'Assistant: active')
+                  : context.tr('Assistant: aucun', 'Assistant: none'),
               tone: assembled.assistantPrompt.isNotEmpty
                   ? NoklyrTone.success
                   : NoklyrTone.neutral,
@@ -489,7 +527,10 @@ class _SoulEditorViewState extends State<SoulEditorView> {
           padding: const EdgeInsets.all(12),
           child: SelectableText(
             assembled.combinedPrompt.isEmpty
-                ? '(Aucune instruction configurée)'
+                ? context.tr(
+                    '(Aucune instruction configurée)',
+                    '(No instructions configured)',
+                  )
                 : assembled.combinedPrompt,
             style: NoklyrTheme.monoStyle(context, fontSize: 11.5),
           ),

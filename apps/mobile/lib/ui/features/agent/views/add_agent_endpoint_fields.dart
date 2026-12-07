@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/ai_gateway_urls.dart';
 import 'package:noklyr/domain/context_meter.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 
@@ -40,11 +41,15 @@ Widget providerTextField(
   );
 }
 
-String? requiredField(String? value) =>
-    (value == null || value.trim().isEmpty) ? 'Champ requis' : null;
+String? requiredField(String? value, {BuildContext? context}) =>
+    (value == null || value.trim().isEmpty)
+    ? (context?.tr('Champ requis', 'Required field') ?? 'Champ requis')
+    : null;
 
-String? requiredModel(String? value) =>
-    (value == null || value.trim().isEmpty) ? 'Modèle requis' : null;
+String? requiredModel(String? value, {BuildContext? context}) =>
+    (value == null || value.trim().isEmpty)
+    ? (context?.tr('Modèle requis', 'Model required') ?? 'Modèle requis')
+    : null;
 
 /// Cloudflare AI Gateway block: account, gateway, route, gateway token and a
 /// live preview of the URL that will be stored.
@@ -64,32 +69,43 @@ Widget cloudflareFields(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        'PASSERELLE CLOUDFLARE',
+        context.tr('PASSERELLE CLOUDFLARE', 'CLOUDFLARE GATEWAY'),
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       const SizedBox(height: 10),
       providerTextField(
         context,
         controller: accountCtrl,
-        label: 'ID de compte Cloudflare',
-        hint: 'ex. 023e105f4ecef8ad9ca31a8372d0c353',
+        label: context.tr(
+          'ID de compte Cloudflare',
+          'Cloudflare Account ID',
+        ),
+        hint: context.tr(
+          'ex. 023e105f4ecef8ad9ca31a8372d0c353',
+          'e.g. 023e105f4ecef8ad9ca31a8372d0c353',
+        ),
         validator: (value) => (value == null || value.trim().isEmpty)
-            ? 'Compte Cloudflare requis'
+            ? context.tr(
+                'Compte Cloudflare requis',
+                'Cloudflare account required',
+              )
             : null,
       ),
       const SizedBox(height: 12),
       providerTextField(
         context,
         controller: gatewayCtrl,
-        label: 'ID de la passerelle (gateway)',
-        hint: 'ex. noklyr-prod',
+        label: context.tr('ID de la passerelle (gateway)', 'Gateway ID'),
+        hint: context.tr('ex. noklyr-prod', 'e.g. noklyr-prod'),
         validator: (value) => (value == null || value.trim().isEmpty)
-            ? 'Gateway ID requis'
+            ? context.tr('Gateway ID requis', 'Gateway ID required')
             : null,
       ),
       const SizedBox(height: 12),
       InputDecorator(
-        decoration: const InputDecoration(labelText: 'Route Cloudflare'),
+        decoration: InputDecoration(
+          labelText: context.tr('Route Cloudflare', 'Cloudflare route'),
+        ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<CloudflareRoute>(
             key: const Key('cloudflare-route-dropdown'),
@@ -109,7 +125,10 @@ Widget cloudflareFields(
       providerTextField(
         context,
         controller: tokenCtrl,
-        label: 'Jeton de la passerelle (facultatif)',
+        label: context.tr(
+          'Jeton de la passerelle (facultatif)',
+          'Gateway token (optional)',
+        ),
         hint: 'cf-aig-authorization : Bearer …',
         obscure: true,
       ),
@@ -150,28 +169,37 @@ Widget openRouterFields(
     children: [
       const SizedBox(height: 12),
       Text(
-        'OPENROUTER · MÉTADONNÉES (FACULTATIF)',
+        context.tr(
+          'OPENROUTER · MÉTADONNÉES (FACULTATIF)',
+          'OPENROUTER · METADATA (OPTIONAL)',
+        ),
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       const SizedBox(height: 8),
       providerTextField(
         context,
         controller: appNameCtrl,
-        label: 'Nom de l’application',
-        hint: 'En-tête X-Title',
+        label: context.tr('Nom de l’application', 'App name'),
+        hint: context.tr('En-tête X-Title', 'X-Title header'),
       ),
       const SizedBox(height: 12),
       providerTextField(
         context,
         controller: siteUrlCtrl,
-        label: 'URL du site',
-        hint: 'En-tête HTTP-Referer — https://…',
+        label: context.tr('URL du site', 'Site URL'),
+        hint: context.tr(
+          'En-tête HTTP-Referer — https://…',
+          'HTTP-Referer header — https://…',
+        ),
       ),
       const SizedBox(height: 12),
       providerTextField(
         context,
         controller: providerOrderCtrl,
-        label: 'Ordre des fournisseurs (facultatif)',
+        label: context.tr(
+          'Ordre des fournisseurs (facultatif)',
+          'Provider order (optional)',
+        ),
         hint: 'deepseek, together, fireworks',
       ),
     ],
@@ -225,15 +253,21 @@ Widget extraHeadersField(
     children: [
       const SizedBox(height: 12),
       Text(
-        'EN-TÊTES HTTP SUPPLÉMENTAIRES',
+        context.tr(
+          'EN-TÊTES HTTP SUPPLÉMENTAIRES',
+          'EXTRA HTTP HEADERS',
+        ),
         style: NoklyrTheme.monoStyle(context, fontSize: 10),
       ),
       const SizedBox(height: 8),
       providerTextField(
         context,
         controller: controller,
-        label: 'En-têtes supplémentaires',
-        hint: 'X-Clé: valeur (un par ligne)',
+        label: context.tr('En-têtes supplémentaires', 'Extra headers'),
+        hint: context.tr(
+          'X-Clé: valeur (un par ligne)',
+          'X-Key: value (one per line)',
+        ),
         maxLines: 3,
       ),
     ],

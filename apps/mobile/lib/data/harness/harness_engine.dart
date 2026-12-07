@@ -7,6 +7,7 @@ import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/harness/local_meta_router.dart';
 import 'package:noklyr/data/harness/loop_guard.dart';
 import 'package:noklyr/data/repositories/agent_repository.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/data/services/app_docs.dart';
 import 'package:noklyr/data/services/local_tools_registry.dart';
@@ -513,8 +514,11 @@ class HarnessEngine {
     void Function(RunEvent) emit, {
     List<AgentAttachment> attachments = const [],
   }) async {
-    final catalog = await tools.catalog(endpoint);
-    final toolSuffix = tools is ContextualToolHost
+    final catalog = endpoint.enableTools
+        ? await tools.catalog(endpoint)
+        : const <HarnessToolDefinition>[];
+    final toolSuffix =
+        (endpoint.enableTools && tools is ContextualToolHost)
         ? await (tools as ContextualToolHost).systemPromptSuffix(endpoint)
         : null;
     final isRemoteStructured =
@@ -523,10 +527,12 @@ class HarnessEngine {
     final soulSuffix = (isRemoteStructured && soulContext != null)
         ? await soulContext!(endpoint)
         : null;
-    final skillsSuffix = (isRemoteStructured && skillsContext != null)
+    final skillsSuffix =
+        (endpoint.enableTools && isRemoteStructured && skillsContext != null)
         ? await skillsContext!(endpoint)
         : null;
-    final runtimeSuffix = (isRemoteStructured && runtimeContext != null)
+    final runtimeSuffix =
+        (endpoint.enableTools && isRemoteStructured && runtimeContext != null)
         ? await runtimeContext!(endpoint)
         : null;
     // Prompt-cache-friendly ordering: SOUL -> Skills -> AppDocs -> ToolHost -> Runtime -> Per-turn slash skill.
@@ -536,6 +542,7 @@ class HarnessEngine {
       toolSuffix: toolSuffix,
       runtimeSuffix: runtimeSuffix,
       turnSuffix: isRemoteStructured ? _activeTurnSystemSuffix : null,
+      includeCapabilities: endpoint.enableTools,
     );
     final int? stepCap = endpoint.maxSteps > 0 ? endpoint.maxSteps : null;
     final guard = LoopGuard();
@@ -1028,7 +1035,19 @@ class HarnessEngine {
           ? 'call_${stepId.substring(0, 8)}_$i'
           : call.toolCallId!;
       final args = _decodeArgs(call.input);
-      final target = args['node']?.toString() ?? args['bucket']?.toString();
+      String? target = args['node']?.toString() ?? args['bucket']?.toString();
+      if (target == null && call.name == 'sandbox_install_package') {
+        final eco =
+            PackageEcosystem.fromName(args['ecosystem']) ??
+            PackageEcosystem.python;
+        target = PackageManagerService.describeInstallTarget(
+          ecosystem: eco,
+          packageName: args['package']?.toString() ?? args['name']?.toString(),
+          url: args['url']?.toString(),
+          registry: args['registry']?.toString(),
+          version: args['version']?.toString(),
+        ).toSummaryString();
+      }
 
       if (_cancelled) {
         outputs.add(

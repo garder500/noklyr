@@ -120,6 +120,9 @@ class AgentClientService {
   AgentClientService({http.Client? httpClient})
     : _http = httpClient ?? http.Client();
 
+  @visibleForTesting
+  static bool forceAndroidForTest = false;
+
   final http.Client _http;
   final Map<String, WebSocket> _sockets = {};
 
@@ -1607,7 +1610,8 @@ class AgentClientService {
                 'Answer clearly in the user\'s language without inventing fake facts.',
     );
 
-    if (tools.isNotEmpty) {
+    final toolsActive = endpoint.enableTools && tools.isNotEmpty;
+    if (toolsActive) {
       // Option A: a single meta-tool keeps the small-model context tiny.
       sysBuf.write(
         '\n\nTo use any Noklyr tool (ssh, storage, web, memory, reminders, games...), output ONLY:\n'
@@ -1729,7 +1733,7 @@ class AgentClientService {
     required List<AgentMessage> history,
     List<HarnessToolDefinition> tools = const [],
   }) async* {
-    if (!Platform.isAndroid) {
+    if (!Platform.isAndroid && !forceAndroidForTest) {
       yield const AgentErrorEvent(
         'On-device Gemma / LiteRT inference is only available on Android.',
       );
@@ -1741,8 +1745,9 @@ class AgentClientService {
     // Small on-device models (Gemma E2B...) rarely decide to call a tool on
     // their own. When the user explicitly names MCP / a connected server,
     // skip the model's decision and route deterministically via run_tool.
+    final toolsActive = endpoint.enableTools && tools.isNotEmpty;
     final last = history.isEmpty ? null : history.last;
-    if (tools.isNotEmpty &&
+    if (toolsActive &&
         last != null &&
         last.role == AgentMessageRole.user &&
         ToolRouter.shouldForceRoute(last.content, tools)) {
@@ -1805,15 +1810,17 @@ class AgentClientService {
             continue;
           }
           fullBuf.write(seg.text);
-          // Hold the text back while it looks like a tool call (it is parsed
-          // below and shown as a tool card, not as chat text).
-          final head = fullBuf.toString().trimLeft();
-          if (head.startsWith('<tool_call') ||
-              '<tool_call>'.startsWith(head) ||
-              head.startsWith('```') ||
-              head.startsWith('{"name"')) {
-            held.write(seg.text);
-            continue;
+          if (toolsActive) {
+            // Hold the text back while it looks like a tool call (it is parsed
+            // below and shown as a tool card, not as chat text).
+            final head = fullBuf.toString().trimLeft();
+            if (head.startsWith('<tool_call') ||
+                '<tool_call>'.startsWith(head) ||
+                head.startsWith('```') ||
+                head.startsWith('{"name"')) {
+              held.write(seg.text);
+              continue;
+            }
           }
           if (held.isNotEmpty) {
             out.add(AgentTextDeltaEvent(held.toString()));
@@ -1880,32 +1887,37 @@ class AgentClientService {
 
       // Parse any <tool_call>{...}</tool_call> emitted by the local model
       final rawOut = fullBuf.toString();
-      final callRegex = RegExp(r'<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>');
-      var bodies = [for (final m in callRegex.allMatches(rawOut)) m.group(1)!];
-      if (bodies.isEmpty) {
-        // Lenient fallback: Gemma's native `call:run_tool{...}`, a ```json
-        // block or a bare {"name":"run_tool",...} object.
-        final native = RegExp(r'call:\s*run_tool\s*(\{[\s\S]*\})')
-            .firstMatch(rawOut);
-        if (native != null) {
-          // Gemma 4 native syntax: {query:<|"|>x<|"|>} -> {"query":"x"}
-          final norm = native
-              .group(1)!
-              .replaceAll('<|"|>', '"')
-              .replaceAllMapped(
-                RegExp(r'([{,]\s*)([A-Za-z_]\w*)\s*:'),
-                (m) => '${m[1]}"${m[2]}":',
-              );
-          final args = ToolRouter.parseArgs(norm);
-          if (args.isNotEmpty) {
-            bodies = [
-              jsonEncode({'name': ToolRouter.metaToolName, 'arguments': args}),
-            ];
-          }
-        } else if (rawOut.contains('"${ToolRouter.metaToolName}"')) {
-          final obj = ToolRouter.parseArgs(rawOut);
-          if (obj['name'] == ToolRouter.metaToolName) {
-            bodies = [jsonEncode(obj)];
+      var bodies = const <String>[];
+      if (toolsActive) {
+        final callRegex = RegExp(
+          r'<tool_call>\s*(\{[\s\S]*?\})\s*</tool_call>',
+        );
+        bodies = [for (final m in callRegex.allMatches(rawOut)) m.group(1)!];
+        if (bodies.isEmpty) {
+          // Lenient fallback: Gemma's native `call:run_tool{...}`, a ```json
+          // block or a bare {"name":"run_tool",...} object.
+          final native = RegExp(r'call:\s*run_tool\s*(\{[\s\S]*\})')
+              .firstMatch(rawOut);
+          if (native != null) {
+            // Gemma 4 native syntax: {query:<|"|>x<|"|>} -> {"query":"x"}
+            final norm = native
+                .group(1)!
+                .replaceAll('<|"|>', '"')
+                .replaceAllMapped(
+                  RegExp(r'([{,]\s*)([A-Za-z_]\w*)\s*:'),
+                  (m) => '${m[1]}"${m[2]}":',
+                );
+            final args = ToolRouter.parseArgs(norm);
+            if (args.isNotEmpty) {
+              bodies = [
+                jsonEncode({'name': ToolRouter.metaToolName, 'arguments': args}),
+              ];
+            }
+          } else if (rawOut.contains('"${ToolRouter.metaToolName}"')) {
+            final obj = ToolRouter.parseArgs(rawOut);
+            if (obj['name'] == ToolRouter.metaToolName) {
+              bodies = [jsonEncode(obj)];
+            }
           }
         }
       }

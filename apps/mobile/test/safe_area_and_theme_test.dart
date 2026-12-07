@@ -131,9 +131,9 @@ void main() {
       // above the bottom inset.
       await tester.tap(find.byKey(const Key('composer-context')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Save'));
+      await tester.ensureVisible(find.text('Enregistrer'));
       await tester.pumpAndSettle();
-      final saveRect = tester.getRect(find.text('Save'));
+      final saveRect = tester.getRect(find.text('Enregistrer'));
       expect(saveRect.bottom, lessThanOrEqualTo(844 - 48));
     });
 

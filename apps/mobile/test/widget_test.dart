@@ -14,6 +14,7 @@ import 'package:noklyr/data/services/notification_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
 import 'package:noklyr/data/services/ssh_session_manager.dart';
 import 'package:noklyr/main.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
@@ -91,6 +92,7 @@ void main() {
       await tester.pumpWidget(
         NoklyrApp(
           themeController: themeController,
+          localeController: LocaleController(initialLocale: const Locale('fr')),
           cockpitViewModel: cockpitVm,
           nodesRepository: repo,
           nodesViewModel: nodesVm,
@@ -107,14 +109,14 @@ void main() {
 
       // 1. Agent est l'onglet d'accueil (plus de Cockpit en 1er : la refonte
       // 4 onglets place l'agent devant, le Cockpit vit dans Workspace).
-      expect(find.text('No assistant configured'), findsOneWidget);
+      expect(find.text('Aucun assistant configuré'), findsOneWidget);
 
       // 2. Infra › SSH : ajout d'un nœud via l'import rapide + snippet.
       await tester.tap(find.text('Infra'));
       await tester.pumpAndSettle();
-      expect(find.text('No SSH nodes yet'), findsOneWidget);
+      expect(find.text('Aucun nœud SSH'), findsOneWidget);
 
-      await tester.tap(find.text('+ Node'));
+      await tester.tap(find.text('+ Nœud'));
       await tester.pumpAndSettle();
       // L'import rapide est passé en action d'AppBar (icône QR).
       await tester.tap(find.byTooltip('Importer une commande ou un QR'));
@@ -140,20 +142,20 @@ void main() {
       await tester.tap(find.text('+ Snippet'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Name'),
+        find.widgetWithText(TextField, 'Nom'),
         'Logs Caddy',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Command'),
+        find.widgetWithText(TextField, 'Commande'),
         'journalctl -u caddy -n 20',
       );
-      await tester.ensureVisible(find.text('Add Snippet'));
+      await tester.ensureVisible(find.text('Ajouter le snippet'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add Snippet'));
+      await tester.tap(find.text('Ajouter le snippet'));
       await tester.pumpAndSettle();
       expect(find.text('Logs Caddy'), findsOneWidget);
 
-      await tester.pageBack();
+      await tester.tap(find.byTooltip('Retour'));
       await tester.pumpAndSettle();
 
       // 3. Infra › S3, puis Réglages (thème) et Workspace.
@@ -180,7 +182,7 @@ void main() {
       await tester.tap(find.text('Clair'));
       await tester.pumpAndSettle();
       expect(themeController.isDark, isFalse);
-      await tester.pageBack();
+      await tester.tap(find.byTooltip('Retour'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Workspace'));

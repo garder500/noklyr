@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -72,10 +73,18 @@ class _ArtifactsViewState extends State<ArtifactsView> {
     }
   }
 
-  static String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes o';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} Ko';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo';
+  static String _formatBytes(BuildContext context, int bytes) {
+    if (bytes < 1024) return context.tr('$bytes o', '$bytes B');
+    if (bytes < 1024 * 1024) {
+      return context.tr(
+        '${(bytes / 1024).toStringAsFixed(1)} Ko',
+        '${(bytes / 1024).toStringAsFixed(1)} KB',
+      );
+    }
+    return context.tr(
+      '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo',
+      '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB',
+    );
   }
 
   static IconData _iconFor(AppArtifact a) {
@@ -184,13 +193,21 @@ class _ArtifactsViewState extends State<ArtifactsView> {
       await _reload();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Importé : ${saved.name}')),
+          SnackBar(
+            content: Text(
+              context.tr('Importé : ${saved.name}', 'Imported: ${saved.name}'),
+            ),
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import impossible : $e')),
+          SnackBar(
+            content: Text(
+              context.tr('Import impossible : $e', 'Import failed: $e'),
+            ),
+          ),
         );
       }
     }
@@ -208,19 +225,19 @@ class _ArtifactsViewState extends State<ArtifactsView> {
           children: [
             Text(widget.headerTitle ?? 'Artifacts'),
             Text(
-              '${_items.length} élément${_items.length > 1 ? 's' : ''} · ${_formatBytes(totalBytes)}',
+              '${context.tr('${_items.length} élément${_items.length > 1 ? 's' : ''}', '${_items.length} item${_items.length == 1 ? '' : 's'}')} · ${_formatBytes(context, totalBytes)}',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Importer un fichier',
+            tooltip: context.tr('Importer un fichier', 'Import file'),
             icon: const Icon(Icons.upload_file_outlined, size: 20),
             onPressed: _importFile,
           ),
           IconButton(
-            tooltip: 'Nouvel artifact',
+            tooltip: context.tr('Nouvel artifact', 'New artifact'),
             icon: const Icon(Icons.add, size: 22),
             onPressed: _openCreateDialog,
           ),
@@ -237,7 +254,10 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                 onChanged: (_) => unawaited(_reload()),
                 style: NoklyrTheme.monoStyle(context, fontSize: 12),
                 decoration: InputDecoration(
-                  hintText: 'Rechercher (nom, MIME, description)...',
+                  hintText: context.tr(
+                    'Rechercher (nom, MIME, description)...',
+                    'Search (name, MIME, description)...',
+                  ),
                   prefixIcon: const Icon(Icons.search, size: 18),
                   suffixIcon: _searchCtrl.text.isEmpty
                       ? null
@@ -258,17 +278,17 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   children: [
-                    _scopeChip(null, 'Tous'),
+                    _scopeChip(null, context.tr('Tous', 'All')),
                     const SizedBox(width: 6),
                     for (final s in ArtifactScope.values) ...[
                       _scopeChip(
                         s,
                         s == ArtifactScope.global
-                            ? 'Globaux'
+                            ? context.tr('Globaux', 'Global')
                             : (s == ArtifactScope.game
-                                  ? 'Mini-Jeux'
+                                  ? context.tr('Mini-Jeux', 'Mini-Games')
                                   : (s == ArtifactScope.project
-                                        ? 'Projets'
+                                        ? context.tr('Projets', 'Projects')
                                         : 'Agent')),
                       ),
                       const SizedBox(width: 6),
@@ -284,11 +304,15 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                   ? NoklyrEmptyState(
                       icon: Icons.layers_outlined,
                       badge: 'ARTIFACT VAULT',
-                      title: 'Aucun artifact trouvé',
-                      subtitle:
-                          'Demandez à votre assistant Agent de générer SVG, HTML, '
-                          'Markdown ou données JSON avec noklyr_artifacts, ou importez un fichier.',
-                      actionLabel: '+ Créer',
+                      title: context.tr(
+                        'Aucun artifact trouvé',
+                        'No artifacts found',
+                      ),
+                      subtitle: context.tr(
+                        'Demandez à votre assistant Agent de générer SVG, HTML, Markdown ou données JSON avec noklyr_artifacts, ou importez un fichier.',
+                        'Ask your Agent assistant to generate SVG, HTML, Markdown, or JSON data with noklyr_artifacts, or import a file.',
+                      ),
+                      actionLabel: context.tr('+ Créer', '+ Create'),
                       onAction: _openCreateDialog,
                     )
                   : RefreshIndicator(
@@ -342,7 +366,7 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${a.name} · ${a.mimeType} · ${_formatBytes(a.sizeBytes)}',
+                                        '${a.name} · ${a.mimeType} · ${_formatBytes(context, a.sizeBytes)}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: NoklyrTheme.monoStyle(
@@ -354,7 +378,10 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                                   ),
                                 ),
                                 IconButton(
-                                  tooltip: 'Copier la référence',
+                                  tooltip: context.tr(
+                                    'Copier la référence',
+                                    'Copy reference',
+                                  ),
                                   icon: const Icon(Icons.link, size: 17),
                                   onPressed: () {
                                     Clipboard.setData(
@@ -362,14 +389,19 @@ class _ArtifactsViewState extends State<ArtifactsView> {
                                     );
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
-                                        content: Text('Copié : ${a.refUri}'),
+                                        content: Text(
+                                          context.tr(
+                                            'Copié : ${a.refUri}',
+                                            'Copied: ${a.refUri}',
+                                          ),
+                                        ),
                                         duration: const Duration(milliseconds: 1200),
                                       ),
                                     );
                                   },
                                 ),
                                 IconButton(
-                                  tooltip: 'Supprimer',
+                                  tooltip: context.l10n.actionDelete,
                                   icon: const Icon(Icons.delete_outline, size: 17),
                                   onPressed: () async {
                                     await widget.repository.deleteById(a.id);

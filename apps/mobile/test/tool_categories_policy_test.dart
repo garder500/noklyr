@@ -87,6 +87,7 @@ void main() {
     Map<ToolAccessCategory, ToolPolicy> categoryPolicies =
         ProjectConfig.defaultCategoryPolicies,
     List<ToolRule> rules = const [],
+    Set<NativeToolGroup> disabledNativeToolGroups = const {},
   }) async {
     final project = await cockpit.createProject(name: 'Alpha');
     final config = ProjectConfig(
@@ -99,6 +100,7 @@ void main() {
       mcpToolAllowlist: mcpToolAllowlist,
       categoryPolicies: categoryPolicies,
       rules: rules,
+      disabledNativeToolGroups: disabledNativeToolGroups,
     );
     await projects.saveProject(config);
     await projects.setActiveProject(project.id);
@@ -391,6 +393,36 @@ void main() {
         arguments: const {'key': 'a', 'value': 'b'},
       ),
       EffectiveToolDecision.allow,
+    );
+  });
+
+  test('disabledNativeToolGroups filtre le catalogue et force DENY', () async {
+    await activateProject(
+      disabledNativeToolGroups: const {
+        NativeToolGroup.web,
+        NativeToolGroup.ssh,
+      },
+    );
+
+    final catalog = await registry.buildToolCatalog(endpoint);
+    final names = {for (final t in catalog) t.name};
+    expect(names, isNot(contains('web_search')));
+    expect(names, isNot(contains('web_scrape')));
+    expect(names, isNot(contains('noklyr_ssh_exec')));
+    expect(names, contains('noklyr_memory_list'));
+
+    expect(
+      await registry.evaluatePolicy(
+        mode: AgentExecutionMode.auto,
+        tool: const HarnessToolDefinition(
+          name: 'web_search',
+          description: 'Search',
+          inputSchema: {},
+          source: HarnessToolSource.localWeb,
+        ),
+        arguments: const {'query': 'noklyr'},
+      ),
+      EffectiveToolDecision.deny,
     );
   });
 }

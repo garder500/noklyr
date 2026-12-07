@@ -63,6 +63,13 @@ Future<void> _dropV27(NoklyrDatabase db) async {
   await db.customStatement('DROP TABLE IF EXISTS plan_questions_table');
 }
 
+/// Drops the v28 column added on agent_endpoints_table.
+Future<void> _dropV28(NoklyrDatabase db) async {
+  await db.customStatement(
+    'ALTER TABLE agent_endpoints_table DROP COLUMN enable_tools',
+  );
+}
+
 void main() {
   test('v12 -> v18 adds v13..v18 columns on agent & ssh tables, keeps data', () async {
     final dir = Directory.systemTemp.createTempSync('noklyr_mig');
@@ -101,6 +108,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 12');
     await db.close();
 
@@ -183,6 +191,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 13');
     await db.close();
 
@@ -222,6 +231,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 14');
     await db.close();
 
@@ -262,6 +272,7 @@ void main() {
     await db.customStatement('ALTER TABLE ssh_keys_table DROP COLUMN passphrase');
     await _dropOauthColumns(db);
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 15');
     await db.close();
 
@@ -322,6 +333,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN project_id');
     await _dropOauthColumns(db);
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 16');
     await db.close();
 
@@ -375,6 +387,7 @@ void main() {
     );
     await _dropOauthColumns(db);
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 19');
     await db.close();
 
@@ -437,6 +450,7 @@ void main() {
     await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
     await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 21');
     await db.close();
 
@@ -492,6 +506,7 @@ void main() {
     await db.customStatement('DROP TABLE IF EXISTS offline_map_routes_table');
     await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 22');
     await db.close();
 
@@ -544,6 +559,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
     await db.customStatement('DROP TABLE IF EXISTS artifacts_table');
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 23');
     await db.close();
 
@@ -614,6 +630,7 @@ void main() {
     await db.customStatement('ALTER TABLE agent_endpoints_table DROP COLUMN enable_visual_preview');
     await db.customStatement('ALTER TABLE artifacts_table DROP COLUMN storage_path');
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 24');
     await db.close();
 
@@ -664,6 +681,7 @@ void main() {
     );
     await db.customStatement('ALTER TABLE artifacts_table DROP COLUMN storage_path');
     await _dropV27(db);
+    await _dropV28(db);
     await db.customStatement('PRAGMA user_version = 25');
     await db.close();
 
@@ -675,6 +693,35 @@ void main() {
     expect(row.isBase64, isTrue);
     expect(row.storagePath, isNull);
     expect(row.content, 'iVBORw0KGgo=');
+    await db.close();
+    dir.deleteSync(recursive: true);
+  });
+
+  test('v27 -> v28 adds enable_tools defaulting to true and preserves data', () async {
+    final dir = Directory.systemTemp.createTempSync('noklyr_mig_v27');
+    final file = File('${dir.path}/db.sqlite');
+
+    var db = NoklyrDatabase(NativeDatabase(file));
+    final repo = AgentRepository(database: db);
+    final ep = await repo.createEndpoint(
+      label: 'Gemma',
+      baseUrl: '/models/gemma.litertlm',
+      kind: AgentBackendKind.localOnDevice,
+    );
+    await _dropV28(db);
+    await db.customStatement('PRAGMA user_version = 27');
+    await db.close();
+
+    db = NoklyrDatabase(NativeDatabase(file));
+    final migrated = AgentRepository(database: db);
+    final loaded = (await migrated.listEndpoints()).single;
+    expect(loaded.id, ep.id);
+    expect(loaded.enableTools, isTrue);
+
+    await migrated.updateEndpoint(loaded.copyWith(enableTools: false));
+    final updated = (await migrated.listEndpoints()).single;
+    expect(updated.enableTools, isFalse);
+
     await db.close();
     dir.deleteSync(recursive: true);
   });

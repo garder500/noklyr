@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/workspace/code_formatter.dart';
 import 'package:noklyr/data/workspace/code_syntax.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/editor/widgets/editor_accessories_bar.dart';
@@ -151,7 +152,10 @@ class _CodeEditorViewState extends State<CodeEditorView> {
       if (!mounted) return false;
       setState(() {
         _saving = false;
-        _error = 'Échec de l’enregistrement : $error';
+        _error = context.tr(
+          'Échec de l’enregistrement : $error',
+          'Failed to save: $error',
+        );
       });
       return false;
     }
@@ -220,26 +224,31 @@ class _CodeEditorViewState extends State<CodeEditorView> {
     return showDialog<_LeaveAction>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Modifications non enregistrées'),
-        content: const Text(
-          'Enregistrez vos modifications avant de quitter, ou abandonnez-les.',
+        title: Text(
+          dialogContext.tr('Modifications non enregistrées', 'Unsaved changes'),
+        ),
+        content: Text(
+          dialogContext.tr(
+            'Enregistrez vos modifications avant de quitter, ou abandonnez-les.',
+            'Save your changes before leaving, or discard them.',
+          ),
         ),
         actions: [
           TextButton(
             key: const ValueKey('editor-cancel'),
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Annuler'),
+            child: Text(dialogContext.l10n.actionCancel),
           ),
           TextButton(
             key: const ValueKey('editor-discard'),
             onPressed: () =>
                 Navigator.of(dialogContext).pop(_LeaveAction.discard),
-            child: const Text('Abandonner'),
+            child: Text(dialogContext.l10n.actionDiscard),
           ),
           FilledButton(
             key: const ValueKey('editor-save-and-close'),
             onPressed: () => Navigator.of(dialogContext).pop(_LeaveAction.save),
-            child: const Text('Enregistrer'),
+            child: Text(dialogContext.l10n.actionSave),
           ),
         ],
       ),
@@ -250,9 +259,9 @@ class _CodeEditorViewState extends State<CodeEditorView> {
   // Recherche
   // -------------------------------------------------------------------------
 
-  String get _searchStatus {
+  String _searchStatus(BuildContext context) {
     if (_searchController.text.isEmpty) return '0/0';
-    if (_matches.isEmpty) return 'Aucun résultat';
+    if (_matches.isEmpty) return context.tr('Aucun résultat', 'No matches');
     return '${_matchIndex + 1}/${_matches.length}';
   }
 
@@ -343,7 +352,8 @@ class _CodeEditorViewState extends State<CodeEditorView> {
             children: [
               _buildHeader(context, cs),
               Divider(height: 1, color: cs.outline),
-              if (widget.readOnly) _buildBanner(context, _readOnlyMessage),
+              if (widget.readOnly)
+                _buildBanner(context, _readOnlyMessage(context)),
               if (_error != null) _buildBanner(context, _error!, error: true),
               Expanded(child: _buildBody(context, cs)),
               AnimatedPadding(
@@ -356,7 +366,7 @@ class _CodeEditorViewState extends State<CodeEditorView> {
                   undoController: _undoController,
                   searchController: _searchController,
                   searchOpen: _searchOpen,
-                  searchStatus: _searchStatus,
+                  searchStatus: _searchStatus(context),
                   onInsertTab: () => _insertAtCursor('  '),
                   onOutdent: _outdent,
                   onInsert: _insertAtCursor,
@@ -374,12 +384,16 @@ class _CodeEditorViewState extends State<CodeEditorView> {
     );
   }
 
-  static const String _readOnlyMessage =
-      'Lecture seule : écriture désactivée par la politique du VFS.';
+  static String _readOnlyMessage(BuildContext context) => context.tr(
+    'Lecture seule : écriture désactivée par la politique du VFS.',
+    'Read-only: writing disabled by VFS policy.',
+  );
 
-  String get _stateLabel {
-    if (widget.readOnly) return 'Lecture seule';
-    return _dirty ? 'Modifié' : 'Enregistré';
+  String _stateLabel(BuildContext context) {
+    if (widget.readOnly) return context.tr('Lecture seule', 'Read-only');
+    return _dirty
+        ? context.tr('Modifié', 'Modified')
+        : context.tr('Enregistré', 'Saved');
   }
 
   NoklyrTone get _stateTone {
@@ -387,10 +401,10 @@ class _CodeEditorViewState extends State<CodeEditorView> {
     return _dirty ? NoklyrTone.warning : NoklyrTone.success;
   }
 
-  String get _diagnosticsLabel {
+  String _diagnosticsLabel(BuildContext context) {
     final count = _report.findings.length;
-    if (count == 0) return 'Aucun diagnostic';
-    if (count == 1) return '1 diagnostic';
+    if (count == 0) return context.tr('Aucun diagnostic', 'No diagnostics');
+    if (count == 1) return context.tr('1 diagnostic', '1 diagnostic');
     return '$count diagnostics';
   }
 
@@ -435,10 +449,10 @@ class _CodeEditorViewState extends State<CodeEditorView> {
                 ),
               ),
               const SizedBox(width: 6),
-              NoklyrStatusPill(label: _stateLabel, tone: _stateTone),
+              NoklyrStatusPill(label: _stateLabel(context), tone: _stateTone),
               IconButton(
                 key: const ValueKey('editor-close'),
-                tooltip: 'Fermer l’éditeur',
+                tooltip: context.tr('Fermer l’éditeur', 'Close editor'),
                 visualDensity: VisualDensity.compact,
                 onPressed: _requestClose,
                 icon: const Icon(Icons.close, size: 20),
@@ -452,7 +466,7 @@ class _CodeEditorViewState extends State<CodeEditorView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               NoklyrStatusPill(
-                label: _diagnosticsLabel,
+                label: _diagnosticsLabel(context),
                 tone: _diagnosticsTone,
                 icon: _report.hasErrors
                     ? Icons.error_outline
@@ -468,7 +482,11 @@ class _CodeEditorViewState extends State<CodeEditorView> {
                 key: const ValueKey('editor-save'),
                 onPressed: widget.readOnly || _saving || !_dirty ? null : _save,
                 icon: const Icon(Icons.save_outlined, size: 16),
-                label: Text(_saving ? 'Enregistrement…' : 'Enregistrer'),
+                label: Text(
+                  _saving
+                      ? context.tr('Enregistrement…', 'Saving…')
+                      : context.l10n.actionSave,
+                ),
               ),
             ],
           ),
@@ -549,12 +567,12 @@ class _CodeEditorViewState extends State<CodeEditorView> {
         context,
         fontSize: 13,
       ).copyWith(color: cs.onSurface, height: 1.45),
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         border: InputBorder.none,
         isDense: true,
         filled: false,
-        hintText: 'Fichier vide…',
-        contentPadding: EdgeInsets.fromLTRB(6, 8, 8, 8),
+        hintText: context.tr('Fichier vide…', 'Empty file…'),
+        contentPadding: const EdgeInsets.fromLTRB(6, 8, 8, 8),
       ),
     );
   }

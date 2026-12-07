@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -35,12 +36,12 @@ class WorkspaceFilesView extends StatefulWidget {
     super.key,
     required this.vfs,
     this.initialPath = '/',
-    this.title = 'Fichiers',
+    this.title,
   });
 
   final NoklyrVfs vfs;
   final String initialPath;
-  final String title;
+  final String? title;
 
   @override
   State<WorkspaceFilesView> createState() => _WorkspaceFilesViewState();
@@ -70,7 +71,12 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
     final file = picked.first;
     final localPath = file.path;
     if (localPath == null || localPath.isEmpty) {
-      _snack('Fichier local indisponible pour « ${file.name} ».');
+      _snack(
+        context.tr(
+          'Fichier local indisponible pour « ${file.name} ».',
+          'Local file unavailable for "${file.name}".',
+        ),
+      );
       return;
     }
     final target = '$_path/${file.name}'.replaceAll('//', '/');
@@ -78,12 +84,24 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
     try {
       final written = await widget.vfs.uploadFile(localPath, target);
       if (!mounted) return;
-      _snack('« ${file.name} » téléversé (${_formatBytes(written)}).');
+      _snack(
+        context.tr(
+          '« ${file.name} » téléversé (${_formatBytes(written)}).',
+          'Uploaded "${file.name}" (${_formatBytes(written)}).',
+        ),
+      );
       await _refresh();
     } on VfsException catch (e) {
       if (mounted) _snack(e.message);
     } on FileSystemException catch (e) {
-      if (mounted) _snack('Lecture locale impossible : ${e.message}');
+      if (mounted) {
+        _snack(
+          context.tr(
+            'Lecture locale impossible : ${e.message}',
+            'Unable to read local file: ${e.message}',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -157,7 +175,7 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
     } on Object catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_describeError(error))),
+        SnackBar(content: Text(_describeError(context, error))),
       );
     }
   }
@@ -167,11 +185,14 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: Text(widget.title ?? context.l10n.workspaceFilesTitle),
         actions: [
           IconButton(
             key: const Key('workspace-import'),
-            tooltip: 'Importer un fichier dans $_path',
+            tooltip: context.tr(
+              'Importer un fichier dans $_path',
+              'Upload a file to $_path',
+            ),
             onPressed: _importing ? null : _importFile,
             icon: _importing
                 ? const SizedBox(
@@ -182,7 +203,7 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
                 : const Icon(Icons.upload_file_outlined, size: 20),
           ),
           IconButton(
-            tooltip: 'Rafraîchir',
+            tooltip: context.l10n.actionRefresh,
             onPressed: _refresh,
             icon: const Icon(Icons.refresh, size: 20),
           ),
@@ -208,17 +229,23 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
                     if (error != null) {
                       return _RefreshableMessage(
                         icon: Icons.folder_off_outlined,
-                        title: 'Dossier illisible',
-                        subtitle: _describeError(error),
+                        title: context.tr(
+                          'Dossier illisible',
+                          'Folder unreadable',
+                        ),
+                        subtitle: _describeError(context, error),
                       );
                     }
                     if (entries.isEmpty) {
-                      return const _RefreshableMessage(
+                      return _RefreshableMessage(
                         icon: Icons.folder_open_outlined,
-                        title: 'Dossier vide',
-                        subtitle:
-                            'Aucun fichier dans ce dossier. L’agent peut en '
-                            'écrire via le workspace.',
+                        title: context.tr('Dossier vide', 'Empty folder'),
+                        subtitle: context.tr(
+                          'Aucun fichier dans ce dossier. L’agent peut en '
+                          'écrire via le workspace.',
+                          'No files in this folder. The agent can write '
+                          'files via the workspace.',
+                        ),
                       );
                     }
                     return ListView.separated(
@@ -512,12 +539,15 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Fichier indisponible',
+                        context.tr(
+                          'Fichier indisponible',
+                          'File unavailable',
+                        ),
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        _describeError(snapshot.error!),
+                        _describeError(context, snapshot.error!),
                         textAlign: TextAlign.center,
                         style: Theme.of(
                           context,
@@ -526,7 +556,7 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
                       const SizedBox(height: 12),
                       OutlinedButton(
                         onPressed: _retry,
-                        child: const Text('Réessayer'),
+                        child: Text(context.l10n.actionRetry),
                       ),
                     ],
                   ),
@@ -540,7 +570,10 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Text(
-                    'Fichier binaire : aucun aperçu texte disponible.',
+                    context.tr(
+                      'Fichier binaire : aucun aperçu texte disponible.',
+                      'Binary file: no text preview available.',
+                    ),
                     textAlign: TextAlign.center,
                     style: Theme.of(
                       context,
@@ -591,10 +624,18 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
               Expanded(
                 child: Text(
                   file.truncated
-                      ? 'Lecture partielle : fichier trop volumineux pour être '
-                            'édité sans risque — édition désactivée.'
-                      : 'Aperçu limité à $workspacePreviewLineLimit lignes '
-                            '(${lines.length} au total).',
+                      ? context.tr(
+                          'Lecture partielle : fichier trop volumineux pour être '
+                          'édité sans risque — édition désactivée.',
+                          'Partial read: file is too large to edit safely — '
+                          'editing disabled.',
+                        )
+                      : context.tr(
+                          'Aperçu limité à $workspacePreviewLineLimit lignes '
+                          '(${lines.length} au total).',
+                          'Preview limited to $workspacePreviewLineLimit lines '
+                          '(${lines.length} total).',
+                        ),
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: sem.warning,
                     fontWeight: FontWeight.w600,
@@ -604,7 +645,7 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
               if (!file.readOnly)
                 TextButton(
                   onPressed: () => _openEditor(file),
-                  child: const Text('Modifier'),
+                  child: Text(context.l10n.actionEdit),
                 ),
             ],
           ),
@@ -633,16 +674,31 @@ String formatWorkspaceBytes(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
 }
 
-String _describeError(Object error) {
+String _describeError(BuildContext context, Object error) {
   if (error is VfsException) {
     final path = error.path;
     final at = path == null ? '' : ' ($path)';
     return switch (error.code) {
-      VfsErrorCode.notFound => 'Fichier ou dossier introuvable$at.',
-      VfsErrorCode.permissionDenied => 'Accès refusé$at.',
-      VfsErrorCode.mountDisconnected => 'Le mount demandé n’est pas connecté$at.',
-      VfsErrorCode.fileTooLarge => 'Fichier trop volumineux pour l’aperçu.',
-      VfsErrorCode.policyBlocked => 'Accès bloqué par la politique locale.',
+      VfsErrorCode.notFound => context.tr(
+        'Fichier ou dossier introuvable$at.',
+        'File or folder not found$at.',
+      ),
+      VfsErrorCode.permissionDenied => context.tr(
+        'Accès refusé$at.',
+        'Access denied$at.',
+      ),
+      VfsErrorCode.mountDisconnected => context.tr(
+        'Le mount demandé n’est pas connecté$at.',
+        'Requested mount is disconnected$at.',
+      ),
+      VfsErrorCode.fileTooLarge => context.tr(
+        'Fichier trop volumineux pour l’aperçu.',
+        'File too large to preview.',
+      ),
+      VfsErrorCode.policyBlocked => context.tr(
+        'Accès bloqué par la politique locale.',
+        'Access blocked by local policy.',
+      ),
       _ => error.message,
     };
   }

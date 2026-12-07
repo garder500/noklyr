@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/projects/project_config.dart';
 import 'package:noklyr/data/projects/project_store.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -14,11 +15,13 @@ class ActiveProjectPill extends StatefulWidget {
     required this.store,
     required this.onManage,
     this.onChanged,
+    this.maxWidth,
   });
 
   final ProjectStore store;
   final VoidCallback onManage;
   final VoidCallback? onChanged;
+  final double? maxWidth;
 
   @override
   ActiveProjectPillState createState() => ActiveProjectPillState();
@@ -84,13 +87,19 @@ class ActiveProjectPillState extends State<ActiveProjectPill> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final sem = NoklyrTheme.semantic(context);
-    final name = _active?.name ?? 'Aucun projet';
+    final name = _active?.name ?? context.l10n.projectsEmptyTitle;
     final hasProject = _active != null;
+    final effectiveMaxWidth = widget.maxWidth ?? (hasProject ? 92.0 : 44.0);
     return ConstrainedBox(
       // Compacte : l'en-tête doit garder le nom de l'assistant et la jauge.
-      constraints: BoxConstraints(maxWidth: hasProject ? 108 : 46),
+      constraints: BoxConstraints(
+        maxWidth: hasProject ? effectiveMaxWidth : 44.0,
+      ),
       child: Tooltip(
-        message: 'Projet actif : borner les accès et les outils',
+        message: context.tr(
+          'Projet actif : borner les accès et les outils',
+          'Active project: scope access and tools',
+        ),
         child: InkWell(
           key: const Key('project-pill'),
           borderRadius: BorderRadius.circular(7),
@@ -170,14 +179,20 @@ class _ProjectPickerSheetState extends State<_ProjectPickerSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Projet actif', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            context.tr('Projet actif', 'Active project'),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
           if (widget.projects.length > 8) ...[
             TextField(
               onChanged: (value) => setState(() => _query = value),
-              decoration: const InputDecoration(
-                hintText: 'Rechercher un projet',
-                prefixIcon: Icon(Icons.search, size: 18),
+              decoration: InputDecoration(
+                hintText: context.tr(
+                  'Rechercher un projet',
+                  'Search project',
+                ),
+                prefixIcon: const Icon(Icons.search, size: 18),
               ),
             ),
             const SizedBox(height: 6),
@@ -186,7 +201,10 @@ class _ProjectPickerSheetState extends State<_ProjectPickerSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                'Aucun projet. Crée-en un depuis « Gérer les projets… ».',
+                context.tr(
+                  'Aucun projet. Crée-en un depuis « Gérer les projets… ».',
+                  'No projects. Create one from "Manage projects…".',
+                ),
                 style: NoklyrTheme.monoStyle(context, fontSize: 11),
               ),
             ),
@@ -222,7 +240,7 @@ class _ProjectPickerSheetState extends State<_ProjectPickerSheet> {
             dense: true,
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.block, size: 19),
-            title: const Text('Aucun projet'),
+            title: Text(context.l10n.projectsEmptyTitle),
             onTap: () => Navigator.of(context).pop('none'),
           ),
           ListTile(
@@ -230,7 +248,9 @@ class _ProjectPickerSheetState extends State<_ProjectPickerSheet> {
             dense: true,
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.settings_outlined, size: 19),
-            title: const Text('Gérer les projets…'),
+            title: Text(
+              context.tr('Gérer les projets…', 'Manage projects…'),
+            ),
             onTap: () => Navigator.of(context).pop('manage'),
           ),
         ],

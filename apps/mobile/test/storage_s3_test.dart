@@ -402,7 +402,7 @@ void main() {
         expect(find.text('Tous (discovery)'), findsOneWidget);
         expect(find.text('prod-assets'), findsOneWidget);
 
-        await tester.tap(find.text('Save'));
+        await tester.tap(find.text('Enregistrer'));
         await tester.pumpAndSettle();
 
         final saved = await repo.listProfiles();

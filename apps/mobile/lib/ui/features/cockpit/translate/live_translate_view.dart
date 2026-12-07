@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/cockpit/translate/ocr_script.dart';
 
@@ -195,10 +196,12 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Live translate'),
+        title: Text(
+          context.tr('Traduction en direct', 'Live translate'),
+        ),
         actions: [
           PopupMenuButton<String>(
-            tooltip: 'Translate to',
+            tooltip: context.tr('Traduire vers', 'Translate to'),
             onSelected: _setTarget,
             itemBuilder: (_) => [
               for (final t in _targets)
@@ -223,7 +226,7 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
             ),
           ),
           IconButton(
-            tooltip: 'Torch',
+            tooltip: context.tr('Torche', 'Torch'),
             onPressed: _permission == true ? _toggleTorch : null,
             icon: Icon(
               _torch ? Icons.flashlight_on : Icons.flashlight_off,
@@ -238,7 +241,10 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              'Camera permission is needed for live translation.',
+              context.tr(
+                'La permission caméra est requise pour la traduction en direct.',
+                'Camera permission is needed for live translation.',
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(color: cs.onSurface),
             ),
@@ -272,7 +278,11 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
                         _paused ? Icons.play_arrow : Icons.pause,
                         size: 18,
                       ),
-                      label: Text(_paused ? 'Resume' : 'Pause'),
+                      label: Text(
+                        _paused
+                            ? context.tr('Reprendre', 'Resume')
+                            : context.tr('Pause', 'Pause'),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -280,7 +290,7 @@ class _LiveTranslateViewState extends State<LiveTranslateView> {
                     child: FilledButton.tonalIcon(
                       onPressed: _blocks.isEmpty ? null : _showFullText,
                       icon: const Icon(Icons.notes, size: 18),
-                      label: const Text('Full text'),
+                      label: Text(context.tr('Texte complet', 'Full text')),
                     ),
                   ),
                 ],
@@ -398,12 +408,12 @@ class _FullTextSheetState extends State<_FullTextSheet> {
                 Row(
                   children: [
                     Text(
-                      'TRANSLATION',
+                      context.tr('TRADUCTION', 'TRANSLATION'),
                       style: NoklyrTheme.monoStyle(context, fontSize: 10),
                     ),
                     const Spacer(),
                     IconButton(
-                      tooltip: 'Copy',
+                      tooltip: context.l10n.actionCopy,
                       icon: const Icon(Icons.copy_outlined, size: 18),
                       onPressed: () =>
                           Clipboard.setData(ClipboardData(text: _translated)),
@@ -417,7 +427,7 @@ class _FullTextSheetState extends State<_FullTextSheet> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.auto_awesome, size: 16),
-                      label: const Text('Refine'),
+                      label: Text(context.tr('Affiner', 'Refine')),
                     ),
                   ],
                 ),
@@ -427,7 +437,7 @@ class _FullTextSheetState extends State<_FullTextSheet> {
                 ),
                 const Divider(height: 24),
                 Text(
-                  'ORIGINAL',
+                  context.tr('ORIGINAL', 'ORIGINAL'),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10),
                 ),
                 const SizedBox(height: 6),

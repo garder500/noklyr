@@ -126,8 +126,14 @@ class WebToolsService {
     }
 
     final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
-    if (contentType.contains('application/json') ||
-        contentType.contains('text/plain')) {
+    final isStructuredOrText = contentType.contains('application/json') ||
+        contentType.contains('text/plain') ||
+        contentType.contains('application/xml') ||
+        contentType.contains('text/xml') ||
+        contentType.contains('text/csv') ||
+        contentType.contains('text/markdown') ||
+        _looksLikeJsonBody(resp.body);
+    if (isStructuredOrText) {
       return {
         'url': trimmedUrl,
         'mode': 'http',
@@ -382,6 +388,19 @@ class WebToolsService {
         .replaceAll('&#39;', "'")
         .replaceAll('&apos;', "'")
         .replaceAll('&nbsp;', ' ');
+  }
+
+  static bool _looksLikeJsonBody(String body) {
+    final trimmed = body.trimLeft();
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+      return false;
+    }
+    try {
+      jsonDecode(trimmed);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static String _truncate(String s) {

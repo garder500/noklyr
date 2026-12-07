@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:noklyr/data/services/mcp_oauth_service.dart';
 import 'package:noklyr/data/services/mcp_oauth_session.dart';
@@ -93,31 +94,58 @@ class ExternalMcpClient {
 
   /// Auto-detects server info, auth requirements (401/OAuth), and available tools
   /// just like Antigravity / Claude Code MCP onboarding.
+  ///
+  /// When [existingServer] is OAuth-connected and no manual [authHeader]
+  /// overrides it, the stored OAuth session is used (and refreshed if needed)
+  /// instead of sending an unauthenticated probe.
   Future<McpProbeResult> probeServer({
     required String url,
     String? authHeader,
+    ExternalMcpServer? existingServer,
   }) {
+    final cleanUrl = url.trim();
+    final hasManualHeader = authHeader != null && authHeader.trim().isNotEmpty;
+    if (existingServer != null &&
+        existingServer.isOAuthConnected &&
+        !hasManualHeader) {
+      return _probe(
+        existingServer.copyWith(url: cleanUrl, authHeader: ''),
+      );
+    }
     return _probe(
       ExternalMcpServer(
-        id: 'probe',
-        label: 'probe',
-        url: url.trim(),
+        id: existingServer?.id ?? 'probe',
+        label: existingServer?.label ?? 'probe',
+        url: cleanUrl,
         authHeader: authHeader,
-        createdAt: DateTime.now(),
+        createdAt: existingServer?.createdAt ?? DateTime.now(),
       ),
     );
   }
 
   Future<McpProbeResult> _probe(ExternalMcpServer probeServer) async {
-    final initResp = await _rpcRaw(
-      probeServer,
-      method: 'initialize',
-      params: {
-        'protocolVersion': '2025-03-26',
-        'capabilities': <String, dynamic>{},
-        'clientInfo': {'name': 'noklyr-mobile', 'version': '0.2.0'},
-      },
-    );
+    final http.Response initResp;
+    try {
+      initResp = await _rpcRaw(
+        probeServer,
+        method: 'initialize',
+        params: {
+          'protocolVersion': '2025-03-26',
+          'capabilities': <String, dynamic>{},
+          'clientInfo': {'name': 'noklyr-mobile', 'version': '0.2.0'},
+        },
+        requestId: _nextRequestId(),
+      );
+    } on McpOAuthException catch (e) {
+      if (_isAuthChallengeException(e)) {
+        return McpProbeResult(
+          requiresAuth: true,
+          authHint: e.message,
+          oauthMetadataUrl: probeServer.oauth?.resource,
+        );
+      }
+      rethrow;
+    }
 
     if (initResp.statusCode == 401 || initResp.statusCode == 403) {
       final wwwAuth = initResp.headers['www-authenticate'] ?? '';
@@ -139,7 +167,7 @@ class ExternalMcpClient {
     }
 
     final sessionId = initResp.headers['mcp-session-id'];
-    final initPayload = _extractJsonRpcPayload(initResp.body);
+    final initPayload = extractJsonRpcPayload(initResp.body);
     if (initPayload['error'] != null) {
       throw Exception('MCP error: ${initPayload['error']}');
     }
@@ -150,6 +178,10 @@ class ExternalMcpClient {
     final serverInfo = initResult['serverInfo'] is Map<String, dynamic>
         ? initResult['serverInfo'] as Map<String, dynamic>
         : const <String, dynamic>{};
+    final protocolVersion =
+        initResult['protocolVersion']?.toString().trim().isNotEmpty == true
+            ? initResult['protocolVersion'].toString().trim()
+            : '2025-03-26';
 
     // Send best-effort notifications/initialized (required by strict MCP servers)
     try {
@@ -158,18 +190,34 @@ class ExternalMcpClient {
         method: 'notifications/initialized',
         params: const {},
         sessionId: sessionId,
+        protocolVersion: protocolVersion,
         isNotification: true,
       );
+    } on McpOAuthException {
+      rethrow;
     } catch (_) {
       // Ignore if server doesn't require initialized notification
     }
 
-    final toolsResult = await _rpc(
-      probeServer,
-      method: 'tools/list',
-      params: const {},
-      sessionId: sessionId,
-    );
+    final Map<String, dynamic> toolsResult;
+    try {
+      toolsResult = await _rpc(
+        probeServer,
+        method: 'tools/list',
+        params: const {},
+        sessionId: sessionId,
+        protocolVersion: protocolVersion,
+      );
+    } on McpOAuthException catch (e) {
+      if (_isAuthChallengeException(e)) {
+        return McpProbeResult(
+          requiresAuth: true,
+          authHint: e.message,
+          oauthMetadataUrl: probeServer.oauth?.resource,
+        );
+      }
+      rethrow;
+    }
     final rawTools = toolsResult['tools'];
     final tools = rawTools is List
         ? rawTools
@@ -185,6 +233,11 @@ class ExternalMcpClient {
       tools: tools,
     );
   }
+
+  static bool _isAuthChallengeException(McpOAuthException e) =>
+      e.code == 'oauth_reconnect_required' ||
+      e.code == 'refresh_unavailable' ||
+      e.code == 'invalid_grant';
 
   /// Runs `initialize` + `tools/list` against [server] and returns raw tool schema maps.
   Future<List<Map<String, dynamic>>> discoverTools(
@@ -207,6 +260,7 @@ class ExternalMcpClient {
   }) async {
     // Establish session if server requires Mcp-Session-Id
     String? sessionId;
+    String protocolVersion = '2025-03-26';
     try {
       final initResp = await _rpcRaw(
         server,
@@ -216,10 +270,37 @@ class ExternalMcpClient {
           'capabilities': <String, dynamic>{},
           'clientInfo': {'name': 'noklyr-mobile', 'version': '0.2.0'},
         },
+        requestId: _nextRequestId(),
       );
       if (initResp.statusCode >= 200 && initResp.statusCode < 300) {
         sessionId = initResp.headers['mcp-session-id'];
+        try {
+          final payload = extractJsonRpcPayload(initResp.body);
+          final res = payload['result'];
+          if (res is Map<String, dynamic>) {
+            final negotiated = res['protocolVersion']?.toString().trim();
+            if (negotiated != null && negotiated.isNotEmpty) {
+              protocolVersion = negotiated;
+            }
+          }
+        } catch (_) {}
+        try {
+          await _rpcRaw(
+            server,
+            method: 'notifications/initialized',
+            params: const {},
+            sessionId: sessionId,
+            protocolVersion: protocolVersion,
+            isNotification: true,
+          );
+        } on McpOAuthException {
+          rethrow;
+        } catch (_) {
+          // Ignore if stateless server ignores notifications/initialized
+        }
       }
+    } on McpOAuthException {
+      rethrow;
     } catch (_) {
       // Proceed directly to tools/call if stateless server rejects initialize
     }
@@ -229,6 +310,7 @@ class ExternalMcpClient {
       method: 'tools/call',
       params: {'name': toolName, 'arguments': arguments},
       sessionId: sessionId,
+      protocolVersion: protocolVersion,
     );
 
     final content = result['content'];
@@ -244,11 +326,19 @@ class ExternalMcpClient {
     return jsonEncode(result);
   }
 
+  static int _rpcCounter = 0;
+  static int _nextRequestId() {
+    _rpcCounter++;
+    return DateTime.now().microsecondsSinceEpoch * 1000 + (_rpcCounter % 1000);
+  }
+
   Future<http.Response> _rpcRaw(
     ExternalMcpServer server, {
     required String method,
     required Map<String, dynamic> params,
     String? sessionId,
+    String? protocolVersion,
+    int? requestId,
     bool isNotification = false,
     bool allowRefresh = true,
   }) async {
@@ -272,6 +362,9 @@ class ExternalMcpClient {
     if (sessionId != null && sessionId.isNotEmpty) {
       headers['Mcp-Session-Id'] = sessionId;
     }
+    if (protocolVersion != null && protocolVersion.isNotEmpty) {
+      headers['MCP-Protocol-Version'] = protocolVersion;
+    }
 
     final payload = <String, dynamic>{
       'jsonrpc': '2.0',
@@ -279,7 +372,7 @@ class ExternalMcpClient {
       'params': params,
     };
     if (!isNotification) {
-      payload['id'] = DateTime.now().microsecondsSinceEpoch;
+      payload['id'] = requestId ?? _nextRequestId();
     }
 
     final response = await _http
@@ -313,6 +406,8 @@ class ExternalMcpClient {
       method: method,
       params: params,
       sessionId: sessionId,
+      protocolVersion: protocolVersion,
+      requestId: requestId,
       isNotification: isNotification,
       allowRefresh: false,
     );
@@ -323,12 +418,16 @@ class ExternalMcpClient {
     required String method,
     required Map<String, dynamic> params,
     String? sessionId,
+    String? protocolVersion,
   }) async {
+    final requestId = _nextRequestId();
     final response = await _rpcRaw(
       server,
       method: method,
       params: params,
       sessionId: sessionId,
+      protocolVersion: protocolVersion,
+      requestId: requestId,
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -337,7 +436,7 @@ class ExternalMcpClient {
       );
     }
 
-    final decoded = _extractJsonRpcPayload(response.body);
+    final decoded = extractJsonRpcPayload(response.body, expectedId: requestId);
     if (decoded['error'] != null) {
       throw Exception('MCP error (${server.label}): ${decoded['error']}');
     }
@@ -346,21 +445,74 @@ class ExternalMcpClient {
   }
 
   /// Supports both plain `application/json` and `text/event-stream` (`data: {...}`) MCP replies.
-  static Map<String, dynamic> _extractJsonRpcPayload(String raw) {
+  ///
+  /// When SSE streams multiple events (notifications, progress, final response),
+  /// selects the JSON-RPC object matching [expectedId] or carrying `result`/`error`.
+  @visibleForTesting
+  static Map<String, dynamic> extractJsonRpcPayload(
+    String raw, {
+    int? expectedId,
+  }) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return <String, dynamic>{};
     if (trimmed.startsWith('{')) {
       return jsonDecode(trimmed) as Map<String, dynamic>;
     }
-    for (final line in const LineSplitter().convert(trimmed).reversed) {
+
+    final candidates = <Map<String, dynamic>>[];
+    final eventBuf = StringBuffer();
+
+    void flushEvent() {
+      final content = eventBuf.toString().trim();
+      eventBuf.clear();
+      if (!content.startsWith('{')) return;
+      try {
+        final decoded = jsonDecode(content);
+        if (decoded is Map<String, dynamic>) {
+          candidates.add(decoded);
+        } else if (decoded is Map) {
+          candidates.add(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {}
+    }
+
+    for (final line in const LineSplitter().convert(trimmed)) {
       final l = line.trim();
+      if (l.isEmpty) {
+        flushEvent();
+        continue;
+      }
       if (l.startsWith('data:')) {
-        final payload = l.substring(5).trim();
-        if (payload.startsWith('{')) {
-          return jsonDecode(payload) as Map<String, dynamic>;
+        final chunk = l.substring(5).trim();
+        if (eventBuf.isNotEmpty) eventBuf.writeln();
+        eventBuf.write(chunk);
+        // Handle servers emitting one JSON object per `data:` line without blank lines.
+        if (chunk.endsWith('}') && eventBuf.toString().trim().startsWith('{')) {
+          try {
+            final parsed = jsonDecode(eventBuf.toString().trim());
+            if (parsed is Map) {
+              candidates.add(Map<String, dynamic>.from(parsed));
+              eventBuf.clear();
+            }
+          } catch (_) {
+            // Incomplete multi-line event: keep accumulating.
+          }
         }
       }
     }
-    throw FormatException('Unrecognized MCP response: $trimmed');
+    flushEvent();
+
+    if (candidates.isEmpty) {
+      throw FormatException('Unrecognized MCP response: $trimmed');
+    }
+    if (expectedId != null) {
+      for (final c in candidates.reversed) {
+        if (c['id'] == expectedId) return c;
+      }
+    }
+    for (final c in candidates.reversed) {
+      if (c.containsKey('result') || c.containsKey('error')) return c;
+    }
+    return candidates.last;
   }
 }

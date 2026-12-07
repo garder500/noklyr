@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/data/services/on_device_ai_service.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
@@ -114,7 +115,10 @@ class _OcrScannerViewState extends State<OcrScannerView> {
       _translatedBlocks.clear();
       _processing = false;
       if (res.text.trim().isEmpty) {
-        _error = 'No text detected in this image.';
+        _error = context.tr(
+          'Aucun texte détecté dans cette image.',
+          'No text detected in this image.',
+        );
       }
     });
     if (_mode == _LensMode.translateAr && res.blockRects.isNotEmpty) {
@@ -177,7 +181,12 @@ class _OcrScannerViewState extends State<OcrScannerView> {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Copied ${_selectedIndices.length} block(s)'),
+        content: Text(
+          context.tr(
+            '${_selectedIndices.length} bloc(s) copié(s)',
+            'Copied ${_selectedIndices.length} block(s)',
+          ),
+        ),
         duration: const Duration(milliseconds: 1100),
       ),
     );
@@ -281,7 +290,7 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                   child: FilledButton.icon(
                     onPressed: _processing ? null : _captureAndScan,
                     icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                    label: const Text('Lens Camera'),
+                    label: Text(context.tr('Caméra Lens', 'Lens Camera')),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -289,7 +298,7 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                   child: OutlinedButton.icon(
                     onPressed: _processing ? null : _pickAndScan,
                     icon: const Icon(Icons.photo_library_outlined, size: 17),
-                    label: const Text('Gallery'),
+                    label: Text(context.tr('Galerie', 'Gallery')),
                   ),
                 ),
               ],
@@ -300,14 +309,20 @@ class _OcrScannerViewState extends State<OcrScannerView> {
             // Mode switch: Sélection | Traduire AR
             SegmentedButton<_LensMode>(
               showSelectedIcon: false,
-              segments: const [
+              segments: [
                 ButtonSegment(
                   value: _LensMode.select,
-                  label: Text('Sélection Lens', maxLines: 1),
+                  label: Text(
+                    context.tr('Sélection Lens', 'Lens Select'),
+                    maxLines: 1,
+                  ),
                 ),
                 ButtonSegment(
                   value: _LensMode.translateAr,
-                  label: Text('Traduire AR', maxLines: 1),
+                  label: Text(
+                    context.tr('Traduire AR', 'AR Translate'),
+                    maxLines: 1,
+                  ),
                 ),
               ],
               selected: {_mode},
@@ -381,8 +396,14 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                   const SizedBox(width: 8),
                   Text(
                     _translatingAr
-                        ? 'Translating blocks on-device...'
-                        : 'Scanning text with ML Kit...',
+                        ? context.tr(
+                            'Traduction locale des blocs…',
+                            'Translating blocks on-device...',
+                          )
+                        : context.tr(
+                            'Analyse du texte avec ML Kit…',
+                            'Scanning text with ML Kit...',
+                          ),
                     style: NoklyrTheme.monoStyle(context, fontSize: 11),
                   ),
                 ],
@@ -453,7 +474,10 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                 child: Row(
                   children: [
                     Text(
-                      '${_selectedIndices.length}/${ocr.blockRects.length} blocks',
+                      context.tr(
+                        '${_selectedIndices.length}/${ocr.blockRects.length} blocs',
+                        '${_selectedIndices.length}/${ocr.blockRects.length} blocks',
+                      ),
                       style: NoklyrTheme.monoStyle(context, fontSize: 11)
                           .copyWith(color: cs.onSurface),
                     ),
@@ -477,8 +501,8 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                         ),
                         child: Text(
                           _selectedIndices.length == ocr.blockRects.length
-                              ? 'None'
-                              : 'All',
+                              ? context.tr('Aucun', 'None')
+                              : context.tr('Tout', 'All'),
                           style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
                         ),
                       ),
@@ -494,7 +518,7 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                         ),
                         minimumSize: Size.zero,
                       ),
-                      child: const Text('Copy'),
+                      child: Text(context.l10n.actionCopy),
                     ),
                     const SizedBox(width: 6),
                     FilledButton(
@@ -507,7 +531,7 @@ class _OcrScannerViewState extends State<OcrScannerView> {
                         ),
                         minimumSize: Size.zero,
                       ),
-                      child: const Text('Translate →'),
+                      child: Text(context.tr('Traduire →', 'Translate →')),
                     ),
                   ],
                 ),
@@ -531,7 +555,10 @@ class _OcrScannerViewState extends State<OcrScannerView> {
             ] else if (!_processing) ...[
               const SizedBox(height: 36),
               Text(
-                'Point at any screen, menu, terminal, or document.\nTap blocks directly on the image to copy, or switch to Traduire AR for Google Lens-style overlaid translation.',
+                context.tr(
+                  'Visez un écran, un menu, un terminal ou un document.\nTouchez les blocs directement sur l’image pour copier, ou passez en Traduire AR pour la traduction superposée.',
+                  'Point at any screen, menu, terminal, or document.\nTap blocks directly on the image to copy, or switch to AR Translate for overlaid translation.',
+                ),
                 textAlign: TextAlign.center,
                 style: NoklyrTheme.monoStyle(context, fontSize: 11.5),
               ),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/projects/project_config.dart';
@@ -288,5 +290,77 @@ void main() {
     expect(config.mcpServerIds, contains(server.id));
     expect(config.mcpToolAllowlist[server.id], isEmpty);
     expect(config.allowsMcpTool(server.id, 'n_importe_quel_outil'), isTrue);
+  });
+
+  testWidgets('annuler un nouveau projet ne crée aucun brouillon orphelin', (
+    tester,
+  ) async {
+    await pumpProjects(tester);
+    await openNewProject(tester);
+    expect(await store.listProjects(), isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('project-name-field')),
+      'Brouillon annulé',
+    );
+    await tester.pump();
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('project-editor-discard')));
+    await tester.pumpAndSettle();
+
+    expect(await store.listProjects(), isEmpty);
+    expect(find.text('Aucun projet'), findsOneWidget);
+  });
+
+  testWidgets('activation en 1 clic depuis la liste + sélecteur MCP visuel + outils natifs', (
+    tester,
+  ) async {
+    final existing = await cockpitRepository.createProject(name: 'Prod');
+    final server = await agentRepository.createExternalMcpServer(
+      label: 'GitHub',
+      url: 'https://mcp.example.net',
+    );
+    await agentRepository.updateExternalMcpServer(
+      server.copyWith(
+        cachedToolsJson: jsonEncode([
+          {'name': 'list_issues', 'description': 'List issues'},
+          {'name': 'delete_repo', 'description': 'Delete repo'},
+        ]),
+      ),
+    );
+
+    await pumpProjects(tester);
+
+    // 1-click activate toggle on existing project card.
+    await tester.tap(find.byKey(Key('project-activate-${existing.id}')));
+    await tester.pumpAndSettle();
+    expect(await store.activeProjectId(), existing.id);
+    expect(find.text('Actif'), findsOneWidget);
+
+    // Open existing project editor: test visual MCP tool selector & native group toggles.
+    await tester.tap(find.byKey(Key('project-tile-${existing.id}')));
+    await tester.pumpAndSettle();
+
+    await expandSection(tester, 'MCP');
+    await tapVisible(tester, Key('project-mcp-${server.id}'));
+    await tapVisible(tester, Key('project-mcp-custom-${server.id}'));
+    // Uncheck destructive tool.
+    await tapVisible(
+      tester,
+      Key('project-mcp-tool-${server.id}-delete_repo'),
+    );
+
+    await expandSection(tester, 'OUTILS NATIFS');
+    await tapVisible(tester, const Key('project-native-web'));
+
+    await saveProjectForm(tester);
+
+    final updated = (await store.getProject(existing.id))!;
+    expect(updated.mcpToolAllowlist[server.id], ['list_issues']);
+    expect(updated.allowsMcpTool(server.id, 'delete_repo'), isFalse);
+    expect(updated.disabledNativeToolGroups, contains(NativeToolGroup.web));
+    expect(updated.allowsNativeTool('web_search'), isFalse);
   });
 }

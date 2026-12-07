@@ -21,6 +21,7 @@ import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
 import 'package:noklyr/data/vfs/workspace_store.dart';
 import 'package:noklyr/main.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
@@ -147,6 +148,7 @@ Future<void> _pumpShell(WidgetTester tester) async {
   await tester.pumpWidget(
     NoklyrApp(
       themeController: ThemeController(initialMode: ThemeMode.dark),
+      localeController: LocaleController(initialLocale: const Locale('fr')),
       cockpitViewModel: cockpitVm,
       nodesRepository: nodesRepo,
       nodesViewModel: nodesVm,
@@ -192,7 +194,7 @@ void main() {
         final nav = tester.widget<NavigationBar>(find.byType(NavigationBar));
         expect(nav.destinations.length, 4);
         expect(nav.selectedIndex, 0);
-        expect(find.text('No assistant configured'), findsOneWidget);
+        expect(find.text('Aucun assistant configuré'), findsOneWidget);
         final labels = nav.destinations
             .whereType<NavigationDestination>()
             .map((d) => d.label)
@@ -200,15 +202,45 @@ void main() {
         expect(labels, ['Agent', 'Workspace', 'Infra', 'Réglages']);
         expect(tester.takeException(), isNull);
 
-        // 2. Workspace : titre visible, sections présentes.
+        // 2. Workspace : titre visible, 3 sections & mini-outils directs.
         await tester.tap(_tab('Workspace'));
         await tester.pumpAndSettle();
         expect(_selectedTab(tester), 1);
         expect(_appBarTitle('Workspace'), findsOneWidget);
         expect(find.text('Fichiers'), findsOneWidget);
+        expect(find.text('Projets'), findsOneWidget);
+        expect(find.text('Cockpit'), findsOneWidget);
+        expect(find.text('Plans'), findsOneWidget);
         expect(find.text('SOUL'), findsOneWidget);
-        expect(find.text('Cockpit & Mini-Tools'), findsOneWidget);
+        expect(find.text('Skills'), findsOneWidget);
+        expect(find.text('Cockpit & Mini-Tools'), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text('Translate Pro'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text('Translate Pro'), findsOneWidget);
+        expect(find.text('OCR Scanner'), findsOneWidget);
+        expect(find.text('QR & Barcode'), findsOneWidget);
+        expect(find.text('Dev & Entities'), findsOneWidget);
         expect(tester.takeException(), isNull);
+
+        // 2b. Cockpit poussé : plus de switcher Mini-outils ni Quick Translate.
+        await tester.scrollUntilVisible(
+          find.text('Cockpit'),
+          -200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(find.text('Cockpit'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cockpit'));
+        await tester.pumpAndSettle();
+        expect(_appBarTitle('Cockpit'), findsOneWidget);
+        expect(find.text('Mini-outils'), findsNothing);
+        expect(find.text('Quick Translate'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byTooltip('Retour'));
+        await tester.pumpAndSettle();
 
         // 3. Infra : SSH par défaut, puis S3 (la sélection est mémorisée).
         await tester.tap(_tab('Infra'));
@@ -217,7 +249,7 @@ void main() {
         expect(find.text('SSH'), findsOneWidget);
         expect(find.text('S3'), findsOneWidget);
         expect(find.text('Companion'), findsOneWidget);
-        expect(find.text('No SSH nodes yet'), findsOneWidget);
+        expect(find.text('Aucun nœud SSH'), findsOneWidget);
 
         await tester.tap(find.text('S3'));
         await tester.pumpAndSettle();

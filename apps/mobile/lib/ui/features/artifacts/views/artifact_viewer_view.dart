@@ -8,6 +8,7 @@ import 'package:noklyr/data/minigames/mini_game_artifact_bundler.dart';
 import 'package:noklyr/data/repositories/artifact_blob_store.dart';
 import 'package:noklyr/data/repositories/artifacts_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
@@ -166,10 +167,18 @@ $cssVars
     return '#${rgb.toRadixString(16).padLeft(6, '0')}';
   }
 
-  static String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes o';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} Ko';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo';
+  static String _formatBytes(BuildContext context, int bytes) {
+    if (bytes < 1024) return context.tr('$bytes o', '$bytes B');
+    if (bytes < 1024 * 1024) {
+      return context.tr(
+        '${(bytes / 1024).toStringAsFixed(1)} Ko',
+        '${(bytes / 1024).toStringAsFixed(1)} KB',
+      );
+    }
+    return context.tr(
+      '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo',
+      '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB',
+    );
   }
 
   void _copy(String text, String label) {
@@ -199,16 +208,18 @@ $cssVars
     final ok = await showNoklyrDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer l\'artifact ?'),
+        title: Text(
+          ctx.tr("Supprimer l'artifact ?", 'Delete artifact?'),
+        ),
         content: Text(_artifact.name),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Supprimer'),
+            child: Text(ctx.l10n.actionDelete),
           ),
         ],
       ),
@@ -218,14 +229,14 @@ $cssVars
     if (mounted) Navigator.of(context).pop(true);
   }
 
-  String _formattedSource() {
+  String _formattedSource(BuildContext context) {
     if (_artifact.isFileBacked) {
-      return '[Fichier binaire · ${_artifact.mimeType} · ${_formatBytes(_artifact.sizeBytes)}]\n'
-          'Stockage : ${_artifact.storagePath}\n'
+      return '[${context.tr('Fichier binaire', 'Binary file')} · ${_artifact.mimeType} · ${_formatBytes(context, _artifact.sizeBytes)}]\n'
+          '${context.tr('Stockage', 'Storage')} : ${_artifact.storagePath}\n'
           'SHA-256 : ${_artifact.sha256}';
     }
     if (_artifact.isBase64) {
-      return '[Binaire Base64 · ${_artifact.mimeType} · ${_formatBytes(_artifact.sizeBytes)}]\n\n'
+      return '[${context.tr('Binaire Base64', 'Base64 binary')} · ${_artifact.mimeType} · ${_formatBytes(context, _artifact.sizeBytes)}]\n\n'
           '${_artifact.content}';
     }
     if (_artifact.isJson) {
@@ -294,7 +305,7 @@ $cssVars
     return SingleChildScrollView(
       padding: const EdgeInsets.all(14),
       child: SelectableText(
-        _formattedSource(),
+        _formattedSource(context),
         style: NoklyrTheme.monoStyle(context, fontSize: 11.5).copyWith(
           color: Theme.of(context).colorScheme.onSurface,
           height: 1.45,
@@ -320,7 +331,7 @@ $cssVars
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             Text(
-              '${_artifact.scope.label} · ${_artifact.mimeType} · ${_formatBytes(_artifact.sizeBytes)}',
+              '${_artifact.scope.label} · ${_artifact.mimeType} · ${_formatBytes(context, _artifact.sizeBytes)}',
               style: NoklyrTheme.monoStyle(context, fontSize: 10),
             ),
           ],
@@ -328,7 +339,9 @@ $cssVars
         actions: [
           if (_hasRichPreview)
             IconButton(
-              tooltip: _showSource ? 'Voir l\'aperçu' : 'Voir le code source',
+              tooltip: _showSource
+                  ? context.tr("Voir l'aperçu", 'View preview')
+                  : context.tr('Voir le code source', 'View source'),
               icon: Icon(
                 _showSource ? Icons.visibility_outlined : Icons.code,
                 size: 20,
@@ -337,25 +350,31 @@ $cssVars
             ),
           IconButton(
             tooltip: _artifact.isFileBacked
-                ? 'Copier la référence'
-                : 'Copier le contenu',
+                ? context.tr('Copier la référence', 'Copy reference')
+                : context.tr('Copier le contenu', 'Copy content'),
             icon: const Icon(Icons.copy_outlined, size: 19),
             onPressed: () => _artifact.isFileBacked
                 ? _copy(
                     _artifact.refUri,
-                    'Référence ${_artifact.refUri} copiée',
+                    context.tr(
+                      'Référence ${_artifact.refUri} copiée',
+                      'Reference ${_artifact.refUri} copied',
+                    ),
                   )
-                : _copy(_artifact.content, 'Contenu copié'),
+                : _copy(
+                    _artifact.content,
+                    context.tr('Contenu copié', 'Content copied'),
+                  ),
           ),
           if (!widget.readOnly && !_artifact.isBase64)
             IconButton(
-              tooltip: 'Modifier',
+              tooltip: context.l10n.actionEdit,
               icon: const Icon(Icons.edit_outlined, size: 19),
               onPressed: _editArtifact,
             ),
           if (!widget.readOnly)
             IconButton(
-              tooltip: 'Supprimer',
+              tooltip: context.l10n.actionDelete,
               icon: const Icon(Icons.delete_outline, size: 19),
               onPressed: _confirmDelete,
             ),
@@ -385,7 +404,10 @@ $cssVars
                     child: GestureDetector(
                       onTap: () => _copy(
                         _artifact.refUri,
-                        'Référence ${_artifact.refUri} copiée',
+                        context.tr(
+                          'Référence ${_artifact.refUri} copiée',
+                          'Reference ${_artifact.refUri} copied',
+                        ),
                       ),
                       child: Text(
                         _artifact.refUri,
@@ -398,11 +420,17 @@ $cssVars
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Copier la référence',
+                    tooltip: context.tr(
+                      'Copier la référence',
+                      'Copy reference',
+                    ),
                     icon: const Icon(Icons.link, size: 16),
                     onPressed: () => _copy(
                       _artifact.refUri,
-                      'Référence ${_artifact.refUri} copiée',
+                      context.tr(
+                        'Référence ${_artifact.refUri} copiée',
+                        'Reference ${_artifact.refUri} copied',
+                      ),
                     ),
                   ),
                 ],

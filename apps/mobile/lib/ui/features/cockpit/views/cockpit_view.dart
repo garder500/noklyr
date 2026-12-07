@@ -5,6 +5,7 @@ import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -12,14 +13,8 @@ import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/view_models/cockpit_view_model.dart';
 import 'package:noklyr/ui/features/cockpit/views/panel_editor_sheet.dart';
 import 'package:noklyr/ui/features/cockpit/views/panel_widgets.dart';
-import 'package:noklyr/ui/features/cockpit/views/translate_view.dart';
-import 'package:noklyr/ui/features/minitools/views/mini_tools_hub_view.dart';
 
-enum _CockpitSection { cockpit, miniTools }
-
-/// Business & Ops Cockpit tab with top switcher (`Cockpit` | `Mini-Tools`):
-/// - `Cockpit`: Project workspace switcher + AI-generated declarative Panels & Charts
-/// - `Mini-Tools`: On-device ML Kit Hub (Translate Pro, Lens, QR, Mini-Map, Dev Utils, Mini-Games)
+/// Business & Ops Cockpit view: Project boards + AI-generated declarative Panels & Charts.
 class CockpitView extends StatefulWidget {
   const CockpitView({
     super.key,
@@ -45,16 +40,7 @@ class CockpitView extends StatefulWidget {
 }
 
 class _CockpitViewState extends State<CockpitView> {
-  _CockpitSection _section = _CockpitSection.cockpit;
-  late final MlKitToolsService _mlKit;
-
   CockpitViewModel get viewModel => widget.viewModel;
-
-  @override
-  void initState() {
-    super.initState();
-    _mlKit = widget.mlKitToolsService ?? MlKitToolsService();
-  }
 
   Future<void> _showProjectDialog({NoklyrProject? project}) async {
     final isRename = project != null;
@@ -67,7 +53,11 @@ class _CockpitViewState extends State<CockpitView> {
         builder: (ctx, setDialogState) {
           final canSubmit = nameCtrl.text.trim().isNotEmpty;
           return AlertDialog(
-            title: Text(isRename ? 'Renommer le projet' : 'Nouveau projet'),
+            title: Text(
+              isRename
+                  ? ctx.tr('Renommer le projet', 'Rename project')
+                  : ctx.tr('Nouveau projet', 'New project'),
+            ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -76,8 +66,8 @@ class _CockpitViewState extends State<CockpitView> {
                   autofocus: true,
                   textInputAction: TextInputAction.next,
                   onChanged: (_) => setDialogState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Nom du projet',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('Nom du projet', 'Project name'),
                     hintText: 'Noklyr SaaS',
                   ),
                 ),
@@ -87,8 +77,11 @@ class _CockpitViewState extends State<CockpitView> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Description (facultatif)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Description (facultatif)',
+                        'Description (optional)',
+                      ),
                       hintText: 'Infra prod, MRR Stripe, CI GitHub',
                     ),
                   ),
@@ -98,7 +91,7 @@ class _CockpitViewState extends State<CockpitView> {
             actions: [
               OutlinedButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Annuler'),
+                child: Text(ctx.l10n.actionCancel),
               ),
               FilledButton(
                 onPressed: !canSubmit
@@ -116,7 +109,9 @@ class _CockpitViewState extends State<CockpitView> {
                         }
                         if (ctx.mounted) Navigator.of(ctx).pop();
                       },
-                child: Text(isRename ? 'Renommer' : 'Créer'),
+                child: Text(
+                  isRename ? ctx.l10n.actionRename : ctx.l10n.actionCreate,
+                ),
               ),
             ],
           );
@@ -148,13 +143,13 @@ class _CockpitViewState extends State<CockpitView> {
           ListTile(
             dense: true,
             leading: const Icon(Icons.drive_file_rename_outline, size: 20),
-            title: const Text('Renommer'),
+            title: Text(ctx.l10n.actionRename),
             onTap: () => Navigator.of(ctx).pop('rename'),
           ),
           ListTile(
             dense: true,
             leading: const Icon(Icons.delete_outline, size: 20),
-            title: const Text('Supprimer'),
+            title: Text(ctx.l10n.actionDelete),
             onTap: () => Navigator.of(ctx).pop('delete'),
           ),
         ],
@@ -173,20 +168,25 @@ class _CockpitViewState extends State<CockpitView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer le projet ?'),
+        title: Text(ctx.l10n.projectsDeleteTitle),
         content: Text(
-          '« ${project.name} » et ses panneaux seront supprimés.\n\n'
-          'Les assistants rattachés à ce projet ne sont pas supprimés : '
-          'ils sont simplement détachés du projet.',
+          ctx.tr(
+            '« ${project.name} » et ses panneaux seront supprimés.\n\n'
+            'Les assistants rattachés à ce projet ne sont pas supprimés : '
+            'ils sont simplement détachés du projet.',
+            '"${project.name}" and its panels will be deleted.\n\n'
+            'Assistants linked to this project are not deleted — they are '
+            'simply detached.',
+          ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Supprimer'),
+            child: Text(ctx.l10n.actionDelete),
           ),
         ],
       ),
@@ -223,254 +223,174 @@ class _CockpitViewState extends State<CockpitView> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Cockpit'),
+            title: Text(context.l10n.workspaceCockpitTitle),
             actions: [
-              IconButton(
-                tooltip: 'Translate Pro (Text / Voice / OCR)',
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => TranslateView(
-                        onDeviceAi: viewModel.onDeviceAi,
-                        mlKit: _mlKit,
-                      ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: FilledButton(
+                  onPressed: () => _showProjectDialog(),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.translate_outlined, size: 20),
-              ),
-              if (_section == _CockpitSection.cockpit)
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: FilledButton(
-                    onPressed: () => _showProjectDialog(),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      minimumSize: Size.zero,
-                    ),
-                    child: const Text('+ Projet'),
+                    minimumSize: Size.zero,
                   ),
+                  child: Text(context.tr('+ Projet', '+ Project')),
                 ),
+              ),
             ],
           ),
           body: SafeArea(
             top: false,
-            child: Column(
-              children: [
-                // Top Switcher: Cockpit | Mini-Tools
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<_CockpitSection>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: _CockpitSection.cockpit,
-                          label: Text('Cockpit', maxLines: 1),
-                        ),
-                        ButtonSegment(
-                          value: _CockpitSection.miniTools,
-                          label: Text('Mini-outils', maxLines: 1),
-                        ),
-                      ],
-                      selected: {_section},
-                      onSelectionChanged: (v) =>
-                          setState(() => _section = v.first),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child:
-                      _section == _CockpitSection.miniTools &&
-                          widget.dynamicToolsRepository != null
-                      ? MiniToolsHubView(
-                          onDeviceAi: viewModel.onDeviceAi,
-                          mlKit: _mlKit,
-                          dynamicToolsRepository: widget.dynamicToolsRepository!,
-                          miniGamesRepository: widget.miniGamesRepository,
-                          artifactsRepository: widget.artifactsRepository,
-                          agentViewModel: widget.agentViewModel,
-                          nodesRepository: widget.nodesRepository,
-                        )
-                      : viewModel.isLoading
-                      ? const Center(
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.all(16),
+            child: viewModel.isLoading
+                ? const Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      // Project filter pills
+                      SizedBox(
+                        height: 34,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
                           children: [
-                            // Project filter pills
-                            SizedBox(
-                              height: 34,
-                              child: ListView(
-                                scrollDirection: Axis.horizontal,
-                                children: [
-                                  ChoiceChip(
-                                    label: Text(
-                                      'Tous',
-                                      style:
-                                          NoklyrTheme.monoStyle(
-                                            context,
-                                            fontSize: 11,
-                                          ).copyWith(
-                                            color:
-                                                viewModel.selectedProjectId ==
-                                                    null
-                                                ? cs.onPrimary
-                                                : cs.onSurfaceVariant,
-                                          ),
-                                    ),
-                                    selected: viewModel.selectedProjectId == null,
-                                    selectedColor: cs.primary,
-                                    onSelected: (_) =>
-                                        viewModel.selectProject(null),
-                                  ),
-                                  for (final proj in projects) ...[
-                                    const SizedBox(width: 8),
-                                    GestureDetector(
-                                      onLongPress: () =>
-                                          _showProjectActions(proj),
-                                      child: ChoiceChip(
-                                        label: Text(
-                                          proj.name,
-                                          style:
-                                              NoklyrTheme.monoStyle(
-                                                context,
-                                                fontSize: 11,
-                                              ).copyWith(
-                                                color:
-                                                    viewModel.selectedProjectId ==
-                                                        proj.id
-                                                    ? cs.onPrimary
-                                                    : cs.onSurfaceVariant,
-                                              ),
-                                        ),
-                                        selected:
-                                            viewModel.selectedProjectId ==
-                                            proj.id,
-                                        selectedColor: cs.primary,
-                                        onSelected: (_) =>
-                                            viewModel.selectProject(proj.id),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-
-                            // Built-in Quick Tools bar (Translate + AICore status)
-                            Card(
-                              child: ListTile(
-                                dense: true,
-                                leading: const Icon(
-                                  Icons.translate_outlined,
-                                  size: 20,
-                                ),
-                                title: const Text('Quick Translate'),
-                                subtitle: Text(
-                                  viewModel.aiCoreAvailable
-                                      ? 'Samsung/Android AICore ready (on-device)'
-                                      : 'Hybrid AICore → Assistant LLM fallback',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                                trailing: const Icon(
-                                  Icons.chevron_right,
-                                  size: 18,
-                                ),
-                                onTap: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => TranslateView(
-                                        onDeviceAi: viewModel.onDeviceAi,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-
-                            // Panels header
-                            Row(
-                              children: [
-                                Text(
-                                  'PANNEAUX & GRAPHIQUES (${panels.length})',
-                                  style: NoklyrTheme.monoStyle(
-                                    context,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                                const Spacer(),
-                                OutlinedButton(
-                                  onPressed: () => _openPanelEditor(),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  child: Text(
-                                    '+ Nouveau',
-                                    style: NoklyrTheme.monoStyle(
+                            ChoiceChip(
+                              label: Text(
+                                context.tr('Tous', 'All'),
+                                style:
+                                    NoklyrTheme.monoStyle(
                                       context,
-                                      fontSize: 10,
-                                    ).copyWith(color: cs.onSurface),
-                                  ),
-                                ),
-                              ],
+                                      fontSize: 11,
+                                    ).copyWith(
+                                      color:
+                                          viewModel.selectedProjectId == null
+                                          ? cs.onPrimary
+                                          : cs.onSurfaceVariant,
+                                    ),
+                              ),
+                              selected: viewModel.selectedProjectId == null,
+                              selectedColor: cs.primary,
+                              onSelected: (_) => viewModel.selectProject(null),
                             ),
-                            const SizedBox(height: 10),
-
-                            if (panels.isEmpty)
-                              NoklyrEmptyState(
-                                icon: Icons.insights_outlined,
-                                badge: 'UI GÉNÉRATIVE',
-                                title: 'Aucun panneau pour l\'instant',
-                                subtitle:
-                                    'Crée un panneau (KPI, courbe, états de '
-                                    'services, champs, texte) et branche-le sur '
-                                    'une URL JSON — ou demande-le à l\'assistant '
-                                    'dans l\'onglet Agent.',
-                                actionLabel: '+ Nouveau panneau',
-                                onAction: () => _openPanelEditor(),
-                              )
-                            else
-                              for (final panel in panels) ...[
-                                DashboardPanelCard(
-                                  panel: panel,
-                                  artifactsRepository: widget.artifactsRepository,
-                                  onDelete: () => viewModel.deletePanel(panel.id),
-                                  isLive:
-                                      CockpitViewModel.sourceOf(panel) != null,
-                                  isRefreshing: viewModel.isPanelRefreshing(
-                                    panel.id,
+                            for (final proj in projects) ...[
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onLongPress: () => _showProjectActions(proj),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    proj.name,
+                                    style:
+                                        NoklyrTheme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                        ).copyWith(
+                                          color:
+                                              viewModel.selectedProjectId ==
+                                                  proj.id
+                                              ? cs.onPrimary
+                                              : cs.onSurfaceVariant,
+                                        ),
                                   ),
-                                  lastRefreshed: viewModel.lastRefreshFor(
-                                    panel.id,
-                                  ),
-                                  error: viewModel.panelErrorFor(panel.id),
-                                  onRefresh:
-                                      CockpitViewModel.sourceOf(panel) == null
-                                      ? null
-                                      : () => viewModel.refreshPanel(panel.id),
-                                  onEdit: () => _openPanelEditor(panel: panel),
+                                  selected:
+                                      viewModel.selectedProjectId == proj.id,
+                                  selectedColor: cs.primary,
+                                  onSelected: (_) =>
+                                      viewModel.selectProject(proj.id),
                                 ),
-                                const SizedBox(height: 10),
-                              ],
+                              ),
+                            ],
                           ],
                         ),
-                ),
-              ],
-            ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Panels header
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.tr(
+                                'PANNEAUX & GRAPHIQUES (${panels.length})',
+                                'PANELS & CHARTS (${panels.length})',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: () => _openPanelEditor(),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                            ),
+                            child: Text(
+                              context.tr('+ Nouveau', '+ New'),
+                              style: NoklyrTheme.monoStyle(
+                                context,
+                                fontSize: 10,
+                              ).copyWith(color: cs.onSurface),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+
+                      if (panels.isEmpty)
+                        NoklyrEmptyState(
+                          icon: Icons.insights_outlined,
+                          badge: context.tr(
+                            'UI GÉNÉRATIVE',
+                            'GENERATIVE UI',
+                          ),
+                          title: context.tr(
+                            'Aucun panneau pour l\'instant',
+                            'No panels yet',
+                          ),
+                          subtitle: context.tr(
+                            'Crée un panneau (KPI, courbe, états de '
+                            'services, champs, texte) et branche-le sur '
+                            'une URL JSON — ou demande-le à l\'assistant '
+                            'dans l\'onglet Agent.',
+                            'Create a panel (KPI, chart, service status, '
+                            'fields, text) backed by a JSON URL — or ask '
+                            'the assistant in the Agent tab.',
+                          ),
+                          actionLabel: context.tr(
+                            '+ Nouveau panneau',
+                            '+ New panel',
+                          ),
+                          onAction: () => _openPanelEditor(),
+                        )
+                      else
+                        for (final panel in panels) ...[
+                          DashboardPanelCard(
+                            panel: panel,
+                            artifactsRepository: widget.artifactsRepository,
+                            onDelete: () => viewModel.deletePanel(panel.id),
+                            isLive: CockpitViewModel.sourceOf(panel) != null,
+                            isRefreshing: viewModel.isPanelRefreshing(panel.id),
+                            lastRefreshed: viewModel.lastRefreshFor(panel.id),
+                            error: viewModel.panelErrorFor(panel.id),
+                            onRefresh:
+                                CockpitViewModel.sourceOf(panel) == null
+                                ? null
+                                : () => viewModel.refreshPanel(panel.id),
+                            onEdit: () => _openPanelEditor(panel: panel),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                    ],
+                  ),
           ),
         );
       },

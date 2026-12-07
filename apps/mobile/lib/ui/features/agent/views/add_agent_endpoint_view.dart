@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/agent_client_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_controller.dart';
 import 'package:noklyr/ui/features/agent/views/add_agent_endpoint_form.dart';
@@ -77,7 +78,12 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _fetchError = 'Liste des modèles indisponible : $e');
+        setState(
+          () => _fetchError = context.tr(
+            'Liste des modèles indisponible : $e',
+            'Unable to fetch models: $e',
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _fetching = false);
@@ -100,8 +106,10 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
         kind == AgentBackendKind.remoteGateway ||
         url.isEmpty) {
       setState(
-        () => _visionFetchError =
-            'Choisissez un assistant ou saisissez une URL valide pour lister ses modèles Vision.',
+        () => _visionFetchError = context.tr(
+          'Choisissez un assistant ou saisissez une URL valide pour lister ses modèles Vision.',
+          'Choose an assistant or enter a valid URL to list Vision models.',
+        ),
       );
       return;
     }
@@ -121,7 +129,10 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => _visionFetchError = 'Liste Vision indisponible : $e',
+          () => _visionFetchError = context.tr(
+            'Liste Vision indisponible : $e',
+            'Unable to fetch Vision models: $e',
+          ),
         );
       }
     } finally {
@@ -144,13 +155,19 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
         form: _form,
         viewModel: widget.viewModel,
         contextWindow: contextWindow,
+        context: context,
       );
       if (mounted) Navigator.of(context).pop(saved);
     } on AgentEndpointSaveException catch (e) {
       if (mounted) setState(() => _formError = e.message);
     } catch (e) {
       if (mounted) {
-        setState(() => _formError = 'Enregistrement impossible : $e');
+        setState(
+          () => _formError = context.tr(
+            'Enregistrement impossible : $e',
+            'Unable to save: $e',
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -162,7 +179,11 @@ class _AddAgentEndpointViewState extends State<AddAgentEndpointView> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       appBar: AppBar(
-        title: Text(_form.isEditing ? "Modifier l'assistant" : 'Nouvel assistant'),
+        title: Text(
+          _form.isEditing
+              ? context.tr("Modifier l'assistant", 'Edit assistant')
+              : context.l10n.assistantsNew,
+        ),
       ),
       body: SafeArea(
         top: false,

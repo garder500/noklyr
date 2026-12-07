@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
@@ -15,12 +16,24 @@ class AssistantStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String label, NoklyrTone tone) = switch (phase) {
-      AssistantPhase.idle => ('Prêt', NoklyrTone.neutral),
-      AssistantPhase.listening => ('Écoute', NoklyrTone.accent),
-      AssistantPhase.thinking => ('Réflexion', NoklyrTone.info),
-      AssistantPhase.answered => ('Réponse', NoklyrTone.success),
-      AssistantPhase.noAssistant => ('Non configuré', NoklyrTone.warning),
-      AssistantPhase.error => ('Erreur', NoklyrTone.danger),
+      AssistantPhase.idle => (context.tr('Prêt', 'Ready'), NoklyrTone.neutral),
+      AssistantPhase.listening => (
+        context.tr('Écoute', 'Listening'),
+        NoklyrTone.accent,
+      ),
+      AssistantPhase.thinking => (
+        context.tr('Réflexion', 'Thinking'),
+        NoklyrTone.info,
+      ),
+      AssistantPhase.answered => (
+        context.tr('Réponse', 'Answered'),
+        NoklyrTone.success,
+      ),
+      AssistantPhase.noAssistant => (
+        context.tr('Non configuré', 'Not configured'),
+        NoklyrTone.warning,
+      ),
+      AssistantPhase.error => (context.tr('Erreur', 'Error'), NoklyrTone.danger),
     };
     return NoklyrStatusPill(
       label: label,
@@ -85,7 +98,9 @@ class _AssistantMicButtonState extends State<AssistantMicButton>
     final size = widget.diameter;
     return Semantics(
       button: true,
-      label: widget.pulsing ? 'Écoute en cours' : 'Parler à l’assistant',
+      label: widget.pulsing
+          ? context.tr('Écoute en cours', 'Listening')
+          : context.tr('Parler à l’assistant', 'Speak to assistant'),
       child: AnimatedBuilder(
         animation: _pulse,
         builder: (context, child) {
@@ -140,15 +155,20 @@ class _AssistantMicButtonState extends State<AssistantMicButton>
   }
 }
 
-/// User-facing French message for a failed dictation attempt.
-String assistantVoiceErrorMessage(Object error) {
+/// User-facing localized message for a failed dictation attempt.
+String assistantVoiceErrorMessage(Object error, {BuildContext? context}) {
+  final en = context?.isEnglish ?? false;
   if (error is MissingPluginException) {
-    return 'Le micro est indisponible sur cet appareil.';
+    return en
+        ? 'Microphone unavailable on this device.'
+        : 'Le micro est indisponible sur cet appareil.';
   }
   if (error is UnsupportedError) {
-    return 'La dictée vocale n’est disponible que sur Android.';
+    return en
+        ? 'Voice dictation is only available on Android.'
+        : 'La dictée vocale n’est disponible que sur Android.';
   }
-  return 'Dictée indisponible : $error';
+  return en ? 'Dictation unavailable: $error' : 'Dictée indisponible : $error';
 }
 
 /// Muted mono line echoing what the recognizer heard.

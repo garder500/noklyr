@@ -12,12 +12,38 @@ class AgentPreferences {
       : _storage = storage ?? const FlutterSecureStorage();
 
   static const defaultEndpointKey = 'agent.default_endpoint_id';
+  static const localeCodeKey = 'app.locale_code';
 
   final FlutterSecureStorage _storage;
 
   /// A keychain that never answers (locked keystore, missing plugin in tests)
   /// must not freeze the caller: this preference is a nicety, not a blocker.
   static const _timeout = Duration(seconds: 2);
+
+  Future<String?> localeCode() async {
+    try {
+      final raw = await _storage.read(key: localeCodeKey).timeout(_timeout);
+      final trimmed = raw?.trim();
+      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setLocaleCode(String? code) async {
+    final trimmed = code?.trim();
+    try {
+      if (trimmed == null || trimmed.isEmpty) {
+        await _storage.delete(key: localeCodeKey).timeout(_timeout);
+        return;
+      }
+      await _storage
+          .write(key: localeCodeKey, value: trimmed)
+          .timeout(_timeout);
+    } catch (_) {
+      // Losing a locale preference is recoverable; blocking is not.
+    }
+  }
 
   Future<String?> defaultEndpointId() async {
     try {

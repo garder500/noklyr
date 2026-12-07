@@ -8,6 +8,7 @@ class SkillMeta {
     this.tags = const [],
     this.version,
     this.enabled = true,
+    this.sourcePath,
   });
 
   final String slug;
@@ -17,8 +18,12 @@ class SkillMeta {
   final List<String> tags;
   final String? version;
   final bool enabled;
+  final String? sourcePath;
 
-  SkillMeta copyWith({bool? enabled}) => SkillMeta(
+  bool get isFromExtension => sourcePath?.startsWith('/extensions/') == true;
+  String get vfsPath => sourcePath ?? '/skills/$slug/SKILL.md';
+
+  SkillMeta copyWith({bool? enabled, String? sourcePath}) => SkillMeta(
         slug: slug,
         name: name,
         description: description,
@@ -26,6 +31,7 @@ class SkillMeta {
         tags: tags,
         version: version,
         enabled: enabled ?? this.enabled,
+        sourcePath: sourcePath ?? this.sourcePath,
       );
 }
 
@@ -83,8 +89,14 @@ SkillMeta parseSkillFrontmatterOnly(
   String headerSample, {
   bool enabled = true,
   int maxDescriptionChars = 180,
+  String? sourcePath,
 }) {
-  final doc = parseSkillMarkdown(slug, headerSample, enabled: enabled);
+  final doc = parseSkillMarkdown(
+    slug,
+    headerSample,
+    enabled: enabled,
+    sourcePath: sourcePath,
+  );
   final desc = doc.meta.description.trim();
   final clippedDesc = desc.length <= maxDescriptionChars
       ? desc
@@ -97,6 +109,7 @@ SkillMeta parseSkillFrontmatterOnly(
     tags: doc.meta.tags,
     version: doc.meta.version,
     enabled: doc.meta.enabled,
+    sourcePath: doc.meta.sourcePath,
   );
 }
 
@@ -106,6 +119,7 @@ SkillDocument parseSkillMarkdown(
   String rawMarkdown, {
   bool enabled = true,
   List<String> auxiliaryFiles = const [],
+  String? sourcePath,
 }) {
   final normalized = rawMarkdown.replaceAll('\r\n', '\n');
   String? name;
@@ -156,6 +170,7 @@ SkillDocument parseSkillMarkdown(
       tags: List.unmodifiable(tags),
       version: version?.trim().isEmpty == true ? null : version?.trim(),
       enabled: enabled,
+      sourcePath: sourcePath,
     ),
     body: body,
     rawMarkdown: rawMarkdown,

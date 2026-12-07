@@ -26,6 +26,7 @@ class InfraView extends StatefulWidget {
     this.vfs,
     this.companionStore,
     this.mlKitToolsService,
+    this.sectionRequest,
   });
 
   final NodesViewModel nodesViewModel;
@@ -42,12 +43,45 @@ class InfraView extends StatefulWidget {
   /// Scan du QR affiché par `noklyr-companion pair` (ML Kit).
   final MlKitToolsService? mlKitToolsService;
 
+  /// Demande externe de bascule de segment (lien d'appairage entrant).
+  final ValueNotifier<InfraSection?>? sectionRequest;
+
   @override
   State<InfraView> createState() => _InfraViewState();
 }
 
 class _InfraViewState extends State<InfraView> {
   InfraSection _section = InfraSection.ssh;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sectionRequest?.addListener(_applySectionRequest);
+    _applySectionRequest();
+  }
+
+  @override
+  void didUpdateWidget(covariant InfraView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sectionRequest != widget.sectionRequest) {
+      oldWidget.sectionRequest?.removeListener(_applySectionRequest);
+      widget.sectionRequest?.addListener(_applySectionRequest);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.sectionRequest?.removeListener(_applySectionRequest);
+    super.dispose();
+  }
+
+  /// Un lien d'appairage entrant ouvre directement Infra › Companion.
+  void _applySectionRequest() {
+    final requested = widget.sectionRequest?.value;
+    if (requested == null || requested == _section) return;
+    widget.sectionRequest!.value = null;
+    setState(() => _section = requested);
+  }
 
   @override
   Widget build(BuildContext context) {

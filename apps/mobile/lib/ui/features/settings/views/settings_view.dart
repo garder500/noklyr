@@ -4,12 +4,15 @@ import 'package:noklyr/data/projects/project_store.dart';
 import 'package:noklyr/data/repositories/api_connectors_repository.dart';
 import 'package:noklyr/data/repositories/cockpit_repository.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
+import 'package:noklyr/data/sandbox/package_manager_service.dart';
 import 'package:noklyr/data/sandbox/sandbox_runtime_manager.dart';
+import 'package:noklyr/data/services/app_update_service.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/data/services/wake_word_service.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
@@ -33,6 +36,7 @@ class SettingsView extends StatelessWidget {
   const SettingsView({
     super.key,
     required this.themeController,
+    this.localeController,
     required this.agentViewModel,
     required this.nodesViewModel,
     required this.storageViewModel,
@@ -45,10 +49,13 @@ class SettingsView extends StatelessWidget {
     this.soulService,
     this.skillsService,
     this.sandboxRuntimeManager,
+    this.packageManagerService,
     this.cockpitRepository,
+    this.appUpdateService,
   });
 
   final ThemeController themeController;
+  final LocaleController? localeController;
   final AgentViewModel agentViewModel;
   final NodesViewModel nodesViewModel;
   final StorageViewModel storageViewModel;
@@ -61,7 +68,9 @@ class SettingsView extends StatelessWidget {
   final SoulService? soulService;
   final SkillsService? skillsService;
   final SandboxRuntimeManager? sandboxRuntimeManager;
+  final PackageManagerService? packageManagerService;
   final CockpitRepository? cockpitRepository;
+  final AppUpdateService? appUpdateService;
 
   void _push(BuildContext context, Widget page) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -69,6 +78,7 @@ class SettingsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final runtimeManager = sandboxRuntimeManager;
     final registry = agentViewModel.toolsRegistry;
@@ -81,24 +91,24 @@ class SettingsView extends StatelessWidget {
           );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Réglages')),
+      appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: SafeArea(
         top: false,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           children: [
-            const NoklyrSectionHeader(title: 'Assistants & connexions'),
+            NoklyrSectionHeader(title: l10n.settingsSectionAssistants),
             _SettingsTile(
               icon: Icons.smart_toy_outlined,
-              title: 'Assistants',
-              subtitle: 'Fournisseurs, modèles, assistant par défaut',
+              title: l10n.settingsAssistantsTitle,
+              subtitle: l10n.settingsAssistantsSubtitle,
               onTap: () => _push(context, _AssistantsPage(viewModel: agentViewModel)),
             ),
             const SizedBox(height: 8),
             _SettingsTile(
               icon: Icons.cable_outlined,
-              title: 'Serveurs MCP & OAuth',
-              subtitle: 'Serveurs distants, jetons et synchronisation',
+              title: l10n.settingsMcpTitle,
+              subtitle: l10n.settingsMcpSubtitle,
               onTap: () => _push(
                 context,
                 ExternalMcpServersView(viewModel: agentViewModel),
@@ -107,10 +117,9 @@ class SettingsView extends StatelessWidget {
             const SizedBox(height: 8),
             _SettingsTile(
               icon: Icons.folder_outlined,
-              title: 'Projets',
-              subtitle:
-                  'Accès SSH / S3 / Companion, MCP, catégories et règles d’outils',
-              badge: projectStore == null ? 'Indisponible' : null,
+              title: l10n.settingsProjectsTitle,
+              subtitle: l10n.settingsProjectsSubtitle,
+              badge: projectStore == null ? l10n.statusUnavailable : null,
               onTap: projectStore == null
                   ? null
                   : () => _push(
@@ -124,11 +133,11 @@ class SettingsView extends StatelessWidget {
                     ),
             ),
             const SizedBox(height: 18),
-            const NoklyrSectionHeader(title: 'Données & automatisations'),
+            NoklyrSectionHeader(title: l10n.settingsSectionData),
             _SettingsTile(
               icon: Icons.shield_outlined,
-              title: 'Clés & secrets',
-              subtitle: 'Clés SSH, peers MCP, APIs business, connecteurs',
+              title: l10n.settingsVaultTitle,
+              subtitle: l10n.settingsVaultSubtitle,
               onTap: () => _push(
                 context,
                 VaultView(
@@ -144,6 +153,7 @@ class SettingsView extends StatelessWidget {
                   soulService: soulService,
                   skillsService: skillsService,
                   sandboxRuntimeManager: sandboxRuntimeManager,
+                  packageManagerService: packageManagerService,
                   agentViewModel: agentViewModel,
                   cockpitRepository: cockpitRepository,
                 ),
@@ -152,8 +162,8 @@ class SettingsView extends StatelessWidget {
             const SizedBox(height: 8),
             _SettingsTile(
               icon: Icons.schedule_outlined,
-              title: 'Automations',
-              subtitle: 'Rappels et boucles de fond (SSH / prompts)',
+              title: l10n.settingsAutomationsTitle,
+              subtitle: l10n.settingsAutomationsSubtitle,
               onTap: () => _push(
                 context,
                 AutomationsView(
@@ -163,12 +173,12 @@ class SettingsView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            const NoklyrSectionHeader(title: 'Système'),
+            NoklyrSectionHeader(title: l10n.settingsSectionSystem),
             _SettingsTile(
               icon: Icons.memory_outlined,
-              title: 'Runtimes sandbox',
-              subtitle: 'Pyodide WASM, installation à la demande',
-              badge: runtimeManager == null ? 'Indisponible' : null,
+              title: l10n.settingsSandboxTitle,
+              subtitle: l10n.settingsSandboxSubtitle,
+              badge: runtimeManager == null ? l10n.statusUnavailable : null,
               onTap: runtimeManager == null
                   ? null
                   : () => _push(
@@ -176,26 +186,48 @@ class SettingsView extends StatelessWidget {
                       SandboxRuntimesView(
                         runtimeManager: runtimeManager,
                         scriptRunner: scriptRunnerService,
+                        packageManager:
+                            packageManagerService ??
+                            agentViewModel.toolsRegistry.packageManager,
                       ),
                     ),
             ),
             const SizedBox(height: 8),
             _SettingsTile(
               icon: Icons.brightness_6_outlined,
-              title: 'Thème / Apparence',
-              subtitle: 'Mode sombre, clair ou système',
+              title: l10n.settingsAppearanceTitle,
+              subtitle: l10n.settingsAppearanceSubtitle,
               onTap: () => _push(context, _AppearancePage(controller: themeController)),
             ),
             const SizedBox(height: 8),
             _SettingsTile(
+              key: const Key('settings-language-tile'),
+              icon: Icons.language_outlined,
+              title: l10n.settingsLanguageTitle,
+              subtitle: l10n.settingsLanguageSubtitle,
+              badge: localeController?.locale?.languageCode.toUpperCase() ??
+                  l10n.settingsLanguageSystem,
+              onTap: localeController == null
+                  ? null
+                  : () => _push(
+                      context,
+                      _LanguagePage(controller: localeController!),
+                    ),
+            ),
+            const SizedBox(height: 8),
+            _SettingsTile(
+              key: const Key('settings-about-tile'),
               icon: Icons.info_outline,
-              title: 'À propos / Confidentialité',
-              subtitle: 'noklyr.web.app — local-first, aucune télémétrie',
-              onTap: () => _push(context, const _AboutPage()),
+              title: l10n.settingsAboutTitle,
+              subtitle: l10n.settingsAboutSubtitle,
+              onTap: () => _push(
+                context,
+                _AboutPage(appUpdateService: appUpdateService),
+              ),
             ),
             const SizedBox(height: 18),
             Text(
-              'Tout est stocké localement dans le coffre chiffré de l’app.',
+              l10n.settingsFooterVault,
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
@@ -209,6 +241,7 @@ class SettingsView extends StatelessWidget {
 
 class _SettingsTile extends StatelessWidget {
   const _SettingsTile({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -297,13 +330,14 @@ class _AssistantsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Assistants'),
+        title: Text(l10n.settingsAssistantsTitle),
         actions: [
           IconButton(
-            tooltip: 'Nouvel assistant',
+            tooltip: l10n.assistantsNew,
             onPressed: () => _openEditor(context),
             icon: const Icon(Icons.add, size: 22),
           ),
@@ -329,15 +363,14 @@ class _AssistantsPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Aucun assistant',
+                        l10n.assistantsNoEndpointTitle,
                         style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Ajoute un fournisseur (OpenAI, DeepSeek, Ollama, '
-                        'gateway…) pour discuter avec l’agent.',
+                        l10n.assistantsNoEndpointSubtitle,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
@@ -347,7 +380,7 @@ class _AssistantsPage extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: () => _openEditor(context),
                         icon: const Icon(Icons.add, size: 16),
-                        label: const Text('Nouvel assistant'),
+                        label: Text(l10n.assistantsNew),
                       ),
                     ],
                   ),
@@ -385,7 +418,7 @@ class _AssistantsPage extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${ep.kind.label} · ${ep.model?.isNotEmpty == true ? ep.model : 'modèle auto'}',
+                              '${ep.kind.label} · ${ep.model?.isNotEmpty == true ? ep.model : context.tr('modèle auto', 'auto model')}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: NoklyrTheme.monoStyle(
@@ -397,12 +430,12 @@ class _AssistantsPage extends StatelessWidget {
                         ),
                       ),
                       if (isDefault)
-                        const NoklyrStatusPill(
-                          label: 'Défaut',
+                        NoklyrStatusPill(
+                          label: context.tr('Défaut', 'Default'),
                           tone: NoklyrTone.accent,
                         ),
                       IconButton(
-                        tooltip: 'Modifier',
+                        tooltip: l10n.actionEdit,
                         onPressed: () => _openEditor(context, initial: ep),
                         icon: const Icon(Icons.edit_outlined, size: 18),
                       ),
@@ -425,8 +458,9 @@ class _AppearancePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('Thème / Apparence')),
+      appBar: AppBar(title: Text(l10n.settingsAppearanceTitle)),
       body: SafeArea(
         top: false,
         child: ListenableBuilder(
@@ -435,24 +469,26 @@ class _AppearancePage extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const NoklyrSectionHeader(title: 'Mode d’affichage'),
+                NoklyrSectionHeader(
+                  title: context.tr('Mode d’affichage', 'Display mode'),
+                ),
                 SegmentedButton<ThemeMode>(
                   showSelectedIcon: false,
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: ThemeMode.dark,
-                      icon: Icon(Icons.dark_mode_outlined, size: 16),
-                      label: Text('Sombre'),
+                      icon: const Icon(Icons.dark_mode_outlined, size: 16),
+                      label: Text(context.tr('Sombre', 'Dark')),
                     ),
                     ButtonSegment(
                       value: ThemeMode.light,
-                      icon: Icon(Icons.light_mode_outlined, size: 16),
-                      label: Text('Clair'),
+                      icon: const Icon(Icons.light_mode_outlined, size: 16),
+                      label: Text(context.tr('Clair', 'Light')),
                     ),
                     ButtonSegment(
                       value: ThemeMode.system,
-                      icon: Icon(Icons.settings_suggest_outlined, size: 16),
-                      label: Text('Système'),
+                      icon: const Icon(Icons.settings_suggest_outlined, size: 16),
+                      label: Text(l10n.settingsLanguageSystem),
                     ),
                   ],
                   selected: {controller.mode},
@@ -461,8 +497,84 @@ class _AppearancePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Le thème monochrome Noklyr reste identique dans les deux '
-                  'modes : seules les surfaces et la luminosité changent.',
+                  context.tr(
+                    'Le thème monochrome Noklyr reste identique dans les deux modes : seules les surfaces et la luminosité changent.',
+                    'Noklyr’s monochrome aesthetic stays identical in both modes: only surface tones and brightness change.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _LanguagePage extends StatelessWidget {
+  const _LanguagePage({required this.controller});
+
+  final LocaleController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.settingsLanguageTitle)),
+      body: SafeArea(
+        top: false,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final current = controller.locale?.languageCode ?? 'system';
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                NoklyrSectionHeader(
+                  title: context.tr('Langue de l’interface', 'Interface language'),
+                ),
+                SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: 'system',
+                      label: Text(
+                        l10n.settingsLanguageSystem,
+                        key: const Key('settings-locale-system'),
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: 'fr',
+                      label: Text(
+                        l10n.settingsLanguageFrench,
+                        key: const Key('settings-locale-fr'),
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: 'en',
+                      label: Text(
+                        l10n.settingsLanguageEnglish,
+                        key: const Key('settings-locale-en'),
+                      ),
+                    ),
+                  ],
+                  selected: {current},
+                  onSelectionChanged: (selection) {
+                    final code = selection.first;
+                    controller.setLocale(
+                      code == 'system' ? null : Locale(code),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  context.tr(
+                    'Appliqué immédiatement sans redémarrage, y compris pour la dictée vocale et le formatage des dates.',
+                    'Applied immediately without restart, including voice dictation locale and date formatting.',
+                  ),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -477,15 +589,17 @@ class _AppearancePage extends StatelessWidget {
 }
 
 class _AboutPage extends StatelessWidget {
-  const _AboutPage();
+  const _AboutPage({this.appUpdateService});
 
+  final AppUpdateService? appUpdateService;
   static const String privacyUrl = 'https://noklyr.web.app';
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: const Text('À propos')),
+      appBar: AppBar(title: Text(context.tr('À propos', 'About'))),
       body: SafeArea(
         top: false,
         child: ListView(
@@ -497,7 +611,10 @@ class _AboutPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Cockpit local-first pour assistants, fichiers et serveurs.',
+                    context.tr(
+                      'Cockpit local-first pour assistants, fichiers et serveurs.',
+                      'Local-first mobile cockpit for AI assistants, files, and servers.',
+                    ),
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 10),
@@ -513,20 +630,108 @@ class _AboutPage extends StatelessWidget {
                       );
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Lien copié.')),
+                        SnackBar(
+                          content: Text(
+                            context.tr('Lien copié.', 'Link copied.'),
+                          ),
+                        ),
                       );
                     },
                     icon: const Icon(Icons.link, size: 16),
-                    label: const Text('Copier le lien'),
+                    label: Text(
+                      context.tr('Copier le lien', 'Copy link'),
+                    ),
                   ),
                 ],
               ),
             ),
+            if (appUpdateService != null) ...[
+              const SizedBox(height: 18),
+              NoklyrSectionHeader(title: l10n.appUpdateSectionTitle),
+              ListenableBuilder(
+                listenable: appUpdateService!,
+                builder: (ctx, _) {
+                  final svc = appUpdateService!;
+                  final statusText = switch (svc.status) {
+                    AppUpdateStatus.idle => l10n.appUpdateCurrentVersion(
+                      svc.installedVersionName,
+                    ),
+                    AppUpdateStatus.checking => l10n.appUpdateChecking,
+                    AppUpdateStatus.upToDate => l10n.appUpdateUpToDate,
+                    AppUpdateStatus.available => l10n.appUpdateAvailableBanner,
+                    AppUpdateStatus.downloading => l10n.appUpdateDownloading,
+                    AppUpdateStatus.downloaded => l10n.appUpdateReadyBanner,
+                    AppUpdateStatus.unsupported => l10n.appUpdateUnavailable,
+                    AppUpdateStatus.error =>
+                      svc.lastError ?? l10n.appUpdateUnavailable,
+                  };
+                  return NoklyrSurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          l10n.appUpdateCurrentVersion(
+                            svc.installedVersionName,
+                          ),
+                          style: NoklyrTheme.monoStyle(ctx, fontSize: 12)
+                              .copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          statusText,
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        if (svc.status == AppUpdateStatus.downloading) ...[
+                          const SizedBox(height: 10),
+                          LinearProgressIndicator(value: svc.downloadProgress),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (svc.status == AppUpdateStatus.available)
+                              FilledButton.icon(
+                                onPressed: svc.startFlexibleUpdate,
+                                icon: const Icon(
+                                  Icons.system_update_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(l10n.appUpdateInstallNow),
+                              )
+                            else if (svc.status == AppUpdateStatus.downloaded)
+                              FilledButton.icon(
+                                onPressed: svc.completeUpdate,
+                                icon: const Icon(
+                                  Icons.restart_alt_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(l10n.appUpdateRestartNow),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                onPressed: svc.status == AppUpdateStatus.checking
+                                    ? null
+                                    : () => svc.checkForUpdate(silent: false),
+                                icon: const Icon(Icons.refresh_rounded, size: 16),
+                                label: Text(l10n.appUpdateCheckButton),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
             const SizedBox(height: 16),
             Text(
-              'Confidentialité : conversations, clés et fichiers restent sur cet '
-              'appareil. Les appels réseau partent uniquement vers les '
-              'fournisseurs et serveurs que tu configures.',
+              context.tr(
+                'Confidentialité : conversations, clés et fichiers restent sur cet appareil. Les appels réseau partent uniquement vers les fournisseurs et serveurs que tu configures.',
+                'Privacy: conversations, keys, and files stay on this device. Network requests only go to the providers and servers you configure.',
+              ),
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),

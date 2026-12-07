@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/workspace/code_formatter.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/editor/code_editor_view.dart';
@@ -150,7 +151,10 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
       });
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _error = 'Échec de l’enregistrement : $error');
+      setState(() => _error = context.tr(
+        'Échec de l’enregistrement : $error',
+        'Save failed: $error',
+      ));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -174,7 +178,7 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
                 ),
               ),
               NoklyrStatusPill(
-                label: _diagnosticsLabel(report),
+                label: _diagnosticsLabel(sheetContext, report),
                 tone: report.hasErrors
                     ? NoklyrTone.danger
                     : report.findings.isEmpty
@@ -185,7 +189,12 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
           ),
           const SizedBox(height: 10),
           if (report.findings.isEmpty)
-            const Text('Aucun diagnostic : le fichier est propre.')
+            Text(
+              sheetContext.tr(
+                'Aucun diagnostic : le fichier est propre.',
+                'No diagnostics: file is clean.',
+              ),
+            )
           else
             Flexible(
               child: ListView.builder(
@@ -210,7 +219,10 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     subtitle: Text(
-                      'ligne ${finding.line} · ${finding.code}',
+                      sheetContext.tr(
+                        'ligne ${finding.line} · ${finding.code}',
+                        'line ${finding.line} · ${finding.code}',
+                      ),
                       style: NoklyrTheme.monoStyle(context, fontSize: 10.5),
                     ),
                     onTap: () {
@@ -256,7 +268,7 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: NoklyrStatusPill(
-                    label: 'Normalisé',
+                    label: context.tr('Normalisé', 'Formatted'),
                     tone: NoklyrTone.success,
                     icon: Icons.check_circle_outline,
                   ),
@@ -302,8 +314,8 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
               ),
             ),
             if (_dirty && !widget.readOnly)
-              const NoklyrStatusPill(
-                label: 'Modifié',
+              NoklyrStatusPill(
+                label: context.l10n.statusModified,
                 tone: NoklyrTone.warning,
               ),
           ],
@@ -314,15 +326,15 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            NoklyrStatusPill(label: _languageLabel(_language)),
+            NoklyrStatusPill(label: _languageLabel(context, _language)),
             if (widget.readOnly)
-              const NoklyrStatusPill(
-                label: 'Lecture seule',
+              NoklyrStatusPill(
+                label: context.tr('Lecture seule', 'Read-only'),
                 tone: NoklyrTone.neutral,
                 icon: Icons.lock_outline,
               ),
             NoklyrStatusPill(
-              label: _diagnosticsLabel(_report),
+              label: _diagnosticsLabel(context, _report),
               tone: _report.hasErrors
                   ? NoklyrTone.danger
                   : _report.findings.isEmpty
@@ -341,22 +353,27 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
               key: const ValueKey('code-editor-lint'),
               onPressed: _lintAndFormat,
               icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-              label: const Text('Lint / Formater'),
+              label: Text(context.tr('Lint / Formater', 'Lint / Format')),
             ),
             Tooltip(
-              message: 'Ouvrir l’éditeur plein écran',
+              message: context.tr(
+                'Ouvrir l’éditeur plein écran',
+                'Open fullscreen editor',
+              ),
               child: OutlinedButton.icon(
                 key: const ValueKey('editor-expand'),
                 onPressed: _openFullscreen,
                 icon: const Icon(Icons.open_in_full, size: 16),
-                label: const Text('Plein écran'),
+                label: Text(context.tr('Plein écran', 'Fullscreen')),
               ),
             ),
             FilledButton.icon(
               key: const ValueKey('code-editor-save'),
               onPressed: widget.readOnly || _saving ? null : _save,
               icon: const Icon(Icons.save_outlined, size: 16),
-              label: Text(_saving ? 'Enregistrement…' : 'Enregistrer'),
+              label: Text(
+                _saving ? context.l10n.actionSaving : context.l10n.actionSave,
+              ),
             ),
           ],
         ),
@@ -381,11 +398,11 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
         color: cs.onSurface,
         height: 1.35,
       ),
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         border: InputBorder.none,
         isDense: true,
-        hintText: 'Fichier vide…',
-        contentPadding: EdgeInsets.all(12),
+        hintText: context.tr('Fichier vide…', 'Empty file…'),
+        contentPadding: const EdgeInsets.all(12),
       ),
     );
     return Container(
@@ -400,7 +417,8 @@ class _NoklyrCodeEditorState extends State<NoklyrCodeEditor> {
   }
 }
 
-String _languageLabel(CodeLanguage language) => switch (language) {
+String _languageLabel(BuildContext context, CodeLanguage language) =>
+    switch (language) {
       CodeLanguage.json => 'JSON',
       CodeLanguage.yaml => 'YAML',
       CodeLanguage.toml => 'TOML',
@@ -408,12 +426,16 @@ String _languageLabel(CodeLanguage language) => switch (language) {
       CodeLanguage.html => 'HTML',
       CodeLanguage.css => 'CSS',
       CodeLanguage.js => 'JavaScript',
-      CodeLanguage.plain => 'Texte',
+      CodeLanguage.plain => context.tr('Texte', 'Plain text'),
     };
 
-String _diagnosticsLabel(LintReport report) {
+String _diagnosticsLabel(BuildContext context, LintReport report) {
   final count = report.findings.length;
-  if (count == 0) return 'Aucun diagnostic';
-  if (count == 1) return '1 diagnostic';
-  return '$count diagnostics';
+  if (count == 0) {
+    return context.tr('Aucun diagnostic', 'No diagnostics');
+  }
+  if (count == 1) {
+    return context.tr('1 diagnostic', '1 diagnostic');
+  }
+  return context.tr('$count diagnostics', '$count diagnostics');
 }

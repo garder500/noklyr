@@ -1,5 +1,7 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// OAuth state of one external MCP server, as the UI presents it.
@@ -36,12 +38,16 @@ McpOAuthState? mcpOAuthStateOf(
       : null;
 }
 
-String mcpOAuthStateLabel(McpOAuthState state) => switch (state) {
-  McpOAuthState.connected => 'OAuth · connecté',
-  McpOAuthState.refreshable => 'OAuth · auto-refresh',
-  McpOAuthState.expired => 'OAuth · expiré',
-  McpOAuthState.disconnected => 'OAuth · non connecté',
-};
+String mcpOAuthStateLabel(McpOAuthState state, {BuildContext? context}) {
+  final en = context?.isEnglish ?? false;
+  return switch (state) {
+    McpOAuthState.connected => en ? 'OAuth · connected' : 'OAuth · connecté',
+    McpOAuthState.refreshable => 'OAuth · auto-refresh',
+    McpOAuthState.expired => en ? 'OAuth · expired' : 'OAuth · expiré',
+    McpOAuthState.disconnected =>
+      en ? 'OAuth · disconnected' : 'OAuth · non connecté',
+  };
+}
 
 /// Reusable OAuth status card: no network, only injected callbacks. It renders
 /// the states of a server connection and the actions allowed in each.
@@ -107,7 +113,7 @@ class McpOAuthStatusCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  _titleFor(state),
+                  _titleFor(context, state),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -126,7 +132,7 @@ class McpOAuthStatusCard extends StatelessWidget {
                 )
               else if (state == McpOAuthState.connected)
                 _StateBadge(
-                  label: 'Connecté',
+                  label: context.l10n.statusConnected,
                   color: sem.success,
                   background: sem.successBg,
                 )
@@ -140,7 +146,7 @@ class McpOAuthStatusCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            _detailFor(state),
+            _detailFor(context, state),
             style: NoklyrTheme.monoStyle(
               context,
               fontSize: 11,
@@ -151,87 +157,125 @@ class McpOAuthStatusCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
-            children: _actions(state),
+            children: _actions(context, state),
           ),
         ],
       ),
     );
   }
 
-  List<Widget> _actions(McpOAuthState state) => switch (state) {
-    McpOAuthState.connected => [
-      OutlinedButton(
-        onPressed: busy ? null : onReconnect,
-        child: const Text('Se reconnecter'),
-      ),
-      TextButton(
-        onPressed: busy ? null : onDisconnect,
-        child: const Text('Déconnecter'),
-      ),
-    ],
-    McpOAuthState.refreshable => [
-      FilledButton.icon(
-        onPressed: busy ? null : onRefresh,
-        icon: const Icon(Icons.refresh, size: 16),
-        label: const Text('Rafraîchir'),
-      ),
-      OutlinedButton(
-        onPressed: busy ? null : onReconnect,
-        child: const Text('Se reconnecter'),
-      ),
-      TextButton(
-        onPressed: busy ? null : onDisconnect,
-        child: const Text('Déconnecter'),
-      ),
-    ],
-    McpOAuthState.expired => [
-      FilledButton(
-        onPressed: busy ? null : onReconnect,
-        child: const Text('Se reconnecter'),
-      ),
-      TextButton(
-        onPressed: busy ? null : onDisconnect,
-        child: const Text('Déconnecter'),
-      ),
-    ],
-    McpOAuthState.disconnected => [
-      FilledButton.icon(
-        onPressed: busy ? null : onConnect,
-        icon: const Icon(Icons.login, size: 16),
-        label: const Text('Se connecter'),
-      ),
-    ],
+  List<Widget> _actions(BuildContext context, McpOAuthState state) {
+    final l10n = context.l10n;
+    return switch (state) {
+      McpOAuthState.connected => [
+        OutlinedButton(
+          onPressed: busy ? null : onReconnect,
+          child: Text(l10n.mcpOAuthReconnect),
+        ),
+        TextButton(
+          onPressed: busy ? null : onDisconnect,
+          child: Text(l10n.mcpOAuthDisconnect),
+        ),
+      ],
+      McpOAuthState.refreshable => [
+        FilledButton.icon(
+          onPressed: busy ? null : onRefresh,
+          icon: const Icon(Icons.refresh, size: 16),
+          label: Text(l10n.actionRefresh),
+        ),
+        OutlinedButton(
+          onPressed: busy ? null : onReconnect,
+          child: Text(l10n.mcpOAuthReconnect),
+        ),
+        TextButton(
+          onPressed: busy ? null : onDisconnect,
+          child: Text(l10n.mcpOAuthDisconnect),
+        ),
+      ],
+      McpOAuthState.expired => [
+        FilledButton(
+          onPressed: busy ? null : onReconnect,
+          child: Text(l10n.mcpOAuthReconnect),
+        ),
+        TextButton(
+          onPressed: busy ? null : onDisconnect,
+          child: Text(l10n.mcpOAuthDisconnect),
+        ),
+      ],
+      McpOAuthState.disconnected => [
+        FilledButton.icon(
+          onPressed: busy ? null : onConnect,
+          icon: const Icon(Icons.login, size: 16),
+          label: Text(context.tr('Se connecter', 'Sign in')),
+        ),
+      ],
+    };
+  }
+
+  String _titleFor(BuildContext context, McpOAuthState state) => switch (state) {
+    McpOAuthState.connected => context.tr(
+      'Autorisation OAuth active',
+      'Active OAuth authorization',
+    ),
+    McpOAuthState.refreshable => context.tr(
+      'Jeton renouvelable automatiquement',
+      'Token auto-refreshable',
+    ),
+    McpOAuthState.expired => context.tr(
+      'Connexion expirée — reconnecte-toi',
+      'Connection expired — sign in again',
+    ),
+    McpOAuthState.disconnected => context.tr(
+      'Autorisation OAuth 2.1',
+      'OAuth 2.1 authorization',
+    ),
   };
 
-  String _titleFor(McpOAuthState state) => switch (state) {
-    McpOAuthState.connected => 'Autorisation OAuth active',
-    McpOAuthState.refreshable => 'Jeton renouvelable automatiquement',
-    McpOAuthState.expired => 'Connexion expirée — reconnecte-toi',
-    McpOAuthState.disconnected => 'Autorisation OAuth 2.1',
-  };
-
-  String _detailFor(McpOAuthState state) {
+  String _detailFor(BuildContext context, McpOAuthState state) {
     final oauth = server?.oauth;
+    final loc = context.langCode;
     switch (state) {
       case McpOAuthState.connected:
         final expiresAt = oauth?.expiresAt;
         if (expiresAt == null) {
-          return 'Jeton d’accès actif, sans date d’expiration annoncée.';
+          return context.tr(
+            'Jeton d’accès actif, sans date d’expiration annoncée.',
+            'Active access token, no expiration announced.',
+          );
         }
-        return 'Jeton valable jusqu’au ${formatOAuthDate(expiresAt)}.';
+        return context.tr(
+          'Jeton valable jusqu’au ${formatOAuthDate(expiresAt, locale: loc)}.',
+          'Token valid until ${formatOAuthDate(expiresAt, locale: loc)}.',
+        );
       case McpOAuthState.refreshable:
         final expiresAt = oauth?.expiresAt;
         if (expiresAt == null) {
-          return 'Le jeton d’accès sera renouvelé automatiquement au prochain appel.';
+          return context.tr(
+            'Le jeton d’accès sera renouvelé automatiquement au prochain appel.',
+            'Access token will be refreshed automatically on the next call.',
+          );
         }
-        return 'Jeton expiré le ${formatOAuthDate(expiresAt)} · un jeton de renouvellement est prêt.';
+        return context.tr(
+          'Jeton expiré le ${formatOAuthDate(expiresAt, locale: loc)} · un jeton de renouvellement est prêt.',
+          'Token expired on ${formatOAuthDate(expiresAt, locale: loc)} · a refresh token is ready.',
+        );
       case McpOAuthState.expired:
         final expiresAt = oauth?.expiresAt;
-        if (expiresAt == null) return 'Le jeton d’accès n’est plus valide.';
-        return 'Jeton expiré le ${formatOAuthDate(expiresAt)} (aucun refresh token).';
+        if (expiresAt == null) {
+          return context.tr(
+            'Le jeton d’accès n’est plus valide.',
+            'Access token is no longer valid.',
+          );
+        }
+        return context.tr(
+          'Jeton expiré le ${formatOAuthDate(expiresAt, locale: loc)} (aucun refresh token).',
+          'Token expired on ${formatOAuthDate(expiresAt, locale: loc)} (no refresh token).',
+        );
       case McpOAuthState.disconnected:
-        return 'Ce serveur exige une autorisation OAuth 2.1 : connecte-toi '
-            'pour que Noklyr obtienne un jeton d’accès.';
+        return context.tr(
+          'Ce serveur exige une autorisation OAuth 2.1 : connecte-toi pour que Noklyr obtienne un jeton d’accès.',
+          'This server requires OAuth 2.1 authorization: sign in so Noklyr can obtain an access token.',
+        );
     }
   }
 
@@ -261,7 +305,7 @@ class McpOAuthStateChip extends StatelessWidget {
       ).colorScheme.onSurfaceVariant,
     };
     return _StateBadge(
-      label: mcpOAuthStateLabel(state),
+      label: mcpOAuthStateLabel(state, context: context),
       color: color,
       background: color.withValues(alpha: 0.12),
     );
@@ -299,10 +343,21 @@ class _StateBadge extends StatelessWidget {
   }
 }
 
-/// French date/time of a token expiry, in the device time zone.
-String formatOAuthDate(DateTime date) {
+/// Formatted token expiry date/time in the device time zone and active locale.
+String formatOAuthDate(DateTime date, {String locale = 'fr'}) {
   final local = date.toLocal();
-  String two(int value) => value.toString().padLeft(2, '0');
-  return '${two(local.day)}/${two(local.month)}/${local.year} '
-      'à ${two(local.hour)}:${two(local.minute)}';
+  try {
+    if (locale.startsWith('en')) {
+      return DateFormat.yMMMd(locale).add_Hm().format(local);
+    }
+    return DateFormat("dd/MM/yyyy 'à' HH:mm", locale).format(local);
+  } catch (_) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    if (locale.startsWith('en')) {
+      return '${local.year}-${two(local.month)}-${two(local.day)} '
+          '${two(local.hour)}:${two(local.minute)}';
+    }
+    return '${two(local.day)}/${two(local.month)}/${local.year} '
+        'à ${two(local.hour)}:${two(local.minute)}';
+  }
 }

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/assistant_status_badge.dart';
@@ -20,7 +21,7 @@ class AssistantHeader extends StatelessWidget {
     return Row(
       children: [
         Text(
-          'ASSISTANT',
+          context.tr('ASSISTANT', 'ASSISTANT'),
           style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
             letterSpacing: 1.2,
             fontWeight: FontWeight.w600,
@@ -31,7 +32,7 @@ class AssistantHeader extends StatelessWidget {
         const Spacer(),
         IconButton(
           onPressed: onClose,
-          tooltip: 'Fermer',
+          tooltip: context.l10n.actionClose,
           icon: const Icon(Icons.close, size: 20),
         ),
       ],
@@ -87,18 +88,24 @@ class AssistantTurnPanel extends StatelessWidget {
     final listening = phase == AssistantPhase.listening;
     final thinking = phase == AssistantPhase.thinking;
     final title = switch (phase) {
-      AssistantPhase.listening => 'À l’écoute…',
+      AssistantPhase.listening => context.tr('À l’écoute…', 'Listening…'),
       AssistantPhase.thinking => assistantLabel.isEmpty
-          ? 'Envoi à l’assistant…'
-          : 'Envoi à $assistantLabel…',
-      _ => 'Appuyez pour parler',
+          ? context.tr('Envoi à l’assistant…', 'Sending to assistant…')
+          : context.tr(
+              'Envoi à $assistantLabel…',
+              'Sending to $assistantLabel…',
+            ),
+      _ => context.tr('Appuyez pour parler', 'Tap to speak'),
     };
     final detail = switch (phase) {
-      AssistantPhase.listening => 'Parlez maintenant.',
+      AssistantPhase.listening => context.tr('Parlez maintenant.', 'Speak now.'),
       AssistantPhase.thinking => streamingStatus.isEmpty
-          ? 'En attente de la réponse…'
+          ? context.tr('En attente de la réponse…', 'Waiting for reply…')
           : streamingStatus,
-      _ => 'Dictez votre question : la réponse s’affiche ici.',
+      _ => context.tr(
+        'Dictez votre question : la réponse s’affiche ici.',
+        'Dictate your question: the answer will appear here.',
+      ),
     };
 
     return SingleChildScrollView(
@@ -143,10 +150,13 @@ class AssistantTurnPanel extends StatelessWidget {
             if (listening)
               TextButton(
                 onPressed: onStopListening,
-                child: const Text('Annuler'),
+                child: Text(context.l10n.actionCancel),
               ),
             if (thinking)
-              TextButton(onPressed: onStopThinking, child: const Text('Arrêter')),
+              TextButton(
+                onPressed: onStopThinking,
+                child: Text(context.tr('Arrêter', 'Stop')),
+              ),
           ],
         ),
       ),
@@ -179,14 +189,14 @@ class AssistantTurnPanel extends StatelessWidget {
             Expanded(
               child: OutlinedButton(
                 onPressed: onNewQuestion,
-                child: const Text('Nouvelle question'),
+                child: Text(context.tr('Nouvelle question', 'New question')),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: FilledButton(
                 onPressed: onClose,
-                child: const Text('Ouvrir dans l’Agent'),
+                child: Text(context.tr('Ouvrir dans l’Agent', 'Open in Agent')),
               ),
             ),
           ],
@@ -199,17 +209,20 @@ class AssistantTurnPanel extends StatelessWidget {
     return _notice(
       context,
       icon: Icons.smart_toy_outlined,
-      title: 'Aucun assistant configuré',
-      message:
-          'Ajoutez un assistant (endpoint et conversation) pour que '
-          'l’assistant vocal puisse répondre.',
+      title: context.tr('Aucun assistant configuré', 'No assistant configured'),
+      message: context.tr(
+        'Ajoutez un assistant (endpoint et conversation) pour que '
+        'l’assistant vocal puisse répondre.',
+        'Add an assistant (endpoint and conversation) so the voice '
+        'assistant can respond.',
+      ),
       extra: heard.isEmpty
           ? null
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'DEMANDE CAPTURÉE',
+                  context.tr('DEMANDE CAPTURÉE', 'CAPTURED REQUEST'),
                   style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
                     letterSpacing: 0.8,
                   ),
@@ -222,7 +235,7 @@ class AssistantTurnPanel extends StatelessWidget {
         width: double.infinity,
         child: FilledButton(
           onPressed: onClose,
-          child: const Text('Configurer un assistant'),
+          child: Text(context.tr('Configurer un assistant', 'Set up an assistant')),
         ),
       ),
     );
@@ -233,8 +246,8 @@ class AssistantTurnPanel extends StatelessWidget {
     return _notice(
       context,
       icon: Icons.error_outline,
-      title: 'L’assistant a échoué',
-      message: errorMessage ?? 'Erreur inconnue.',
+      title: context.tr('L’assistant a échoué', 'Assistant failed'),
+      message: errorMessage ?? context.tr('Erreur inconnue.', 'Unknown error.'),
       messageColor: sem.danger,
       borderColor: sem.danger.withValues(alpha: 0.5),
       accent: sem.danger,
@@ -243,14 +256,14 @@ class AssistantTurnPanel extends StatelessWidget {
           Expanded(
             child: OutlinedButton(
               onPressed: onClose,
-              child: const Text('Fermer'),
+              child: Text(context.l10n.actionClose),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: FilledButton(
               onPressed: onRetry,
-              child: const Text('Réessayer'),
+              child: Text(context.tr('Réessayer', 'Retry')),
             ),
           ),
         ],

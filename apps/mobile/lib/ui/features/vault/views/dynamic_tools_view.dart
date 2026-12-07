@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/repositories/dynamic_tools_repository.dart';
 import 'package:noklyr/data/services/script_runner_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/l10n_labels.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_empty_state.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
@@ -84,18 +86,25 @@ class _DynamicToolsViewState extends State<DynamicToolsView> {
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dynamic Tools')),
+      appBar: AppBar(
+        title: Text(context.tr('Outils dynamiques', 'Dynamic Tools')),
+      ),
       body: SafeArea(
         top: false,
         child: _loading
             ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
             : _tools.isEmpty
-                ? const NoklyrEmptyState(
+                ? NoklyrEmptyState(
                     icon: Icons.code_outlined,
                     badge: 'JS · SH · SSH',
-                    title: 'Aucun outil dynamique pour l’instant',
-                    subtitle:
-                        'Ask your Agent to create a reusable script tool (via noklyr_create_tool) and it will appear here with its execution policy.',
+                    title: context.tr(
+                      'Aucun outil dynamique pour l’instant',
+                      'No dynamic tools yet',
+                    ),
+                    subtitle: context.tr(
+                      'Demandez à votre Agent de créer un outil script réutilisable (via noklyr_create_tool) : il apparaîtra ici avec sa politique d’exécution.',
+                      'Ask your Agent to create a reusable script tool (via noklyr_create_tool) and it will appear here with its execution policy.',
+                    ),
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(14, 14, 14, 32),
@@ -122,7 +131,10 @@ class _DynamicToolsViewState extends State<DynamicToolsView> {
                               Row(
                                 children: [
                                   Text(
-                                    'LAST RUN OUTPUT',
+                                    context.tr(
+                                      'DERNIÈRE EXÉCUTION',
+                                      'LAST RUN OUTPUT',
+                                    ),
                                     style: NoklyrTheme.monoStyle(
                                       context,
                                       fontSize: 10,
@@ -195,7 +207,7 @@ class _DynamicToolsViewState extends State<DynamicToolsView> {
                                     InkWell(
                                       onTap: () => _cyclePolicy(t),
                                       child: Text(
-                                        '${t.policy.label} ↻',
+                                        '${t.policy.localizedLabel(context.l10n)} ↻',
                                         style: NoklyrTheme.monoStyle(
                                           context,
                                           fontSize: 11,
@@ -254,13 +266,19 @@ class _DynamicToolsViewState extends State<DynamicToolsView> {
                                       ),
                                       label: Text(
                                         _runningId == t.id
-                                            ? 'Running...'
-                                            : 'Test Run',
+                                            ? context.tr(
+                                                'Exécution...',
+                                                'Running...',
+                                              )
+                                            : context.tr('Tester', 'Test Run'),
                                       ),
                                     ),
                                     const Spacer(),
                                     IconButton(
-                                      tooltip: 'Delete tool',
+                                      tooltip: context.tr(
+                                        'Supprimer l’outil',
+                                        'Delete tool',
+                                      ),
                                       icon: const Icon(
                                         Icons.delete_outline,
                                         size: 18,

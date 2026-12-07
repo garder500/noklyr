@@ -570,6 +570,7 @@ $themeVars
     int waitMs = 700,
     String? evalJs,
     String? workspaceDir,
+    String? jsPackagesDir,
     String? allowedSubfolder,
     String? basePath,
     String? focus,
@@ -598,6 +599,7 @@ $themeVars
       waitMs: clampedWait,
       evalJs: evalJs,
       workspaceDir: workspaceDir,
+      jsPackagesDir: jsPackagesDir,
       allowedSubfolder: allowedSubfolder,
       basePath: basePath,
       backgroundColor: prepared.backgroundColor,
@@ -701,6 +703,7 @@ $themeVars
     required int waitMs,
     String? evalJs,
     String? workspaceDir,
+    String? jsPackagesDir,
     String? allowedSubfolder,
     String? basePath,
     required int backgroundColor,
@@ -743,6 +746,8 @@ $themeVars
               if (evalJs != null && evalJs.trim().isNotEmpty) 'evalJs': evalJs,
               if (workspaceDir != null && workspaceDir.trim().isNotEmpty)
                 'workspaceDir': workspaceDir,
+              if (jsPackagesDir != null && jsPackagesDir.trim().isNotEmpty)
+                'jsPackagesDir': jsPackagesDir,
               if (allowedSubfolder != null &&
                   allowedSubfolder.trim().isNotEmpty)
                 'allowedSubfolder': allowedSubfolder,

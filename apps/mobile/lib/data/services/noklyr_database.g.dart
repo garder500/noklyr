@@ -4738,6 +4738,21 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _enableToolsMeta = const VerificationMeta(
+    'enableTools',
+  );
+  @override
+  late final GeneratedColumn<bool> enableTools = GeneratedColumn<bool>(
+    'enable_tools',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enable_tools" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -4776,6 +4791,7 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
     visionEndpointId,
     visionModel,
     enableVisualPreview,
+    enableTools,
     createdAt,
   ];
   @override
@@ -4996,6 +5012,15 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         ),
       );
     }
+    if (data.containsKey('enable_tools')) {
+      context.handle(
+        _enableToolsMeta,
+        enableTools.isAcceptableOrUnknown(
+          data['enable_tools']!,
+          _enableToolsMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -5116,6 +5141,10 @@ class $AgentEndpointsTableTable extends AgentEndpointsTable
         DriftSqlType.bool,
         data['${effectivePrefix}enable_visual_preview'],
       )!,
+      enableTools: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enable_tools'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -5170,6 +5199,9 @@ class AgentEndpointsTableData extends DataClass
 
   /// Exposes `noklyr_preview_render` in this assistant's tool catalog.
   final bool enableVisualPreview;
+
+  /// Master switch: `false` disables all tools for this assistant (pure chat).
+  final bool enableTools;
   final DateTime createdAt;
   const AgentEndpointsTableData({
     required this.id,
@@ -5197,6 +5229,7 @@ class AgentEndpointsTableData extends DataClass
     this.visionEndpointId,
     this.visionModel,
     required this.enableVisualPreview,
+    required this.enableTools,
     required this.createdAt,
   });
   @override
@@ -5247,6 +5280,7 @@ class AgentEndpointsTableData extends DataClass
       map['vision_model'] = Variable<String>(visionModel);
     }
     map['enable_visual_preview'] = Variable<bool>(enableVisualPreview);
+    map['enable_tools'] = Variable<bool>(enableTools);
     map['created_at'] = Variable<DateTime>(createdAt);
     return map;
   }
@@ -5294,6 +5328,7 @@ class AgentEndpointsTableData extends DataClass
           ? const Value.absent()
           : Value(visionModel),
       enableVisualPreview: Value(enableVisualPreview),
+      enableTools: Value(enableTools),
       createdAt: Value(createdAt),
     );
   }
@@ -5339,6 +5374,7 @@ class AgentEndpointsTableData extends DataClass
       enableVisualPreview: serializer.fromJson<bool>(
         json['enableVisualPreview'],
       ),
+      enableTools: serializer.fromJson<bool>(json['enableTools']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
     );
   }
@@ -5375,6 +5411,7 @@ class AgentEndpointsTableData extends DataClass
       'visionEndpointId': serializer.toJson<String?>(visionEndpointId),
       'visionModel': serializer.toJson<String?>(visionModel),
       'enableVisualPreview': serializer.toJson<bool>(enableVisualPreview),
+      'enableTools': serializer.toJson<bool>(enableTools),
       'createdAt': serializer.toJson<DateTime>(createdAt),
     };
   }
@@ -5405,6 +5442,7 @@ class AgentEndpointsTableData extends DataClass
     Value<String?> visionEndpointId = const Value.absent(),
     Value<String?> visionModel = const Value.absent(),
     bool? enableVisualPreview,
+    bool? enableTools,
     DateTime? createdAt,
   }) => AgentEndpointsTableData(
     id: id ?? this.id,
@@ -5441,6 +5479,7 @@ class AgentEndpointsTableData extends DataClass
         : this.visionEndpointId,
     visionModel: visionModel.present ? visionModel.value : this.visionModel,
     enableVisualPreview: enableVisualPreview ?? this.enableVisualPreview,
+    enableTools: enableTools ?? this.enableTools,
     createdAt: createdAt ?? this.createdAt,
   );
   AgentEndpointsTableData copyWithCompanion(AgentEndpointsTableCompanion data) {
@@ -5504,6 +5543,9 @@ class AgentEndpointsTableData extends DataClass
       enableVisualPreview: data.enableVisualPreview.present
           ? data.enableVisualPreview.value
           : this.enableVisualPreview,
+      enableTools: data.enableTools.present
+          ? data.enableTools.value
+          : this.enableTools,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -5536,6 +5578,7 @@ class AgentEndpointsTableData extends DataClass
           ..write('visionEndpointId: $visionEndpointId, ')
           ..write('visionModel: $visionModel, ')
           ..write('enableVisualPreview: $enableVisualPreview, ')
+          ..write('enableTools: $enableTools, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -5568,6 +5611,7 @@ class AgentEndpointsTableData extends DataClass
     visionEndpointId,
     visionModel,
     enableVisualPreview,
+    enableTools,
     createdAt,
   ]);
   @override
@@ -5600,6 +5644,7 @@ class AgentEndpointsTableData extends DataClass
           other.visionEndpointId == this.visionEndpointId &&
           other.visionModel == this.visionModel &&
           other.enableVisualPreview == this.enableVisualPreview &&
+          other.enableTools == this.enableTools &&
           other.createdAt == this.createdAt);
 }
 
@@ -5630,6 +5675,7 @@ class AgentEndpointsTableCompanion
   final Value<String?> visionEndpointId;
   final Value<String?> visionModel;
   final Value<bool> enableVisualPreview;
+  final Value<bool> enableTools;
   final Value<DateTime> createdAt;
   final Value<int> rowid;
   const AgentEndpointsTableCompanion({
@@ -5658,6 +5704,7 @@ class AgentEndpointsTableCompanion
     this.visionEndpointId = const Value.absent(),
     this.visionModel = const Value.absent(),
     this.enableVisualPreview = const Value.absent(),
+    this.enableTools = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -5687,6 +5734,7 @@ class AgentEndpointsTableCompanion
     this.visionEndpointId = const Value.absent(),
     this.visionModel = const Value.absent(),
     this.enableVisualPreview = const Value.absent(),
+    this.enableTools = const Value.absent(),
     required DateTime createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -5720,6 +5768,7 @@ class AgentEndpointsTableCompanion
     Expression<String>? visionEndpointId,
     Expression<String>? visionModel,
     Expression<bool>? enableVisualPreview,
+    Expression<bool>? enableTools,
     Expression<DateTime>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -5756,6 +5805,7 @@ class AgentEndpointsTableCompanion
       if (visionModel != null) 'vision_model': visionModel,
       if (enableVisualPreview != null)
         'enable_visual_preview': enableVisualPreview,
+      if (enableTools != null) 'enable_tools': enableTools,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -5787,6 +5837,7 @@ class AgentEndpointsTableCompanion
     Value<String?>? visionEndpointId,
     Value<String?>? visionModel,
     Value<bool>? enableVisualPreview,
+    Value<bool>? enableTools,
     Value<DateTime>? createdAt,
     Value<int>? rowid,
   }) {
@@ -5819,6 +5870,7 @@ class AgentEndpointsTableCompanion
       visionEndpointId: visionEndpointId ?? this.visionEndpointId,
       visionModel: visionModel ?? this.visionModel,
       enableVisualPreview: enableVisualPreview ?? this.enableVisualPreview,
+      enableTools: enableTools ?? this.enableTools,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -5908,6 +5960,9 @@ class AgentEndpointsTableCompanion
     if (enableVisualPreview.present) {
       map['enable_visual_preview'] = Variable<bool>(enableVisualPreview.value);
     }
+    if (enableTools.present) {
+      map['enable_tools'] = Variable<bool>(enableTools.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -5945,6 +6000,7 @@ class AgentEndpointsTableCompanion
           ..write('visionEndpointId: $visionEndpointId, ')
           ..write('visionModel: $visionModel, ')
           ..write('enableVisualPreview: $enableVisualPreview, ')
+          ..write('enableTools: $enableTools, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -17984,6 +18040,7 @@ typedef $$AgentEndpointsTableTableCreateCompanionBuilder =
       Value<String?> visionEndpointId,
       Value<String?> visionModel,
       Value<bool> enableVisualPreview,
+      Value<bool> enableTools,
       required DateTime createdAt,
       Value<int> rowid,
     });
@@ -18014,6 +18071,7 @@ typedef $$AgentEndpointsTableTableUpdateCompanionBuilder =
       Value<String?> visionEndpointId,
       Value<String?> visionModel,
       Value<bool> enableVisualPreview,
+      Value<bool> enableTools,
       Value<DateTime> createdAt,
       Value<int> rowid,
     });
@@ -18149,6 +18207,11 @@ class $$AgentEndpointsTableTableFilterComposer
 
   ColumnFilters<bool> get enableVisualPreview => $composableBuilder(
     column: $table.enableVisualPreview,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enableTools => $composableBuilder(
+    column: $table.enableTools,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18292,6 +18355,11 @@ class $$AgentEndpointsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get enableTools => $composableBuilder(
+    column: $table.enableTools,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -18416,6 +18484,11 @@ class $$AgentEndpointsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get enableTools => $composableBuilder(
+    column: $table.enableTools,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -18488,6 +18561,7 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String?> visionEndpointId = const Value.absent(),
                 Value<String?> visionModel = const Value.absent(),
                 Value<bool> enableVisualPreview = const Value.absent(),
+                Value<bool> enableTools = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion(
@@ -18516,6 +18590,7 @@ class $$AgentEndpointsTableTableTableManager
                 visionEndpointId: visionEndpointId,
                 visionModel: visionModel,
                 enableVisualPreview: enableVisualPreview,
+                enableTools: enableTools,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -18546,6 +18621,7 @@ class $$AgentEndpointsTableTableTableManager
                 Value<String?> visionEndpointId = const Value.absent(),
                 Value<String?> visionModel = const Value.absent(),
                 Value<bool> enableVisualPreview = const Value.absent(),
+                Value<bool> enableTools = const Value.absent(),
                 required DateTime createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => AgentEndpointsTableCompanion.insert(
@@ -18574,6 +18650,7 @@ class $$AgentEndpointsTableTableTableManager
                 visionEndpointId: visionEndpointId,
                 visionModel: visionModel,
                 enableVisualPreview: enableVisualPreview,
+                enableTools: enableTools,
                 createdAt: createdAt,
                 rowid: rowid,
               ),

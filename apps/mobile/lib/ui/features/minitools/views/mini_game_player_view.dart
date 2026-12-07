@@ -16,6 +16,7 @@ import 'package:noklyr/data/minigames/mini_game_validator.dart';
 import 'package:noklyr/data/repositories/mini_games_repository.dart';
 import 'package:noklyr/data/repositories/nodes_repository.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_error_banner.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
@@ -561,18 +562,23 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Réinitialiser le Top Score ?'),
+        title: Text(
+          ctx.tr('Réinitialiser le Top Score ?', 'Reset High Score?'),
+        ),
         content: Text(
-          'Le record actuel (${_game.highScore}) pour « ${_game.title} » sera remis à zéro.',
+          ctx.tr(
+            'Le record actuel (${_game.highScore}) pour « ${_game.title} » sera remis à zéro.',
+            'Current record (${_game.highScore}) for "${_game.title}" will be reset to zero.',
+          ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remettre à 0'),
+            child: Text(ctx.tr('Remettre à 0', 'Reset to 0')),
           ),
         ],
       ),
@@ -601,23 +607,37 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const NoklyrSectionHeader(title: 'Moteur GameAI intégré'),
+              NoklyrSectionHeader(
+                title: ctx.tr(
+                  'Moteur GameAI intégré',
+                  'Built-in GameAI Engine',
+                ),
+              ),
               const SizedBox(height: 6),
               Text(
-                'Appels utilisés : ${_aiBridge.callsUsedThisSession}/${_aiBridge.maxPerSession} · Max ${_aiBridge.maxPerMinute}/min',
+                ctx.tr(
+                  'Appels utilisés : ${_aiBridge.callsUsedThisSession}/${_aiBridge.maxPerSession} · Max ${_aiBridge.maxPerMinute}/min',
+                  'Calls used: ${_aiBridge.callsUsedThisSession}/${_aiBridge.maxPerSession} · Max ${_aiBridge.maxPerMinute}/min',
+                ),
                 style: NoklyrTheme.monoStyle(ctx, fontSize: 11),
               ),
               if (_aiBridge.activeEngineLabel != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Dernier moteur : ${_aiBridge.activeEngineLabel}',
+                  ctx.tr(
+                    'Dernier moteur : ${_aiBridge.activeEngineLabel}',
+                    'Last engine: ${_aiBridge.activeEngineLabel}',
+                  ),
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
               ],
               if (_aiBridge.lastError != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Dernière erreur : ${_aiBridge.lastError}',
+                  ctx.tr(
+                    'Dernière erreur : ${_aiBridge.lastError}',
+                    'Last error: ${_aiBridge.lastError}',
+                  ),
                   style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                     color: NoklyrTheme.semantic(ctx).warning,
                   ),
@@ -646,8 +666,14 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
               const SizedBox(height: 6),
               Text(
                 candidates.isEmpty
-                    ? 'Aucun modèle compatible configuré (repli hors-ligne actif).'
-                    : 'Chaîne active : ${candidates.map((e) => e.label).join(' → ')}',
+                    ? ctx.tr(
+                        'Aucun modèle compatible configuré (repli hors-ligne actif).',
+                        'No compatible model configured (offline fallback active).',
+                      )
+                    : ctx.tr(
+                        'Chaîne active : ${candidates.map((e) => e.label).join(' → ')}',
+                        'Active chain: ${candidates.map((e) => e.label).join(' → ')}',
+                      ),
                 style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                   color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                 ),
@@ -663,8 +689,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
     final ep = widget.agentViewModel.selectedEndpoint;
     if (ep == null) {
       setState(
-        () => _error =
-            'Configurez un assistant IA dans l’onglet Agent pour remixer ce jeu.',
+        () => _error = context.tr(
+          'Configurez un assistant IA dans l’onglet Agent pour remixer ce jeu.',
+          'Configure an AI assistant in the Agent tab to remix this game.',
+        ),
       );
       return;
     }
@@ -677,15 +705,21 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
         content: TextField(
           controller: promptCtrl,
           maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Que doit modifier ou ajouter l’IA ?',
-            hintText: 'Boss IA, bonus tactiles, vitesse adaptative...',
+          decoration: InputDecoration(
+            labelText: ctx.tr(
+              'Que doit modifier ou ajouter l’IA ?',
+              'What should the AI modify or add?',
+            ),
+            hintText: ctx.tr(
+              'Boss IA, bonus tactiles, vitesse adaptative...',
+              'AI boss, touch power-ups, adaptive speed...',
+            ),
           ),
         ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Annuler'),
+            child: Text(ctx.l10n.actionCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(promptCtrl.text.trim()),
@@ -741,7 +775,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
               children: [
                 Expanded(
                   child: Text(
-                    '${_game.title} · Source HTML5',
+                    context.tr(
+                      '${_game.title} · Source HTML5',
+                      '${_game.title} · HTML5 Source',
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(ctx)
@@ -756,7 +793,14 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                     Clipboard.setData(ClipboardData(text: _game.htmlCode));
                     Navigator.of(ctx).pop();
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Source HTML copiée')),
+                      SnackBar(
+                        content: Text(
+                          context.tr(
+                            'Source HTML copiée',
+                            'HTML source copied',
+                          ),
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -778,9 +822,14 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
     );
   }
 
-  String _compactMatchLabel() {
+  String _compactMatchLabel(BuildContext context) {
     final active = _activeMatch;
-    if (active == null) return 'Parties (${_matches.length})';
+    if (active == null) {
+      return context.tr(
+        'Parties (${_matches.length})',
+        'Matches (${_matches.length})',
+      );
+    }
     final name = active.name.trim();
     return name.length > 14 ? '${name.substring(0, 13)}…' : name;
   }
@@ -809,9 +858,11 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
           }
 
           Future<void> createNewMatch() async {
-            final nameCtrl = TextEditingController(
-              text: 'Partie ${_matches.length + 1}',
+            final defaultMatchName = ctx.tr(
+              'Partie ${_matches.length + 1}',
+              'Match ${_matches.length + 1}',
             );
+            final nameCtrl = TextEditingController(text: defaultMatchName);
             final cfgCtrl = TextEditingController(
               text: _game.configJson.trim().isEmpty || _game.configJson.trim() == '{}'
                   ? '{}'
@@ -822,14 +873,14 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
               context: ctx,
               builder: (dCtx) => StatefulBuilder(
                 builder: (dCtx, setDlgState) => AlertDialog(
-                  title: const Text('Nouvelle partie'),
+                  title: Text(dCtx.tr('Nouvelle partie', 'New match')),
                   content: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       TextField(
                         controller: nameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Nom de la partie',
+                        decoration: InputDecoration(
+                          labelText: dCtx.tr('Nom de la partie', 'Match name'),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -838,7 +889,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                         maxLines: 3,
                         style: NoklyrTheme.monoStyle(dCtx, fontSize: 11),
                         decoration: InputDecoration(
-                          labelText: 'Config JSON (optionnel)',
+                          labelText: dCtx.tr(
+                            'Config JSON (optionnel)',
+                            'JSON Config (optional)',
+                          ),
                           errorText: jsonError,
                         ),
                       ),
@@ -847,7 +901,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                   actions: [
                     OutlinedButton(
                       onPressed: () => Navigator.of(dCtx).pop(false),
-                      child: const Text('Annuler'),
+                      child: Text(dCtx.l10n.actionCancel),
                     ),
                     FilledButton(
                       onPressed: () {
@@ -857,18 +911,26 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                             final dec = jsonDecode(rawCfg);
                             if (dec is! Map) {
                               setDlgState(
-                                () => jsonError = 'Un objet JSON {...} est attendu.',
+                                () => jsonError = dCtx.tr(
+                                  'Un objet JSON {...} est attendu.',
+                                  'A JSON object {...} is expected.',
+                                ),
                               );
                               return;
                             }
                           } catch (_) {
-                            setDlgState(() => jsonError = 'JSON invalide.');
+                            setDlgState(
+                              () => jsonError = dCtx.tr(
+                                'JSON invalide.',
+                                'Invalid JSON.',
+                              ),
+                            );
                             return;
                           }
                         }
                         Navigator.of(dCtx).pop(true);
                       },
-                      child: const Text('Démarrer'),
+                      child: Text(dCtx.tr('Démarrer', 'Start')),
                     ),
                   ],
                 ),
@@ -881,7 +943,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
             if (ok != true) return;
             final created = await widget.repository.createMatch(
               gameId: _game.id,
-              name: matchName.isEmpty ? 'Partie ${_matches.length + 1}' : matchName,
+              name: matchName.isEmpty ? defaultMatchName : matchName,
               configJson: rawCfg.isEmpty ? '{}' : rawCfg,
             );
             await refresh();
@@ -904,14 +966,17 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                     maxLines: 6,
                     style: NoklyrTheme.monoStyle(dCtx, fontSize: 11),
                     decoration: InputDecoration(
-                      labelText: 'Config JSON du jeu',
+                      labelText: dCtx.tr(
+                        'Config JSON du jeu',
+                        'Game JSON Config',
+                      ),
                       errorText: jsonError,
                     ),
                   ),
                   actions: [
                     OutlinedButton(
                       onPressed: () => Navigator.of(dCtx).pop(false),
-                      child: const Text('Annuler'),
+                      child: Text(dCtx.l10n.actionCancel),
                     ),
                     FilledButton(
                       onPressed: () {
@@ -919,16 +984,24 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                           final dec = jsonDecode(ctrl.text.trim());
                           if (dec is! Map) {
                             setDlgState(
-                              () => jsonError = 'Objet JSON {...} attendu.',
+                              () => jsonError = dCtx.tr(
+                                'Objet JSON {...} attendu.',
+                                'JSON object {...} expected.',
+                              ),
                             );
                             return;
                           }
                           Navigator.of(dCtx).pop(true);
                         } catch (_) {
-                          setDlgState(() => jsonError = 'JSON invalide.');
+                          setDlgState(
+                            () => jsonError = dCtx.tr(
+                              'JSON invalide.',
+                              'Invalid JSON.',
+                            ),
+                          );
                         }
                       },
-                      child: const Text('Enregistrer'),
+                      child: Text(dCtx.l10n.actionSave),
                     ),
                   ],
                 ),
@@ -950,7 +1023,12 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                NoklyrSectionHeader(title: 'Parties (${_matches.length})'),
+                NoklyrSectionHeader(
+                  title: ctx.tr(
+                    'Parties (${_matches.length})',
+                    'Matches (${_matches.length})',
+                  ),
+                ),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -972,7 +1050,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                     FilledButton.icon(
                       onPressed: createNewMatch,
                       icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Nouvelle'),
+                      label: Text(ctx.tr('Nouvelle', 'New')),
                     ),
                   ],
                 ),
@@ -981,7 +1059,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                   child: _matches.isEmpty
                       ? Center(
                           child: Text(
-                            'Aucune partie enregistrée.\nCréez plusieurs parties indépendantes pour reprendre chacune quand vous voulez.',
+                            ctx.tr(
+                              'Aucune partie enregistrée.\nCréez plusieurs parties indépendantes pour reprendre chacune quand vous voulez.',
+                              'No matches recorded.\nCreate multiple independent matches to resume any whenever you want.',
+                            ),
                             textAlign: TextAlign.center,
                             style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
@@ -1034,10 +1115,19 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                                             ),
                                             NoklyrStatusPill(
                                               label: m.status == 'finished'
-                                                  ? 'TERMINÉE'
+                                                  ? ctx.tr(
+                                                      'TERMINÉE',
+                                                      'FINISHED',
+                                                    )
                                                   : m.status == 'archived'
-                                                  ? 'ARCHIVÉE'
-                                                  : 'EN COURS',
+                                                  ? ctx.tr(
+                                                      'ARCHIVÉE',
+                                                      'ARCHIVED',
+                                                    )
+                                                  : ctx.tr(
+                                                      'EN COURS',
+                                                      'IN PROGRESS',
+                                                    ),
                                               tone: m.status == 'active'
                                                   ? NoklyrTone.success
                                                   : NoklyrTone.neutral,
@@ -1065,7 +1155,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'Supprimer la partie',
+                                    tooltip: ctx.tr(
+                                      'Supprimer la partie',
+                                      'Delete match',
+                                    ),
                                     icon: const Icon(
                                       Icons.delete_outline,
                                       size: 18,
@@ -1139,7 +1232,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                             : null,
                       ),
                       NoklyrStatusPill(
-                        label: _compactMatchLabel(),
+                        label: _compactMatchLabel(context),
                         tone: _activeMatch != null
                             ? NoklyrTone.accent
                             : NoklyrTone.neutral,
@@ -1187,7 +1280,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                   });
                 },
                 child: Tooltip(
-                  message: 'Quitter le plein écran',
+                  message: context.tr(
+                    'Quitter le plein écran',
+                    'Exit fullscreen',
+                  ),
                   child: Material(
                     color: cs.surface.withValues(alpha: 0.72),
                     shape: RoundedRectangleBorder(
@@ -1214,7 +1310,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              'Quitter',
+                              context.tr('Quitter', 'Exit'),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -1243,10 +1339,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
         candidates.isNotEmpty &&
         candidates.first.kind == AgentBackendKind.localOnDevice;
     final aiPillLabel = _aiBridge.isLoading
-        ? 'IA active...'
+        ? context.tr('IA active...', 'AI active...')
         : candidates.isEmpty
-        ? 'IA off'
-        : '${primaryIsLocal ? 'IA Local' : 'IA Distant'} · ${_aiBridge.remainingInSession}';
+        ? context.tr('IA off', 'AI off')
+        : '${primaryIsLocal ? context.tr('IA Local', 'Local AI') : context.tr('IA Distant', 'Remote AI')} · ${_aiBridge.remainingInSession}';
 
     return PopScope(
       canPop: !_isFullscreen,
@@ -1280,12 +1376,12 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                 ),
                 actions: [
                   IconButton(
-                    tooltip: 'Plein écran',
+                    tooltip: context.tr('Plein écran', 'Fullscreen'),
                     onPressed: () => _setFullscreen(true),
                     icon: const Icon(Icons.fullscreen, size: 21),
                   ),
                   IconButton(
-                    tooltip: 'Multijoueur',
+                    tooltip: context.tr('Multijoueur', 'Multiplayer'),
                     onPressed: () => GameNetSheet.show(
                       context,
                       session: _net,
@@ -1303,7 +1399,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Remix IA',
+                    tooltip: context.tr('Remix IA', 'AI Remix'),
                     onPressed: _remixing ? null : _showRemixDialog,
                     icon: _remixing
                         ? const SizedBox(
@@ -1318,7 +1414,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                           ),
                   ),
                   PopupMenuButton<String>(
-                    tooltip: 'Plus d\'options',
+                    tooltip: context.tr("Plus d'options", 'More options'),
                     onSelected: (action) {
                       switch (action) {
                         case 'reload':
@@ -1334,26 +1430,33 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                       }
                     },
                     itemBuilder: (_) => [
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'reload',
-                        child: Text('Relancer'),
+                        child: Text(context.tr('Relancer', 'Reload')),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'matches',
-                        child: Text('Parties & Config'),
+                        child: Text(
+                          context.tr('Parties & Config', 'Matches & Config'),
+                        ),
                       ),
                       PopupMenuItem(
                         value: 'assets',
                         child: Text('Assets (${_artifacts.length})'),
                       ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'code',
-                        child: Text('Code HTML'),
+                        child: Text(context.tr('Code HTML', 'HTML Code')),
                       ),
                       if (_game.highScore > 0)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'reset_score',
-                          child: Text('Réinitialiser le Top Score'),
+                          child: Text(
+                            context.tr(
+                              'Réinitialiser le Top Score',
+                              'Reset High Score',
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -1364,10 +1467,18 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
     );
   }
 
-  static String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes o';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} Ko';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo';
+  static String _formatBytes(BuildContext context, int bytes) {
+    if (bytes < 1024) return context.tr('$bytes o', '$bytes B');
+    if (bytes < 1024 * 1024) {
+      return context.tr(
+        '${(bytes / 1024).toStringAsFixed(1)} Ko',
+        '${(bytes / 1024).toStringAsFixed(1)} KB',
+      );
+    }
+    return context.tr(
+      '${(bytes / (1024 * 1024)).toStringAsFixed(2)} Mo',
+      '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB',
+    );
   }
 
   Future<void> _openArtifactsSheet() async {
@@ -1390,10 +1501,16 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
             (sum, a) => sum + a.sizeBytes,
           );
           final relayLabel = bundle.totalBytes <= 512 * 1024
-              ? 'Bundle ${_formatBytes(bundle.totalBytes)} · OK Relais'
+              ? ctx.tr(
+                  'Bundle ${_formatBytes(ctx, bundle.totalBytes)} · OK Relais',
+                  'Bundle ${_formatBytes(ctx, bundle.totalBytes)} · Relay OK',
+                )
               : (bundle.totalBytes <= 2 * 1024 * 1024
-                    ? 'Bundle ${_formatBytes(bundle.totalBytes)} · Relais v0.2+'
-                    : 'Bundle ${_formatBytes(bundle.totalBytes)} · LAN/Hotspot');
+                    ? ctx.tr(
+                        'Bundle ${_formatBytes(ctx, bundle.totalBytes)} · Relais v0.2+',
+                        'Bundle ${_formatBytes(ctx, bundle.totalBytes)} · Relay v0.2+',
+                      )
+                    : 'Bundle ${_formatBytes(ctx, bundle.totalBytes)} · LAN/Hotspot');
           final relayTone = bundle.totalBytes <= 512 * 1024
               ? NoklyrTone.success
               : (bundle.totalBytes <= 2 * 1024 * 1024
@@ -1410,7 +1527,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                     Expanded(
                       child: NoklyrSectionHeader(
                         title:
-                            'Assets (${_artifacts.length} · ${_formatBytes(totalArtifactBytes)})',
+                            'Assets (${_artifacts.length} · ${_formatBytes(ctx, totalArtifactBytes)})',
                       ),
                     ),
                     if (bundle.includedGlobalCount > 0) ...[
@@ -1445,7 +1562,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                         if (ctx.mounted) setSheetState(() {});
                       },
                       child: Text(
-                        'Globaux',
+                        ctx.tr('Globaux', 'Global'),
                         style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
                       ),
                     ),
@@ -1456,10 +1573,16 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                   child: _artifacts.isEmpty
                       ? Center(
                           child: Text(
-                            'Aucun artifact local pour ce jeu.\n'
-                            'Demandez à votre assistant Agent de créer des sprites SVG, '
-                            'niveaux JSON ou modules JS via noklyr_minigame_artifacts, '
-                            'ou réutilisez un artifact global (artifact:@global/<nom>).',
+                            ctx.tr(
+                              'Aucun artifact local pour ce jeu.\n'
+                              'Demandez à votre assistant Agent de créer des sprites SVG, '
+                              'niveaux JSON ou modules JS via noklyr_minigame_artifacts, '
+                              'ou réutilisez un artifact global (artifact:@global/<nom>).',
+                              'No local artifacts for this game.\n'
+                              'Ask your Agent assistant to create SVG sprites, '
+                              'JSON levels, or JS modules via noklyr_minigame_artifacts, '
+                              'or reuse a global artifact (artifact:@global/<name>).',
+                            ),
                             textAlign: TextAlign.center,
                             style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
@@ -1508,7 +1631,7 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${a.mimeType} · ${_formatBytes(a.sizeBytes)}',
+                                          '${a.mimeType} · ${_formatBytes(ctx, a.sizeBytes)}',
                                           style: NoklyrTheme.monoStyle(
                                             ctx,
                                             fontSize: 10,
@@ -1518,7 +1641,10 @@ class _MiniGamePlayerViewState extends State<MiniGamePlayerView> {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'Supprimer l\'asset',
+                                    tooltip: ctx.tr(
+                                      "Supprimer l'asset",
+                                      'Delete asset',
+                                    ),
                                     icon: const Icon(
                                       Icons.delete_outline,
                                       size: 18,

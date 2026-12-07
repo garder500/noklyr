@@ -103,6 +103,10 @@ void main() {
             policy: ToolPolicy.auto,
           ),
         ],
+        disabledNativeToolGroups: const {
+          NativeToolGroup.web,
+          NativeToolGroup.s3,
+        },
         updatedAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
       );
 
@@ -112,6 +116,10 @@ void main() {
       final value = reloaded!;
 
       expect(value.projectId, config.projectId);
+      expect(value.disabledNativeToolGroups, {
+        NativeToolGroup.web,
+        NativeToolGroup.s3,
+      });
       expect(value.slug, 'alpha');
       expect(value.name, 'Alpha');
       expect(value.soul, 'Tu es un assistant de projet.');

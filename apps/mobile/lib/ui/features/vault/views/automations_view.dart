@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/mlkit_tools_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/core/widgets/guarded_action.dart';
 import 'package:noklyr/ui/features/nodes/view_models/nodes_view_model.dart';
@@ -30,23 +31,29 @@ class AutomationsView extends StatelessWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('New Reminder / Loop'),
+          title: Text(
+            ctx.tr('Nouveau rappel / boucle', 'New Reminder / Loop'),
+          ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SegmentedButton<AutomationKind>(
                   showSelectedIcon: false,
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: AutomationKind.reminder,
-                      label: Text('Reminder', maxLines: 1, softWrap: false),
+                      label: Text(
+                        ctx.tr('Rappel', 'Reminder'),
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
                     ),
-                    ButtonSegment(
+                    const ButtonSegment(
                       value: AutomationKind.sshCheck,
                       label: Text('SSH', maxLines: 1, softWrap: false),
                     ),
-                    ButtonSegment(
+                    const ButtonSegment(
                       value: AutomationKind.agentPrompt,
                       label: Text('Agent', maxLines: 1, softWrap: false),
                     ),
@@ -58,9 +65,12 @@ class AutomationsView extends StatelessWidget {
                 const SizedBox(height: 12),
                 TextField(
                   controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    hintText: 'Check backup / Caddy health',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('Titre', 'Title'),
+                    hintText: ctx.tr(
+                      'Vérifier backup / santé Caddy',
+                      'Check backup / Caddy health',
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -70,13 +80,16 @@ class AutomationsView extends StatelessWidget {
                   style: NoklyrTheme.monoStyle(ctx, fontSize: 12),
                   decoration: InputDecoration(
                     labelText: kind == AutomationKind.reminder
-                        ? 'Reminder message'
+                        ? ctx.tr('Message du rappel', 'Reminder message')
                         : kind == AutomationKind.sshCheck
-                            ? 'SSH command'
-                            : 'AI prompt',
+                            ? ctx.tr('Commande SSH', 'SSH command')
+                            : ctx.tr('Prompt IA', 'AI prompt'),
                     hintText: kind == AutomationKind.sshCheck
                         ? 'systemctl is-active caddy'
-                        : 'Verify prod backups',
+                        : ctx.tr(
+                            'Vérifier les backups prod',
+                            'Verify prod backups',
+                          ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -86,21 +99,26 @@ class AutomationsView extends StatelessWidget {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () async {
+                            final speechLocale = ctx.speechLocale;
+                            final noSpeechMsg = ctx.tr(
+                              'Aucune parole détectée : réessayez en dictant plus près du micro.',
+                              'No speech detected: try again closer to the mic.',
+                            );
+                            final dictErrPrefix = ctx.tr(
+                              'Dictée impossible',
+                              'Dictation failed',
+                            );
                             final mlKit = MlKitToolsService();
                             await runGuarded(
                               ctx,
                               () async {
-                                final spoken =
-                                    await mlKit.listenOnce(locale: 'fr-FR');
+                                final spoken = await mlKit.listenOnce(
+                                  locale: speechLocale,
+                                );
                                 if (spoken.trim().isEmpty) {
                                   if (!ctx.mounted) return;
                                   ScaffoldMessenger.of(ctx).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Aucune parole détectée : réessayez '
-                                        'en dictant plus près du micro.',
-                                      ),
-                                    ),
+                                    SnackBar(content: Text(noSpeechMsg)),
                                   );
                                   return;
                                 }
@@ -125,25 +143,37 @@ class AutomationsView extends StatelessWidget {
                                   }
                                 }
                               },
-                              errorPrefix: 'Dictée impossible',
+                              errorPrefix: dictErrPrefix,
                             );
                           },
                           icon: const Icon(Icons.mic_none, size: 15),
-                          label: const Text('Dictate'),
+                          label: Text(ctx.tr('Dicter', 'Dictate')),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () async {
+                            final emptyErr = ctx.tr(
+                              'Renseignez un titre ou un message avant l’analyse de date.',
+                              'Enter a title or message before date parsing.',
+                            );
+                            final noDateErr = ctx.tr(
+                              'Aucune date reconnue dans le texte.',
+                              'No date recognized in text.',
+                            );
+                            final pastDateErr = ctx.tr(
+                              'La date détectée est déjà passée.',
+                              'Detected date is in the past.',
+                            );
+                            final parseErrPrefix = ctx.tr(
+                              'Analyse de date impossible',
+                              'Date parsing failed',
+                            );
                             final raw =
                                 '${titleCtrl.text} ${bodyCtrl.text}'.trim();
                             if (raw.isEmpty) {
-                              setModalState(
-                                () => dialogError =
-                                    'Renseignez un titre ou un message avant '
-                                    'l’analyse de date.',
-                              );
+                              setModalState(() => dialogError = emptyErr);
                               return;
                             }
                             final mlKit = MlKitToolsService();
@@ -157,10 +187,7 @@ class AutomationsView extends StatelessWidget {
                                     .firstOrNull;
                                 if (dt?.timestampMs == null) {
                                   if (!ctx.mounted) return;
-                                  setModalState(
-                                    () => dialogError =
-                                        'Aucune date reconnue dans le texte.',
-                                  );
+                                  setModalState(() => dialogError = noDateErr);
                                   return;
                                 }
                                 final diff =
@@ -172,16 +199,15 @@ class AutomationsView extends StatelessWidget {
                                   setModalState(() => dialogError = null);
                                 } else {
                                   setModalState(
-                                    () => dialogError =
-                                        'La date détectée est déjà passée.',
+                                    () => dialogError = pastDateErr,
                                   );
                                 }
                               },
-                              errorPrefix: 'Analyse de date impossible',
+                              errorPrefix: parseErrPrefix,
                             );
                           },
                           icon: const Icon(Icons.schedule, size: 15),
-                          label: const Text('Auto-Date'),
+                          label: Text(ctx.tr('Auto-Date', 'Auto-Date')),
                         ),
                       ),
                     ],
@@ -193,8 +219,11 @@ class AutomationsView extends StatelessWidget {
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: kind == AutomationKind.reminder
-                        ? 'In minutes'
-                        : 'Repeat every (min, >=15)',
+                        ? ctx.tr('Dans (minutes)', 'In minutes')
+                        : ctx.tr(
+                            'Répéter toutes les (min, >=15)',
+                            'Repeat every (min, >=15)',
+                          ),
                   ),
                 ),
                 if (kind == AutomationKind.sshCheck &&
@@ -203,7 +232,9 @@ class AutomationsView extends StatelessWidget {
                   DropdownButtonFormField<String>(
                     initialValue: selectedNodeId,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Target Node'),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Nœud cible', 'Target Node'),
+                    ),
                     items: nodesViewModel.allNodes
                         .map(
                           (n) => DropdownMenuItem(
@@ -220,7 +251,12 @@ class AutomationsView extends StatelessWidget {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Notifier seulement en cas d’échec'),
+                    title: Text(
+                      ctx.tr(
+                        'Notifier seulement en cas d’échec',
+                        'Notify on failure only',
+                      ),
+                    ),
                     value: notifyCond == NotifyCondition.onFailure,
                     onChanged: (v) => setModalState(
                       () => notifyCond = v
@@ -244,7 +280,7 @@ class AutomationsView extends StatelessWidget {
           actions: [
             OutlinedButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(ctx.l10n.actionCancel),
             ),
             FilledButton(
               onPressed: () async {
@@ -271,7 +307,7 @@ class AutomationsView extends StatelessWidget {
                 }
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
-              child: const Text('Create'),
+              child: Text(ctx.l10n.actionCreate),
             ),
           ],
         ),
@@ -285,7 +321,9 @@ class AutomationsView extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Reminders & Loops'),
+        title: Text(
+          context.tr('Rappels & boucles', 'Reminders & Loops'),
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -296,7 +334,7 @@ class AutomationsView extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 minimumSize: Size.zero,
               ),
-              child: const Text('+ Add'),
+              child: Text(context.tr('+ Ajouter', '+ Add')),
             ),
           ),
         ],
@@ -312,7 +350,10 @@ class AutomationsView extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  'No reminders or background loops yet.\nTap + Add or ask your AI assistant in chat to schedule one!',
+                  context.tr(
+                    'Aucun rappel ni boucle en arrière-plan.\nTouchez + Ajouter ou demandez à l’assistant dans le chat d’en planifier.',
+                    'No reminders or background loops yet.\nTap + Add or ask your AI assistant in chat to schedule one!',
+                  ),
                   textAlign: TextAlign.center,
                   style: NoklyrTheme.monoStyle(context, fontSize: 12),
                 ),
@@ -381,8 +422,14 @@ class AutomationsView extends StatelessWidget {
                           Expanded(
                             child: Text(
                               t.isRecurring
-                                  ? 'Every ${t.intervalMinutes}m · ${t.lastStatus ?? 'pending'}'
-                                  : 'One-shot · ${t.lastStatus ?? 'scheduled'}',
+                                  ? context.tr(
+                                      'Toutes les ${t.intervalMinutes} min · ${t.lastStatus ?? 'en attente'}',
+                                      'Every ${t.intervalMinutes}m · ${t.lastStatus ?? 'pending'}',
+                                    )
+                                  : context.tr(
+                                      'Ponctuel · ${t.lastStatus ?? 'planifié'}',
+                                      'One-shot · ${t.lastStatus ?? 'scheduled'}',
+                                    ),
                               style:
                                   NoklyrTheme.monoStyle(context, fontSize: 10),
                             ),
@@ -396,7 +443,11 @@ class AutomationsView extends StatelessWidget {
                               ),
                               minimumSize: Size.zero,
                             ),
-                            child: Text(running ? 'Running...' : 'Run Now'),
+                            child: Text(
+                              running
+                                  ? context.tr('Exécution...', 'Running...')
+                                  : context.tr('Lancer', 'Run Now'),
+                            ),
                           ),
                           IconButton(
                             icon: const Icon(Icons.delete_outline, size: 18),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/services/panel_source_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
+import 'package:noklyr/ui/core/l10n/locale_controller.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 
 /// Brouillon validé renvoyé par [showPanelEditorSheet].
@@ -73,19 +74,26 @@ Future<PanelDraft?> showPanelEditorSheet(
           void save() {
             final title = titleCtrl.text.trim();
             if (title.isEmpty) {
-              setSheetState(() => error = 'Titre requis');
+              setSheetState(
+                () => error = ctx.tr('Titre requis', 'Title required'),
+              );
               return;
             }
             Object? decoded;
             try {
               decoded = jsonDecode(payloadCtrl.text);
             } catch (e) {
-              setSheetState(() => error = 'JSON invalide : $e');
+              setSheetState(
+                () => error = ctx.tr('JSON invalide : $e', 'Invalid JSON: $e'),
+              );
               return;
             }
             if (decoded is! Map) {
               setSheetState(
-                () => error = 'JSON invalide : un objet JSON est attendu',
+                () => error = ctx.tr(
+                  'JSON invalide : un objet JSON est attendu',
+                  'Invalid JSON: expected a JSON object',
+                ),
               );
               return;
             }
@@ -93,7 +101,12 @@ Future<PanelDraft?> showPanelEditorSheet(
             String? dataSourceJson;
             if (url.isNotEmpty) {
               if (!url.startsWith('http://') && !url.startsWith('https://')) {
-                setSheetState(() => error = 'URL invalide (http ou https)');
+                setSheetState(
+                  () => error = ctx.tr(
+                    'URL invalide (http ou https)',
+                    'Invalid URL (http or https)',
+                  ),
+                );
                 return;
               }
               dataSourceJson = PanelDataSource.encode(
@@ -128,7 +141,9 @@ Future<PanelDraft?> showPanelEditorSheet(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    initial == null ? 'Nouveau panneau' : 'Modifier le panneau',
+                    initial == null
+                        ? ctx.tr('Nouveau panneau', 'New panel')
+                        : ctx.tr('Modifier le panneau', 'Edit panel'),
                     style: Theme.of(ctx).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w600),
                   ),
@@ -136,9 +151,9 @@ Future<PanelDraft?> showPanelEditorSheet(
                   TextField(
                     controller: titleCtrl,
                     textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Titre',
-                      hintText: 'Revenu mensuel',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Titre', 'Title'),
+                      hintText: ctx.tr('Revenu mensuel', 'Monthly revenue'),
                       isDense: true,
                     ),
                   ),
@@ -146,9 +161,9 @@ Future<PanelDraft?> showPanelEditorSheet(
                   TextField(
                     controller: subtitleCtrl,
                     textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Sous-titre',
-                      hintText: 'Optionnel',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Sous-titre', 'Subtitle'),
+                      hintText: ctx.tr('Optionnel', 'Optional'),
                       isDense: true,
                     ),
                   ),
@@ -156,8 +171,8 @@ Future<PanelDraft?> showPanelEditorSheet(
                   DropdownButtonFormField<DashboardPanelKind>(
                     initialValue: kind,
                     isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Type de panneau',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Type de panneau', 'Panel type'),
                       isDense: true,
                     ),
                     items: [
@@ -180,7 +195,7 @@ Future<PanelDraft?> showPanelEditorSheet(
                     children: [
                       Expanded(
                         child: Text(
-                          'Contenu JSON',
+                          ctx.tr('Contenu JSON', 'JSON payload'),
                           style: NoklyrTheme.monoStyle(ctx, fontSize: 11)
                               .copyWith(
                                 color: cs.onSurfaceVariant,
@@ -193,7 +208,7 @@ Future<PanelDraft?> showPanelEditorSheet(
                           payloadCtrl.text = _patronPour(kind);
                           error = null;
                         }),
-                        child: const Text('Patron'),
+                        child: Text(ctx.tr('Patron', 'Template')),
                       ),
                     ],
                   ),
@@ -218,13 +233,19 @@ Future<PanelDraft?> showPanelEditorSheet(
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    'Source en direct (optionnel)',
+                    ctx.tr(
+                      'Source en direct (optionnel)',
+                      'Live data source (optional)',
+                    ),
                     style: Theme.of(ctx).textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Une URL remplace le contenu figé par sa réponse JSON.',
+                    ctx.tr(
+                      'Une URL remplace le contenu figé par sa réponse JSON.',
+                      'A URL replaces the static payload with its live JSON response.',
+                    ),
                     style: NoklyrTheme.monoStyle(ctx, fontSize: 10.5),
                   ),
                   const SizedBox(height: 10),
@@ -232,9 +253,12 @@ Future<PanelDraft?> showPanelEditorSheet(
                     controller: urlCtrl,
                     keyboardType: TextInputType.url,
                     autocorrect: false,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'URL',
-                      hintText: 'https://api.exemple.com/metrics',
+                      hintText: ctx.tr(
+                        'https://api.exemple.com/metrics',
+                        'https://api.example.com/metrics',
+                      ),
                       isDense: true,
                     ),
                   ),
@@ -242,8 +266,8 @@ Future<PanelDraft?> showPanelEditorSheet(
                   TextField(
                     controller: pathCtrl,
                     autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Chemin (optionnel)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('Chemin (optionnel)', 'JSON path (optional)'),
                       hintText: 'data.metrics',
                       isDense: true,
                     ),
@@ -252,8 +276,11 @@ Future<PanelDraft?> showPanelEditorSheet(
                   TextField(
                     controller: secondsCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Rafraîchir toutes les (secondes)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr(
+                        'Rafraîchir toutes les (secondes)',
+                        'Refresh every (seconds)',
+                      ),
                       hintText: '60',
                       isDense: true,
                     ),
@@ -276,17 +303,19 @@ Future<PanelDraft?> showPanelEditorSheet(
                             pathCtrl.clear();
                             error = null;
                           }),
-                          child: const Text('Retirer la source'),
+                          child: Text(
+                            ctx.tr('Retirer la source', 'Remove source'),
+                          ),
                         ),
                       const Spacer(),
                       TextButton(
                         onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Annuler'),
+                        child: Text(ctx.l10n.actionCancel),
                       ),
                       const SizedBox(width: 6),
                       FilledButton(
                         onPressed: save,
-                        child: const Text('Enregistrer'),
+                        child: Text(ctx.l10n.actionSave),
                       ),
                     ],
                   ),
