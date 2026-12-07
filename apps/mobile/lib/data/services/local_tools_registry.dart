@@ -329,18 +329,14 @@ class LocalToolsRegistry {
         }
         return node.mcpExecPolicy;
       case HarnessToolSource.localS3:
-        if (tool.name == 'noklyr_list_buckets') return ToolPolicy.auto;
         if (tool.name == 'noklyr_add_s3_bucket') return ToolPolicy.confirm;
         final target = await _resolveS3Target(arguments);
         final profile = target?.profile;
         if (profile == null) return ToolPolicy.auto;
+        // Les doublons list/read/write/patch/delete sont couverts par fs_*, dont
+        // la politique vient du routeur VFS (mêmes règles sur /s3).
         return switch (tool.name) {
-          'noklyr_s3_list' => profile.mcpListPolicy,
-          'noklyr_s3_read_text' ||
           'noklyr_s3_presign_url' => profile.mcpGetPolicy,
-          'noklyr_s3_write_text' ||
-          'noklyr_s3_patch_text' => profile.mcpPutPolicy,
-          'noklyr_s3_delete' => profile.mcpDeletePolicy,
           _ => ToolPolicy.confirm,
         };
     }
@@ -394,13 +390,8 @@ class LocalToolsRegistry {
         'noklyr_ssh_exec_readonly' ||
         'noklyr_ssh_exec' => _execSshCommand(args),
         'noklyr_run_snippet' => _execRunSnippet(args),
-        'noklyr_list_buckets' => _execListBuckets(),
+        // Doublons S3 retirés : fs_* les couvre sur /s3 (une seule API fichiers).
         'noklyr_add_s3_bucket' => _execAddS3Bucket(args),
-        'noklyr_s3_list' => _execS3List(args),
-        'noklyr_s3_read_text' => _execS3ReadText(args),
-        'noklyr_s3_write_text' => _execS3WriteText(args),
-        'noklyr_s3_patch_text' => _execS3PatchText(args),
-        'noklyr_s3_delete' => _execS3Delete(args),
         'noklyr_s3_presign_url' => _execS3Presign(args),
         'noklyr_memory_list' => _execMemoryList(),
         'noklyr_memory_get' => _execMemoryGet(args),
@@ -703,138 +694,6 @@ class LocalToolsRegistry {
     } on HostKeyMismatchException catch (e) {
       return _hostKeyRefusal(e, ctx.node);
     }
-  }
-
-  Future<String> _execListBuckets() async {
-    final profiles = await storageRepository.listProfiles();
-    final out = <Map<String, dynamic>>[];
-    for (final p in profiles) {
-      final item = <String, dynamic>{
-        'id': p.id,
-        'label': p.label,
-        'bucket': p.bucket,
-        'mode': p.isDiscoveryMode ? 'discovery' : 'pinned',
-        'region': p.region,
-        'provider': p.provider.name,
-      };
-      if (p.isDiscoveryMode) {
-        try {
-          final discovered = await _s3Service.listBuckets(p);
-          item['discovered_buckets'] = discovered.map((b) => b.name).toList();
-        } catch (e) {
-          item['discovery_error'] = e.toString();
-        }
-      }
-      out.add(item);
-    }
-    return jsonEncode(out);
-  }
-
-  Future<String> _execS3List(Map<String, dynamic> args) async {
-    final target = await _resolveS3Target(args);
-    if (target == null) return 'Error: S3 profile/bucket not found.';
-    if (target.bucket.isEmpty) {
-      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket" (call noklyr_list_buckets to discover buckets).';
-    }
-    final prefix = args['prefix']?.toString() ?? '';
-    final entries = await _s3Service.listObjects(
-      target.profile,
-      bucket: target.bucket,
-      prefix: prefix,
-    );
-    return jsonEncode(
-      entries
-          .map(
-            (e) => {
-              'key': e.key,
-              'is_prefix': e.isPrefix,
-              'size': e.formattedSize,
-            },
-          )
-          .toList(),
-    );
-  }
-
-  Future<String> _execS3ReadText(Map<String, dynamic> args) async {
-    final target = await _resolveS3Target(args);
-    if (target == null) return 'Error: S3 profile/bucket not found.';
-    if (target.bucket.isEmpty) {
-      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
-    }
-    final key = args['key']?.toString() ?? '';
-    final bytes = await _s3Service.getObjectBytes(
-      target.profile,
-      key,
-      bucket: target.bucket,
-    );
-    return utf8.decode(bytes, allowMalformed: true);
-  }
-
-  Future<String> _execS3WriteText(Map<String, dynamic> args) async {
-    final target = await _resolveS3Target(args);
-    if (target == null) return 'Error: S3 profile/bucket not found.';
-    if (target.bucket.isEmpty) {
-      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
-    }
-    final key = args['key']?.toString() ?? '';
-    final content = args['content']?.toString() ?? '';
-    await _s3Service.putObjectBytes(
-      target.profile,
-      key,
-      Uint8List.fromList(utf8.encode(content)),
-      bucket: target.bucket,
-      contentType: 'text/plain; charset=utf-8',
-    );
-    return 'Saved $key (${content.length} bytes) to ${target.bucket}.';
-  }
-
-  /// Surgical search/replace patch on an S3 text/YAML/JSON file.
-  Future<String> _execS3PatchText(Map<String, dynamic> args) async {
-    final target = await _resolveS3Target(args);
-    if (target == null) return 'Error: S3 profile/bucket not found.';
-    if (target.bucket.isEmpty) {
-      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
-    }
-    final key = args['key']?.toString() ?? '';
-    final search = args['search']?.toString() ?? '';
-    final replace = args['replace']?.toString() ?? '';
-    if (key.isEmpty || search.isEmpty) {
-      return 'Error: key and search are required.';
-    }
-
-    final bytes = await _s3Service.getObjectBytes(
-      target.profile,
-      key,
-      bucket: target.bucket,
-    );
-    final original = utf8.decode(bytes, allowMalformed: true);
-    if (!original.contains(search)) {
-      return 'Error: search snippet not found in $key.';
-    }
-    final patched = original.replaceFirst(search, replace);
-    await _s3Service.putObjectBytes(
-      target.profile,
-      key,
-      Uint8List.fromList(utf8.encode(patched)),
-      bucket: target.bucket,
-      contentType: 'text/plain; charset=utf-8',
-    );
-    return 'Patched $key in ${target.bucket} (${patched.length} bytes).';
-  }
-
-  Future<String> _execS3Delete(Map<String, dynamic> args) async {
-    final target = await _resolveS3Target(args);
-    if (target == null) return 'Error: S3 profile/bucket not found.';
-    if (target.bucket.isEmpty) {
-      return 'Error: S3 profile "${target.profile.label}" is in discovery mode; specify "bucket".';
-    }
-    final key = args['key']?.toString() ?? '';
-    await _s3Service.deleteObject(
-      target.profile,
-      key,
-      bucket: target.bucket,
-    );
-    return 'Deleted $key from ${target.bucket}.';
   }
 
   Future<String> _execS3Presign(Map<String, dynamic> args) async {
@@ -3000,96 +2859,10 @@ class LocalToolsRegistry {
     ),
   ];
 
+  /// Outils S3 conservés : seuls ceux que le VFS ne sait pas exprimer (URL
+  /// présignée, gestion des comptes/buckets).
+  /// Supprimés : couverts par fs_* sur /s3 (une seule API fichiers).
   static const _s3ToolDefinitions = <HarnessToolDefinition>[
-    HarnessToolDefinition(
-      name: 'noklyr_list_buckets',
-      description:
-          'List all configured S3 / R2 / MinIO accounts and discover buckets for discovery-mode profiles.',
-      inputSchema: {'type': 'object', 'properties': <String, dynamic>{}},
-      source: HarnessToolSource.localS3,
-    ),
-    HarnessToolDefinition(
-      name: 'noklyr_s3_list',
-      description: 'List objects and prefixes inside an S3 bucket.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'profile': {
-            'type': 'string',
-            'description': 'Optional S3 account profile label or ID',
-          },
-          'bucket': {
-            'type': 'string',
-            'description': 'Bucket name (or pinned profile label/ID)',
-          },
-          'prefix': {'type': 'string', 'description': 'Optional folder prefix'},
-        },
-        'required': ['bucket'],
-      },
-      source: HarnessToolSource.localS3,
-    ),
-    HarnessToolDefinition(
-      name: 'noklyr_s3_read_text',
-      description: 'Read a text/YAML/JSON/log file from an S3 bucket.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'profile': {'type': 'string'},
-          'bucket': {'type': 'string'},
-          'key': {'type': 'string', 'description': 'Object key'},
-        },
-        'required': ['bucket', 'key'],
-      },
-      source: HarnessToolSource.localS3,
-    ),
-    HarnessToolDefinition(
-      name: 'noklyr_s3_write_text',
-      description: 'Write or overwrite a text/YAML/JSON file in an S3 bucket.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'profile': {'type': 'string'},
-          'bucket': {'type': 'string'},
-          'key': {'type': 'string'},
-          'content': {'type': 'string'},
-        },
-        'required': ['bucket', 'key', 'content'],
-      },
-      source: HarnessToolSource.localS3,
-    ),
-    HarnessToolDefinition(
-      name: 'noklyr_s3_patch_text',
-      description: 'Apply a surgical search/replace patch to an existing text/YAML/JSON file in an S3 bucket.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'profile': {'type': 'string'},
-          'bucket': {'type': 'string'},
-          'key': {'type': 'string'},
-          'search': {
-            'type': 'string',
-            'description': 'Exact substring to replace',
-          },
-          'replace': {'type': 'string', 'description': 'Replacement text'},
-        },
-        'required': ['bucket', 'key', 'search', 'replace'],
-      },
-      source: HarnessToolSource.localS3,
-    ),
-    HarnessToolDefinition(
-      name: 'noklyr_s3_delete',
-      description: 'Delete an object from an S3 bucket.',
-      inputSchema: {
-        'type': 'object',
-        'properties': {
-          'profile': {'type': 'string'},
-          'bucket': {'type': 'string'},
-          'key': {'type': 'string'},
-        },
-        'required': ['bucket', 'key'],
-      },
-      source: HarnessToolSource.localS3,
-    ),
     HarnessToolDefinition(
       name: 'noklyr_s3_presign_url',
       description: 'Generate a temporary presigned GET URL for an S3 object.',

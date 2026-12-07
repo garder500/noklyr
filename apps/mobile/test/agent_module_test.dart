@@ -153,8 +153,11 @@ void main() {
       final sorted = [...names]..sort();
       expect(names, sorted);
       expect(names, contains('noklyr_list_nodes'));
-      expect(names, contains('noklyr_s3_read_text'));
+      expect(names, contains('noklyr_s3_presign_url'));
       expect(names, contains('noklyr_memory_set'));
+      // Les doublons S3 sont couverts par fs_* sur /s3 : plus dans Classic.
+      expect(names, isNot(contains('noklyr_s3_read_text')));
+      expect(names, isNot(contains('noklyr_list_buckets')));
 
       final setTool = catalog.firstWhere((t) => t.name == 'noklyr_memory_set');
       final getTool = catalog.firstWhere((t) => t.name == 'noklyr_memory_get');
@@ -164,8 +167,7 @@ void main() {
       expect(val, '100.64.0.12');
     });
 
-    test('respects Policy, Ask, and Auto execution modes + explicit DENY',
-        () async {
+    test('respects Policy, Ask, and Auto execution modes', () async {
       await nodesRepo.createNode(
         label: 'vps-prod',
         host: '100.64.0.12',
@@ -189,7 +191,7 @@ void main() {
       );
       final catalog = await registry.buildToolCatalog(ep);
       final sshExec = catalog.firstWhere((t) => t.name == 'noklyr_ssh_exec');
-      final s3Delete = catalog.firstWhere((t) => t.name == 'noklyr_s3_delete');
+      final presign = catalog.firstWhere((t) => t.name == 'noklyr_s3_presign_url');
 
       // ssh.exec defaults to CONFIRM on node:
       expect(
@@ -217,14 +219,15 @@ void main() {
         EffectiveToolDecision.confirm,
       );
 
-      // s3.delete defaults to DENY: stays DENIED even in Auto mode!
+      // La lecture S3 suit la politique du compte (mcpGetPolicy = AUTO) ; les
+      // suppressions passent désormais par `fs_delete` (routeur VFS).
       expect(
         await registry.evaluatePolicy(
           mode: AgentExecutionMode.auto,
-          tool: s3Delete,
-          arguments: {'bucket': 'r2-prod'},
+          tool: presign,
+          arguments: {'bucket': 'r2-prod', 'key': 'a.txt'},
         ),
-        EffectiveToolDecision.deny,
+        EffectiveToolDecision.allow,
       );
     });
 

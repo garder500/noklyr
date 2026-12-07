@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show Brightness;
+import 'package:noklyr/data/harness/code_mode/code_mode_host.dart';
 import 'package:noklyr/data/harness/code_mode/code_sandbox.dart';
 import 'package:noklyr/data/harness/harness_ports.dart';
 import 'package:noklyr/data/sandbox/sandbox_service.dart';
@@ -23,11 +24,14 @@ typedef PlanQuestionSink = Future<String> Function({
   required bool allowOther,
 });
 
-/// Wraps a [ContextualToolHost] with a File-Driven virtual filesystem toolset
+/// Wraps a [ContextualToolHost] with the unified file API
 /// (`fs_ls`, `fs_glob`, `fs_read`, `fs_write`, `fs_edit`, `fs_grep`, `fs_delete`)
-/// plus unified sandbox (`sandbox_exec`, `sandbox_test_ui`), runtime/exec, and MCP
-/// tools when `endpoint.usesFileDrivenMode` is true.
+/// exposed in **every** tool-calling mode, plus unified sandbox
+/// (`sandbox_exec`, `sandbox_test_ui`), runtime/exec, and MCP tools when
+/// `endpoint.usesFileDrivenMode` is true.
 ///
+/// All file paths go through [NoklyrVfs], so AUTO/CONFIRM/DENY policies and the
+/// Plan-Mode write lock apply identically in File, Code, and Classic modes.
 /// Plan Mode runs the same file toolset under a read-only [VfsAccessLock] (only
 /// `/plans/<slug>.md` writable) and adds the `ask_user` tool; see [_planMode].
 class FileDrivenToolHost implements ContextualToolHost {
@@ -36,7 +40,16 @@ class FileDrivenToolHost implements ContextualToolHost {
     required this.inner,
     this.sandboxService,
     this.questionSink,
-  });
+  }) {
+    // Code Mode construit son SDK depuis `inner.catalog` : on lui transmet les
+    // définitions `fs_*` et on repasse ses sous-appels par cet hôte, sinon ils
+    // contourneraient `NoklyrVfs` (politiques + verrou Plan Mode).
+    final codeHost = inner;
+    if (codeHost is CodeModeToolHost) {
+      codeHost.extraBindingTools = _fsTools;
+      codeHost.subCallHost = this;
+    }
+  }
 
   final NoklyrVfs vfs;
   final ContextualToolHost inner;
@@ -412,12 +425,20 @@ Quand une décision te manque, appelle `ask_user` (une seule question par tour, 
 
   @override
   Future<List<HarnessToolDefinition>> catalog(AgentEndpoint endpoint) async {
+    final innerTools = await inner.catalog(endpoint);
     if (!_isFileDriven(endpoint)) {
-      return inner.catalog(endpoint);
+      // Code Mode : le catalogue EXPOSÉ reste strictement `execute_code` +
+      // `search_tools` (prompt caching) ; les `fs_*` y arrivent par le SDK JS
+      // (`noklyr.fs.*` via `extraBindingTools`, cf. CodeModeToolHost).
+      if (endpoint.usesCodeMode) return innerTools;
+      // Classic : une seule API fichiers, `fs_*` en plus des outils métier.
+      // Le tri alphabétique stabilise le préfixe de prompt caching.
+      final merged = <HarnessToolDefinition>[...innerTools, ..._fsTools];
+      merged.sort((a, b) => a.name.compareTo(b.name));
+      return merged;
     }
 
     final plan = _planMode;
-    final innerTools = await inner.catalog(endpoint);
     final selected = <HarnessToolDefinition>[
       ..._fsTools,
       // Sandbox tools stay visible in Plan Mode but always resolve to DENY:
@@ -467,38 +488,37 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
           ? EffectiveToolDecision.allow
           : EffectiveToolDecision.deny;
     }
-    final isOwnedTool =
-        _fsToolNames.contains(tool.name) ||
-        (sandboxService != null && _sandboxToolNames.contains(tool.name));
+    // `fs_*` est l'unique API fichiers : sa politique vient toujours du routeur
+    // VFS, donc le verrou Plan Mode s'applique aussi hors File-Driven.
+    if (_fsToolNames.contains(tool.name)) {
+      final target = _policyTargetFor(tool.name, arguments);
+      ToolPolicy granular;
+      try {
+        granular = await vfs.resolvePolicy(target.path, target.op);
+      } on VfsException catch (e) {
+        if (e.code == VfsErrorCode.pathTraversal ||
+            e.code == VfsErrorCode.invalidPath ||
+            e.code == VfsErrorCode.policyBlocked) {
+          return EffectiveToolDecision.deny;
+        }
+        granular = ToolPolicy.confirm;
+      }
+      return _mapPolicy(endpoint.executionMode, granular);
+    }
+
     if (!_isFileDriven(endpoint)) {
       return inner.decide(endpoint, tool, arguments);
     }
-    if (!isOwnedTool) {
-      if (vfs.accessLock.readOnly && !_readOnlyInnerTools.contains(tool.name)) {
-        return EffectiveToolDecision.deny;
-      }
-      return inner.decide(endpoint, tool, arguments);
-    }
 
-    if (_sandboxToolNames.contains(tool.name)) {
+    if (sandboxService != null && _sandboxToolNames.contains(tool.name)) {
       final granular = await _resolveSandboxPolicy(tool.name, arguments);
       return _mapPolicy(endpoint.executionMode, granular);
     }
 
-    final target = _policyTargetFor(tool.name, arguments);
-    ToolPolicy granular;
-    try {
-      granular = await vfs.resolvePolicy(target.path, target.op);
-    } on VfsException catch (e) {
-      if (e.code == VfsErrorCode.pathTraversal ||
-          e.code == VfsErrorCode.invalidPath ||
-          e.code == VfsErrorCode.policyBlocked) {
-        return EffectiveToolDecision.deny;
-      }
-      granular = ToolPolicy.confirm;
+    if (vfs.accessLock.readOnly && !_readOnlyInnerTools.contains(tool.name)) {
+      return EffectiveToolDecision.deny;
     }
-
-    return _mapPolicy(endpoint.executionMode, granular);
+    return inner.decide(endpoint, tool, arguments);
   }
 
   Future<ToolPolicy> _resolveSandboxPolicy(
@@ -606,7 +626,7 @@ When testing or verifying code/UI you wrote, use `sandbox_exec` (`js`, `python`,
     if (tool.name == _askUserTool.name) {
       return _executeAskUser(arguments);
     }
-    if (_isFileDriven(endpoint) && _fsToolNames.contains(tool.name)) {
+    if (_fsToolNames.contains(tool.name)) {
       return _executeFsTool(tool.name, arguments);
     }
     if (_isFileDriven(endpoint) &&

@@ -593,15 +593,30 @@ void main() {
     });
 
     test('Code and Classic modes delegate transparently to inner host', () async {
+      // Depuis l'unification, les primitives `fs_*` sont présentes dans TOUS
+      // les modes : Code et Classic gardent leurs outils métier et gagnent
+      // l'API fichiers unique (tri alphabétique).
+      const fsTools = [
+        'fs_delete',
+        'fs_edit',
+        'fs_glob',
+        'fs_grep',
+        'fs_ls',
+        'fs_read',
+        'fs_write',
+      ];
       final codeEp = makeEndpoint(ToolCallingMode.code);
       final codeCat = await host.catalog(codeEp);
+      // Code Mode : catalogue externe figé (les `fs_*` passent par le SDK JS).
       expect(codeCat.map((t) => t.name), ['execute_code', 'search_tools']);
 
       final classicEp = makeEndpoint(ToolCallingMode.classic);
       final classicCat = await host.catalog(classicEp);
+      final classicNames = classicCat.map((t) => t.name).toList();
+      expect(classicNames, containsAll(fsTools));
       expect(
-        classicCat.map((t) => t.name),
-        sampleInnerTools.map((t) => t.name),
+        classicNames,
+        containsAll(sampleInnerTools.map((t) => t.name)),
       );
 
       final out = await host.executeWithContext(

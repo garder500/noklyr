@@ -3,11 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
 import 'package:noklyr/ui/features/agent/widgets/agent_chat_widgets.dart';
 
-/// Le composer empilait modèle + mode + mode d'outils + % de contexte +
-/// 3 boutons sur une seule ligne : sur 360 dp le libellé du modèle se réduisait
-/// à « dee… » et la rangée touchait le bord. Il doit passer sur deux lignes.
+/// La barre du bas doit tenir sur UNE seule rangée au repos, quelle que soit la
+/// largeur : `+` · champ · micro · envoyer. Le modèle, les modes et le contexte
+/// vivent dans l'en-tête et dans la feuille ouverte par `+`.
 void main() {
-  Future<void> pumpComposer(WidgetTester tester, {required double widthDp}) async {
+  Future<void> pumpComposer(
+    WidgetTester tester, {
+    required double widthDp,
+  }) async {
     tester.view.physicalSize = Size(widthDp * 3, 800 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.resetPhysicalSize);
@@ -21,20 +24,15 @@ void main() {
             alignment: Alignment.bottomCenter,
             child: DockedAgentComposer(
               controller: TextEditingController(),
-              modelLabel: 'deepseek-flash',
-              executionModeLabel: 'Auto',
-              toolModeLabel: 'File',
-              contextPercent: 3,
-              autoCompactThresholdPercent: 80,
               isStreaming: false,
               pendingAttachments: const [],
               onRemoveAttachment: (_) {},
               onPickAttachment: () {},
               onToggleVoice: () {},
-              onTapModel: () {},
-              onCycleMode: () {},
-              onToggleToolMode: () {},
-              onTapContext: () {},
+              executionModeLabel: 'Auto',
+              toolModeLabel: 'File',
+              onSelectExecutionMode: (_) {},
+              onSelectToolMode: (_) {},
               onSend: () {},
               onStop: () {},
             ),
@@ -45,32 +43,51 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('sur 360 dp le composer passe sur deux lignes, sans débordement', (
+  testWidgets('sur 360 dp la barre tient sur une rangée, sans débordement', (
     tester,
   ) async {
     await pumpComposer(tester, widthDp: 360);
 
     expect(tester.takeException(), isNull);
-    // Le libellé du modèle garde de la place (plusieurs caractères lisibles).
-    expect(find.text('deepseek-flash'), findsOneWidget);
-    // Le badge de contexte est sur une autre ligne que le modèle.
-    final modelDy = tester.getTopLeft(find.text('deepseek-flash')).dy;
-    final ctxDy = tester.getTopLeft(find.text('3%')).dy;
-    expect(ctxDy, greaterThan(modelDy));
+    expect(find.byKey(const Key('composer-plus')), findsOneWidget);
+    expect(find.byKey(const Key('composer-send')), findsOneWidget);
+    expect(find.text('Votre message'), findsOneWidget);
 
-    // Rien ne sort de l'écran ni de la largeur disponible.
+    // Les anciens contrôles permanents ne sont plus dans la barre.
+    expect(find.text('Auto'), findsNothing);
+    expect(find.text('File'), findsNothing);
+
+    // `+`, le champ et l'envoi partagent la même ligne.
+    final plusDy = tester.getCenter(find.byKey(const Key('composer-plus'))).dy;
+    final sendDy = tester.getCenter(find.byKey(const Key('composer-send'))).dy;
+    expect((plusDy - sendDy).abs(), lessThan(6));
+
     final rect = tester.getRect(find.byType(DockedAgentComposer));
     expect(rect.left, greaterThanOrEqualTo(0));
     expect(rect.right, lessThanOrEqualTo(360));
     expect(rect.bottom, lessThanOrEqualTo(800));
   });
 
-  testWidgets('sur 420 dp tout tient sur une seule ligne', (tester) async {
+  testWidgets('sur 420 dp aussi, une seule rangée', (tester) async {
     await pumpComposer(tester, widthDp: 420);
 
     expect(tester.takeException(), isNull);
-    final modelDy = tester.getTopLeft(find.text('deepseek-flash')).dy;
-    final ctxDy = tester.getTopLeft(find.text('3%')).dy;
-    expect(ctxDy, closeTo(modelDy, 4));
+    final plusDy = tester.getCenter(find.byKey(const Key('composer-plus'))).dy;
+    final sendDy = tester.getCenter(find.byKey(const Key('composer-send'))).dy;
+    expect((plusDy - sendDy).abs(), lessThan(6));
+    expect(find.text('Votre message'), findsOneWidget);
+  });
+
+  testWidgets('le bouton + ouvre la feuille des outils et des modes', (
+    tester,
+  ) async {
+    await pumpComposer(tester, widthDp: 360);
+
+    await tester.tap(find.byKey(const Key('composer-plus')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PIÈCES JOINTES'), findsOneWidget);
+    expect(find.text('MODE D’EXÉCUTION'), findsOneWidget);
+    expect(find.text('MODE D’OUTILS'), findsOneWidget);
   });
 }

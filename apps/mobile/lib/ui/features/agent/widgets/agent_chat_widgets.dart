@@ -7,6 +7,7 @@ import 'package:noklyr/data/harness/code_mode/code_mode_trace.dart';
 import 'package:noklyr/data/harness/transcript.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/widgets/editorial_markdown.dart';
 
 /// Pretty-prints JSON strings with 2-space indentation; falls back to raw text.
@@ -986,61 +987,98 @@ class _SearchToolsPillState extends State<SearchToolsPill> {
   }
 }
 
-/// Docked bottom composer matching the single-box obsidian layout:
-/// Top: multi-line borderless input ("Your message")
-/// Bottom toolbar: Left [Model ⌄] [Mode] · Right [ctx %] [Attach] [Send/Stop]
+/// Barre de saisie ancrée en bas : **une seule rangée au repos**
+/// (`+` · « Votre message » · micro · envoyer/stop). Le champ s'étend de 1 à
+/// 5 lignes uniquement quand on écrit.
+///
+/// Tout le reste est regroupé dans la feuille ouverte par `+` : pièces jointes
+/// (image/fichier), dictée, modes d'exécution et d'outils, serveurs MCP, modèle
+/// et contexte. La rangée permanente « modèle · Auto · File · % · 📎 · 🎤 »
+/// n'existe plus : la jauge de contexte vit dans l'en-tête.
 class DockedAgentComposer extends StatelessWidget {
   const DockedAgentComposer({
     super.key,
     required this.controller,
-    required this.modelLabel,
-    required this.executionModeLabel,
-    this.toolModeLabel,
-    required this.contextPercent,
-    this.autoCompactThresholdPercent,
     required this.isStreaming,
     required this.pendingAttachments,
     required this.onRemoveAttachment,
     required this.onPickAttachment,
+    this.onPickImage,
     this.isListening = false,
     this.onToggleVoice,
-    required this.onTapModel,
-    required this.onCycleMode,
+    this.onOpenMcp,
+    this.onSelectExecutionMode,
+    this.onSelectToolMode,
+    this.modelLabel,
+    this.executionModeLabel,
+    this.toolModeLabel,
+    this.contextPercent,
+    this.onTapModel,
+    this.onCycleMode,
     this.onToggleToolMode,
-    required this.onTapContext,
+    this.onTapContext,
     required this.onSend,
     required this.onStop,
   });
 
   final TextEditingController controller;
-  final String modelLabel;
-  final String executionModeLabel;
-  final String? toolModeLabel;
-  final int contextPercent;
-  final int? autoCompactThresholdPercent;
   final bool isStreaming;
   final List<AgentAttachment> pendingAttachments;
   final void Function(int index) onRemoveAttachment;
+
+  /// Sélecteur de fichiers (tous types) : entrée « Fichier » de la feuille `+`.
   final VoidCallback onPickAttachment;
+
+  /// Sélecteur d'images : entrée « Image » de la feuille `+`. Retombe sur
+  /// [onPickAttachment] quand il n'est pas fourni.
+  final VoidCallback? onPickImage;
+
   final bool isListening;
   final VoidCallback? onToggleVoice;
+
+  /// Gestion des serveurs MCP externes, depuis la feuille `+`.
+  final VoidCallback? onOpenMcp;
+
+  /// Choix explicite du mode d'exécution (Auto/Policy/Ask) : la feuille se
+  /// ferme puis applique le mode.
+  final void Function(AgentExecutionMode mode)? onSelectExecutionMode;
+
+  /// Choix explicite du mode d'outils (File/Code/Classic/Plan).
+  final void Function(ToolCallingMode mode)? onSelectToolMode;
+
+  /// Modèle courant, rappelé dans la feuille `+` (la pastille vit dans
+  /// l'en-tête).
+  final String? modelLabel;
+
+  /// Mode d'exécution courant, coché dans la feuille `+`.
+  final String? executionModeLabel;
+
+  /// Mode d'outils courant ; `Plan` verrouille la feuille en lecture seule.
+  final String? toolModeLabel;
+
+  /// Usage du contexte en %, rappelé dans la feuille `+`.
+  final int? contextPercent;
+
   final VoidCallback? onTapModel;
+
+  /// Rotation héritée : utilisée seulement si [onSelectExecutionMode] est absent.
   final VoidCallback? onCycleMode;
+
+  /// Rotation héritée : utilisée seulement si [onSelectToolMode] est absent.
   final VoidCallback? onToggleToolMode;
-  final VoidCallback onTapContext;
+
+  final VoidCallback? onTapContext;
   final VoidCallback onSend;
   final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final sem = NoklyrTheme.semantic(context);
-    final clampedPct = contextPercent.clamp(0, 100);
 
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
         child: Container(
           decoration: BoxDecoration(
             color: cs.surface,
@@ -1080,164 +1118,72 @@ class DockedAgentComposer extends StatelessWidget {
                   ),
                 ),
 
-              // Borderless multi-line input
-              TextField(
-                controller: controller,
-                minLines: 1,
-                maxLines: 5,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(fontSize: 14, color: cs.onSurface),
-                decoration: InputDecoration(
-                  hintText: 'Votre message',
-                  hintStyle: TextStyle(
-                    fontSize: 14,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+              // Une seule rangée au repos : + · champ · micro · envoyer/stop.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _ComposerIconButton(
+                      key: const Key('composer-plus'),
+                      tooltip: 'Pièces jointes, modes et MCP',
+                      icon: Icons.add,
+                      onPressed: () => _openToolsSheet(context),
+                    ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: TextField(
+                        controller: controller,
+                        minLines: 1,
+                        maxLines: 5,
+                        textInputAction: TextInputAction.newline,
+                        style: TextStyle(fontSize: 14, color: cs.onSurface),
+                        decoration: InputDecoration(
+                          hintText: 'Votre message',
+                          hintStyle: TextStyle(
+                            fontSize: 14,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            8,
+                            9,
+                            8,
+                            9,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (onToggleVoice != null) ...[
+                      const SizedBox(width: 4),
+                      _ComposerIconButton(
+                        key: const Key('composer-voice'),
+                        tooltip: isListening
+                            ? 'Arrêter la dictée'
+                            : 'Dictée vocale',
+                        icon: isListening
+                            ? Icons.mic_rounded
+                            : Icons.mic_none_rounded,
+                        highlighted: isListening,
+                        onPressed: onToggleVoice!,
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    _ComposerIconButton(
+                      key: const Key('composer-send'),
+                      tooltip: isStreaming ? 'Arrêter' : 'Envoyer',
+                      icon: isStreaming
+                          ? Icons.stop_rounded
+                          : Icons.send_outlined,
+                      highlighted: !isStreaming,
+                      onPressed: isStreaming ? onStop : onSend,
+                    ),
+                  ],
                 ),
               ),
-
-              // Bottom toolbar : deux lignes quand la largeur manque
-              // (téléphones 360 dp), sinon une seule — sinon le libellé du
-              // modèle se réduit à « dee… ».
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final pills = <Widget>[
-                      Flexible(
-                        child: _modelPill(context, cs, key: const Key('composer-model')),
-                      ),
-                      if (onCycleMode != null)
-                        _ComposerChip(
-                          label: executionModeLabel,
-                          onTap: onCycleMode!,
-                        ),
-                      if (toolModeLabel != null && onToggleToolMode != null)
-                        _ComposerChip(
-                          label: toolModeLabel!,
-                          onTap: onToggleToolMode!,
-                          highlighted: toolModeLabel == 'Code',
-                        ),
-                    ];
-                    final ctxBadge = Tooltip(
-                      key: const Key('composer-context'),
-                      message:
-                          'Usage du contexte ($clampedPct%) · compactage auto '
-                          '${autoCompactThresholdPercent != null ? 'à $autoCompactThresholdPercent%' : 'désactivé'}',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(7),
-                        onTap: onTapContext,
-                        child: Container(
-                          width: 38,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(color: cs.outline),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                '$clampedPct%',
-                                style:
-                                    NoklyrTheme.monoStyle(
-                                      context,
-                                      fontSize: 9.5,
-                                    ).copyWith(
-                                      color: cs.onSurface,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                              ),
-                              const SizedBox(height: 2),
-                              Container(
-                                width: 24,
-                                height: 2,
-                                decoration: BoxDecoration(
-                                  color: cs.outline,
-                                  borderRadius: BorderRadius.circular(1),
-                                ),
-                                alignment: Alignment.centerLeft,
-                                child: FractionallySizedBox(
-                                  widthFactor: (clampedPct / 100).clamp(
-                                    0.05,
-                                    1,
-                                  ),
-                                  child: Container(
-                                    color:
-                                        clampedPct >=
-                                            (autoCompactThresholdPercent ?? 80)
-                                        ? sem.warning
-                                        : sem.accent,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                    final actions = <Widget>[
-                      _ComposerIconButton(
-                        key: const Key('composer-attach'),
-                        tooltip: 'Joindre une image ou un fichier',
-                        icon: Icons.add_photo_alternate_outlined,
-                        onPressed: onPickAttachment,
-                      ),
-                      if (onToggleVoice != null)
-                        _ComposerIconButton(
-                          key: const Key('composer-voice'),
-                          tooltip: isListening
-                              ? 'Arrêter la dictée'
-                              : 'Dictée vocale',
-                          icon: isListening
-                              ? Icons.mic_rounded
-                              : Icons.mic_none_rounded,
-                          highlighted: isListening,
-                          onPressed: onToggleVoice!,
-                        ),
-                      _ComposerIconButton(
-                        key: const Key('composer-send'),
-                        tooltip: isStreaming ? 'Arrêter' : 'Envoyer',
-                        icon: isStreaming
-                            ? Icons.stop_rounded
-                            : Icons.send_outlined,
-                        highlighted: !isStreaming,
-                        onPressed: isStreaming ? onStop : onSend,
-                      ),
-                    ];
-
-                    if (constraints.maxWidth >= 340) {
-                      return Row(
-                        children: [
-                          ..._withGaps(pills),
-                          const SizedBox(width: 8),
-                          ..._withGaps([ctxBadge, ...actions]),
-                        ],
-                      );
-                    }
-
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(children: _withGaps(pills)),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            ctxBadge,
-                            const Spacer(),
-                            ..._withGaps(actions, gap: 8),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              )
             ],
           ),
         ),
@@ -1245,109 +1191,178 @@ class DockedAgentComposer extends StatelessWidget {
     );
   }
 
-  List<Widget> _withGaps(List<Widget> items, {double gap = 6}) {
-    final spaced = <Widget>[];
-    for (final item in items) {
-      if (spaced.isNotEmpty) spaced.add(SizedBox(width: gap));
-      spaced.add(item);
-    }
-    return spaced;
-  }
-
-  /// Pastille du modèle : prend la place restante et tronque proprement.
-  Widget _modelPill(
-    BuildContext context,
-    ColorScheme cs, {
-    Key? key,
-  }) {
-    return Align(
-      key: key,
-      alignment: Alignment.centerLeft,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: onTapModel,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: cs.outline),
+  /// Feuille unique du `+` : pièces jointes, modes, MCP, modèle, contexte.
+  Future<void> _openToolsSheet(BuildContext context) async {
+    final pct = (contextPercent ?? 0).clamp(0, 100);
+    final planActive = toolModeLabel == ToolCallingMode.plan.label;
+    final action = await showNoklyrSheet<String>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        Widget section(String title) => Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: Text(
+            title,
+            style: NoklyrTheme.monoStyle(ctx, fontSize: 9.5).copyWith(
+              color: cs.onSurfaceVariant,
+              letterSpacing: 0.8,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          child: Row(
+        );
+        Widget choice(String label, bool selected, String value) => ChoiceChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => Navigator.pop(ctx, value),
+        );
+        return SingleChildScrollView(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Flexible(
-                child: Text(
-                  modelLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      NoklyrTheme.monoStyle(
-                        context,
-                        fontSize: 11,
-                      ).copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w500,
-                      ),
-                ),
+              Text(
+                'Options du message',
+                style: Theme.of(ctx).textTheme.titleMedium,
               ),
-              if (onTapModel != null) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.keyboard_arrow_down,
-                  size: 14,
-                  color: cs.onSurfaceVariant,
+              section('PIÈCES JOINTES'),
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.image_outlined, size: 20),
+                title: const Text('Image'),
+                onTap: () => Navigator.pop(ctx, 'image'),
+              ),
+              ListTile(
+                key: const Key('composer-attach'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.attach_file, size: 20),
+                title: const Text('Fichier'),
+                onTap: () => Navigator.pop(ctx, 'file'),
+              ),
+              if (onToggleVoice != null)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                    size: 20,
+                  ),
+                  title: Text(
+                    isListening ? 'Arrêter la dictée' : 'Dictée vocale',
+                  ),
+                  onTap: () => Navigator.pop(ctx, 'voice'),
+                ),
+              if (onSelectExecutionMode != null || onCycleMode != null) ...[
+                section('MODE D’EXÉCUTION'),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final mode in const [
+                      AgentExecutionMode.auto,
+                      AgentExecutionMode.policy,
+                      AgentExecutionMode.ask,
+                    ])
+                      choice(
+                        mode.label,
+                        !planActive && executionModeLabel == mode.label,
+                        'exec:${mode.name}',
+                      ),
+                    // Le mode Plan est persisté comme mode d'outils (lecture
+                    // seule) : il partage donc la liste d'exécution.
+                    choice(
+                      ToolCallingMode.plan.label,
+                      planActive,
+                      'exec:${ToolCallingMode.plan.name}',
+                    ),
+                  ],
                 ),
               ],
+              if (onSelectToolMode != null || onToggleToolMode != null) ...[
+                section('MODE D’OUTILS'),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final mode in const [
+                      ToolCallingMode.fileDriven,
+                      ToolCallingMode.code,
+                      ToolCallingMode.classic,
+                    ])
+                      choice(
+                        mode.label,
+                        toolModeLabel == mode.label,
+                        'tool:${mode.name}',
+                      ),
+                  ],
+                ),
+              ],
+              const Divider(height: 20),
+              if (onOpenMcp != null)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.hub_outlined, size: 20),
+                  title: const Text('Serveurs MCP'),
+                  onTap: () => Navigator.pop(ctx, 'mcp'),
+                ),
+              if (onTapModel != null && modelLabel != null)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.memory, size: 20),
+                  title: Text('Modèle · $modelLabel'),
+                  onTap: () => Navigator.pop(ctx, 'model'),
+                ),
+              if (onTapContext != null)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.donut_large, size: 20),
+                  title: Text('Contexte · $pct%'),
+                  onTap: () => Navigator.pop(ctx, 'context'),
+                ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
-  }
-}
-
-class _ComposerChip extends StatelessWidget {
-  const _ComposerChip({
-    required this.label,
-    required this.onTap,
-    this.highlighted = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final bool highlighted;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final sem = NoklyrTheme.semantic(context);
-    return InkWell(
-      borderRadius: BorderRadius.circular(7),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: highlighted ? sem.accentMuted : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(
-            color: highlighted
-                ? sem.accent.withValues(alpha: 0.45)
-                : cs.outline,
-          ),
-        ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style:
-              NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
-                color: highlighted ? sem.accent : cs.onSurfaceVariant,
-                fontWeight: highlighted ? FontWeight.w600 : FontWeight.w400,
-              ),
-        ),
-      ),
-    );
+    if (action == null) return;
+    switch (action) {
+      case 'image':
+        (onPickImage ?? onPickAttachment)();
+      case 'file':
+        onPickAttachment();
+      case 'voice':
+        onToggleVoice?.call();
+      case 'mcp':
+        onOpenMcp?.call();
+      case 'model':
+        onTapModel?.call();
+      case 'context':
+        onTapContext?.call();
+      case 'exec:plan':
+        if (onSelectToolMode != null) {
+          onSelectToolMode!(ToolCallingMode.plan);
+        } else {
+          onToggleToolMode?.call();
+        }
+      case final String value when value.startsWith('exec:'):
+        final select = onSelectExecutionMode;
+        if (select != null) {
+          select(AgentExecutionMode.fromName(value.substring(5)));
+        } else {
+          onCycleMode?.call();
+        }
+      case final String value when value.startsWith('tool:'):
+        final select = onSelectToolMode;
+        if (select != null) {
+          select(ToolCallingMode.fromName(value.substring(5)));
+        } else {
+          onToggleToolMode?.call();
+        }
+    }
   }
 }
 

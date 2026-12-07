@@ -6,7 +6,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/skills/skill_models.dart';
 import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
+
+/// Gabarit proposé à la création d'un skill.
+const String _skillTemplate = '''---
+name: Mon Skill
+description: Décris ici quand et comment utiliser ce skill.
+allowed-tools: [fs_ls, fs_read, fs_edit]
+tags: [custom]
+---
+# Instructions
+
+1. Étape 1…
+''';
 
 /// Claude Code Skills manager (`/skills/<slug>/SKILL.md`):
 /// list, enable/disable toggle, Markdown editor, starter templates,
@@ -103,74 +116,61 @@ class _SkillsViewState extends State<SkillsView> {
 
   Future<void> _openEditor({SkillDocument? existing}) async {
     final slugCtrl = TextEditingController(text: existing?.meta.slug ?? '');
-    final bodyCtrl = TextEditingController(
-      text: existing?.rawMarkdown ??
-          '''---
-name: Mon Skill
-description: Décris ici quand et comment utiliser ce skill.
-allowed-tools: [fs_ls, fs_read, fs_edit]
-tags: [custom]
----
-# Instructions
-
-1. Étape 1…
-''',
-    );
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Nouveau skill' : 'Modifier /${existing.meta.slug}'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: slugCtrl,
-                  enabled: existing == null,
-                  decoration: const InputDecoration(
-                    labelText: 'Slug (ex: code-review)',
-                    border: OutlineInputBorder(),
+    final initial = existing?.rawMarkdown ?? _skillTemplate;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => Scaffold(
+          appBar: AppBar(
+            title: Text(
+              existing == null
+                  ? 'Nouveau skill'
+                  : 'Modifier /${existing.meta.slug}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          body: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (existing == null) ...[
+                    TextField(
+                      controller: slugCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Slug (ex: code-review)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Expanded(
+                    child: NoklyrCodeEditor(
+                      path: '/skills/${existing?.meta.slug ?? '<slug>'}/SKILL.md',
+                      initialText: initial,
+                      onSave: (text) async {
+                        final slug = slugCtrl.text.trim();
+                        if (slug.isEmpty) {
+                          throw StateError(
+                            'Renseignez un slug avant d’enregistrer.',
+                          );
+                        }
+                        await widget.skillsService.saveSkill(slug, text);
+                        if (!routeContext.mounted) return;
+                        Navigator.of(routeContext).pop();
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: bodyCtrl,
-                  maxLines: 12,
-                  minLines: 8,
-                  style: NoklyrTheme.monoStyle(ctx, fontSize: 11.5),
-                  decoration: const InputDecoration(
-                    labelText: 'SKILL.md (YAML + Markdown)',
-                    border: OutlineInputBorder(),
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Enregistrer'),
-          ),
-        ],
       ),
     );
-
-    final slug = slugCtrl.text.trim();
-    final raw = bodyCtrl.text;
     slugCtrl.dispose();
-    bodyCtrl.dispose();
-
-    if (saved != true || slug.isEmpty) return;
-    await widget.skillsService.saveSkill(slug, raw);
     await _reload();
   }
 

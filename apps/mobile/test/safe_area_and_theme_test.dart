@@ -127,8 +127,9 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // Open Context sheet & verify Save button stays above bottom inset.
-      await tester.tap(find.textContaining('ctx:'));
+      // Open Context sheet (jauge de l'en-tête) & verify Save button stays
+      // above the bottom inset.
+      await tester.tap(find.byKey(const Key('composer-context')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Save'));
       await tester.pumpAndSettle();

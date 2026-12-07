@@ -319,9 +319,10 @@ appelle `noklyr_accept_host_key` et relance. Ne contourne jamais ce refus.
       ],
       body: '''
 Onglet **Storage** : buckets S3 compatibles (AWS, Cloudflare R2, MinIO).
-`noklyr_add_s3_bucket`, `noklyr_update_s3_bucket`, `noklyr_delete_s3_bucket`,
-`noklyr_list_buckets`, `noklyr_s3_list`, `noklyr_s3_read_text`, `noklyr_s3_write_text`,
-`noklyr_s3_patch_text`, `noklyr_s3_presign_url`, `noklyr_s3_delete`.
+Comptes : `noklyr_add_s3_bucket`, `noklyr_update_s3_bucket`, `noklyr_delete_s3_bucket`.
+Fichiers : la même API que le reste du VFS — `/s3/<profil>/<bucket>/<clé>` avec
+`fs_ls`, `fs_read`, `fs_write`, `fs_edit`, `fs_delete` (politiques AUTO/CONFIRM/DENY
+du profil appliquées). Seul `noklyr_s3_presign_url` reste propre à S3.
 ''',
     ),
     AppDocSection(

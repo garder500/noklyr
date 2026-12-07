@@ -1,17 +1,31 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:noklyr/data/vfs/noklyr_vfs.dart';
 import 'package:noklyr/data/vfs/vfs_models.dart';
+import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 
 /// Lignes affichées au maximum dans l'aperçu (le reste est signalé, pas perdu).
 const int workspacePreviewLineLimit = 200;
 
+/// `true` quand l'écriture est refusée par la politique du VFS
+/// (`ToolPolicy.deny`, par exemple hors `/plans/*.md` en Plan Mode).
+Future<bool> workspaceFileIsReadOnly(NoklyrVfs vfs, String path) async {
+  try {
+    final policy = await vfs.resolvePolicy(path, VfsOperation.write);
+    return policy == ToolPolicy.deny;
+  } on Object {
+    return true;
+  }
+}
+
 /// Explorateur du workspace local monté dans le VFS (`/`, `/plans`, …).
 ///
-/// Lecture seule : fil d'Ariane, descente dans les dossiers, aperçu monospace
-/// des fichiers texte, pull-to-refresh. Les autres mounts (`/s3`, `/nodes`,
-/// `/companion`) restent visibles tels que `NoklyrVfs.list` les expose.
+/// Fil d'Ariane, descente dans les dossiers, pull-to-refresh. Un fichier texte
+/// s'ouvre dans [NoklyrCodeEditor] quand l'écriture est autorisée et que le
+/// fichier tient sous [workspacePreviewLineLimit] lignes ; sinon un aperçu
+/// monospace tronqué propose « Modifier ».
 class WorkspaceFilesView extends StatefulWidget {
   const WorkspaceFilesView({
     super.key,
@@ -59,7 +73,7 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
     });
   }
 
-  void _previewFile(VfsEntry entry) {
+  void _openFile(VfsEntry entry) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => WorkspaceFilePreviewView(vfs: widget.vfs, entry: entry),
@@ -127,7 +141,7 @@ class _WorkspaceFilesViewState extends State<WorkspaceFilesView> {
                             entry: entry,
                             onTap: entry.isDir
                                 ? () => _openDirectory(entry.path)
-                                : () => _previewFile(entry),
+                                : () => _openFile(entry),
                           ),
                         );
                       },
@@ -238,7 +252,7 @@ class _EntryTile extends StatelessWidget {
             const SizedBox(width: 6),
           ],
           Icon(
-            entry.isDir ? Icons.chevron_right : Icons.visibility_outlined,
+            entry.isDir ? Icons.chevron_right : Icons.edit_outlined,
             size: 16,
             color: cs.onSurfaceVariant,
           ),
@@ -291,8 +305,22 @@ class _RefreshableMessage extends StatelessWidget {
   }
 }
 
-/// Aperçu d'un fichier texte : monospace, tronqué proprement à
-/// [workspacePreviewLineLimit] lignes.
+/// Fichier préparé pour l'affichage : contenu, binarité, droit d'écriture.
+class _PreparedFile {
+  const _PreparedFile({
+    required this.content,
+    required this.isBinary,
+    required this.readOnly,
+  });
+
+  final String content;
+  final bool isBinary;
+  final bool readOnly;
+}
+
+/// Un fichier texte s'ouvre dans [NoklyrCodeEditor] (écriture via
+/// `NoklyrVfs.write`), sauf s'il dépasse [workspacePreviewLineLimit] lignes :
+/// l'aperçu monospace reste alors disponible avec une action « Modifier ».
 class WorkspaceFilePreviewView extends StatefulWidget {
   const WorkspaceFilePreviewView({
     super.key,
@@ -309,18 +337,64 @@ class WorkspaceFilePreviewView extends StatefulWidget {
 }
 
 class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
-  late Future<VfsReadResult> _read;
+  late Future<_PreparedFile> _prepared;
 
   @override
   void initState() {
     super.initState();
-    _read = widget.vfs.read(widget.entry.path, maxChars: 256000);
+    _prepared = _load();
+  }
+
+  Future<_PreparedFile> _load() async {
+    final result = await widget.vfs.read(widget.entry.path, maxChars: 256000);
+    final readOnly = widget.entry.readOnly ||
+        result.isBinary ||
+        await workspaceFileIsReadOnly(widget.vfs, widget.entry.path);
+    return _PreparedFile(
+      content: result.content,
+      isBinary: result.isBinary,
+      readOnly: readOnly,
+    );
   }
 
   void _retry() {
     setState(() {
-      _read = widget.vfs.read(widget.entry.path, maxChars: 256000);
+      _prepared = _load();
     });
+  }
+
+  Future<void> _write(String text) async {
+    // Le tap sur « Enregistrer » vaut confirmation utilisateur ; `NoklyrVfs`
+    // applique toujours `ToolPolicy.deny` et le verrou Plan Mode.
+    await widget.vfs.write(widget.entry.path, text);
+  }
+
+  Future<void> _openEditor(_PreparedFile file) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: Text(
+              widget.entry.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          body: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: NoklyrCodeEditor(
+                path: widget.entry.path,
+                initialText: file.content,
+                onSave: _write,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted) _retry();
   }
 
   @override
@@ -337,8 +411,8 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
       ),
       body: SafeArea(
         top: false,
-        child: FutureBuilder<VfsReadResult>(
-          future: _read,
+        child: FutureBuilder<_PreparedFile>(
+          future: _prepared,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
@@ -351,7 +425,7 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Aperçu indisponible',
+                        'Fichier indisponible',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 8),
@@ -373,8 +447,8 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
               );
             }
 
-            final result = snapshot.data!;
-            if (result.isBinary) {
+            final file = snapshot.data!;
+            if (file.isBinary) {
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(20),
@@ -389,48 +463,75 @@ class _WorkspaceFilePreviewViewState extends State<WorkspaceFilePreviewView> {
               );
             }
 
-            final lines = result.content.split('\n');
-            final clipped = lines.length > workspacePreviewLineLimit;
-            final shown = clipped
-                ? lines.take(workspacePreviewLineLimit).join('\n')
-                : result.content;
+            final lines = file.content.split('\n');
+            if (lines.length > workspacePreviewLineLimit) {
+              return _buildLongPreview(context, file, lines, cs, sem);
+            }
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (clipped)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    color: sem.warningBg,
-                    child: Text(
-                      'Aperçu limité à $workspacePreviewLineLimit lignes '
-                      '(${lines.length} au total).',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: sem.warning,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: Container(
-                    color: sem.codeBackground,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(14),
-                      child: SelectableText(
-                        shown,
-                        style: NoklyrTheme.monoStyle(context, fontSize: 12),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            return Padding(
+              padding: const EdgeInsets.all(14),
+              child: NoklyrCodeEditor(
+                path: widget.entry.path,
+                initialText: file.content,
+                readOnly: file.readOnly,
+                onSave: _write,
+              ),
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _buildLongPreview(
+    BuildContext context,
+    _PreparedFile file,
+    List<String> lines,
+    ColorScheme cs,
+    NoklyrSemanticColors sem,
+  ) {
+    final shown = lines
+        .take(workspacePreviewLineLimit)
+        .join('\n');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          color: sem.warningBg,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Aperçu limité à $workspacePreviewLineLimit lignes '
+                  '(${lines.length} au total).',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: sem.warning,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (!file.readOnly)
+                TextButton(
+                  onPressed: () => _openEditor(file),
+                  child: const Text('Modifier'),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Container(
+            color: sem.codeBackground,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(14),
+              child: SelectableText(
+                shown,
+                style: NoklyrTheme.monoStyle(context, fontSize: 12),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

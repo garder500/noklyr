@@ -5,6 +5,7 @@ import 'package:noklyr/data/skills/skills_service.dart';
 import 'package:noklyr/data/soul/soul_service.dart';
 import 'package:noklyr/domain/models/noklyr_models.dart';
 import 'package:noklyr/ui/core/theme/noklyr_theme.dart';
+import 'package:noklyr/ui/core/widgets/noklyr_code_editor.dart';
 import 'package:noklyr/ui/core/widgets/noklyr_primitives.dart';
 import 'package:noklyr/ui/features/agent/view_models/agent_view_model.dart';
 
@@ -321,19 +322,15 @@ class _SoulEditorViewState extends State<SoulEditorView> {
           ],
         ),
         const SizedBox(height: 12),
-        TextField(
+        NoklyrCodeEditor(
+          path: '/SOUL.md',
+          initialText: _globalCtrl.text,
           controller: _globalCtrl,
           maxLines: 14,
-          minLines: 10,
           onChanged: (_) {
             if (!_globalDirty) setState(() => _globalDirty = true);
           },
-          style: NoklyrTheme.monoStyle(context, fontSize: 12),
-          decoration: const InputDecoration(
-            labelText: 'Contenu Markdown de /SOUL.md',
-            border: OutlineInputBorder(),
-            alignLabelWithHint: true,
-          ),
+          onSave: (_) => _saveCurrent(),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -411,19 +408,17 @@ class _SoulEditorViewState extends State<SoulEditorView> {
             ],
           ),
         const SizedBox(height: 10),
-        TextField(
+        NoklyrCodeEditor(
+          path: selected == null
+              ? '/projects/<projet>/SOUL.md'
+              : widget.soulService.projectSoulPath(selected),
+          initialText: _projectCtrl.text,
           controller: _projectCtrl,
           maxLines: 12,
-          minLines: 8,
           onChanged: (_) {
             if (!_projectDirty) setState(() => _projectDirty = true);
           },
-          style: NoklyrTheme.monoStyle(context, fontSize: 12),
-          decoration: const InputDecoration(
-            labelText: 'Instructions spécifiques au projet (Markdown)',
-            border: OutlineInputBorder(),
-            alignLabelWithHint: true,
-          ),
+          onSave: (_) => _saveCurrent(),
         ),
         const SizedBox(height: 12),
         Wrap(

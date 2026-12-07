@@ -306,8 +306,10 @@ class _AgentViewState extends State<AgentView> {
     }
   }
 
-  Future<void> _pickAttachment() async {
-    final picked = await FilePicker.pickFiles();
+  Future<void> _pickAttachment({bool imagesOnly = false}) async {
+    final picked = await FilePicker.pickFiles(
+      type: imagesOnly ? FileType.image : FileType.any,
+    );
     if (picked.isEmpty) return;
     final file = picked.first;
     final path = file.path;
@@ -473,6 +475,117 @@ class _AgentViewState extends State<AgentView> {
     );
   }
 
+  /// Sélecteur unique de l'en-tête : assistants disponibles, changement de
+  /// modèle, création d'un assistant.
+  Future<void> _showAssistantSwitcherSheet() async {
+    final current = widget.viewModel.selectedEndpoint;
+    if (current == null) return;
+    final cs = Theme.of(context).colorScheme;
+    final action = await showNoklyrSheet<String>(
+      context: context,
+      builder: (ctx) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Assistant & modèle',
+              style: Theme.of(ctx).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            for (final ep in widget.viewModel.endpoints)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                selected: ep.id == current.id,
+                title: Text(ep.label),
+                subtitle: Text(
+                  '${ep.model ?? ep.kind.shortTag} · ${ep.kind.shortTag}',
+                  style: NoklyrTheme.monoStyle(ctx, fontSize: 10),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.viewModel.isDefaultEndpoint(ep.id))
+                      Icon(Icons.star, size: 14, color: cs.primary),
+                    IconButton(
+                      tooltip: 'Gérer cet assistant',
+                      icon: const Icon(Icons.more_horiz, size: 18),
+                      onPressed: () => Navigator.pop(ctx, 'manage:${ep.id}'),
+                    ),
+                  ],
+                ),
+                onTap: () => Navigator.pop(ctx, 'select:${ep.id}'),
+              ),
+            const Divider(),
+            if (current.kind != AgentBackendKind.remoteGateway)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.memory, size: 20),
+                title: const Text('Changer de modèle'),
+                onTap: () => Navigator.pop(ctx, 'model'),
+              ),
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.add, size: 20),
+              title: const Text('Nouvel assistant'),
+              onTap: () => Navigator.pop(ctx, 'new'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'model') {
+      await _showModelPickerSheet();
+    } else if (action == 'new') {
+      _openAddEndpoint();
+    } else if (action.startsWith('select:')) {
+      await widget.viewModel.selectEndpoint(action.substring(7));
+    } else if (action.startsWith('manage:')) {
+      final id = action.substring(7);
+      final target = widget.viewModel.endpoints
+          .where((e) => e.id == id)
+          .firstOrNull;
+      if (target != null) await _showEndpointActions(target);
+    }
+  }
+
+  /// Le viewmodel n'expose que la rotation comme écriture persistante du mode
+  /// d'exécution : on tourne jusqu'au mode demandé (3 sauts au plus), en
+  /// quittant d'abord le verrou Plan (mode d'outils en lecture seule).
+  Future<void> _setExecutionMode(AgentExecutionMode target) async {
+    var ep = widget.viewModel.selectedEndpoint;
+    if (ep == null) return;
+    if (ep.toolCallingMode == ToolCallingMode.plan) {
+      await widget.viewModel.toggleToolCallingMode();
+      ep = widget.viewModel.selectedEndpoint;
+    }
+    var hops = 0;
+    while (ep != null &&
+        ep.executionMode != target &&
+        hops < AgentExecutionMode.values.length) {
+      await widget.viewModel.cycleExecutionMode();
+      ep = widget.viewModel.selectedEndpoint;
+      hops++;
+    }
+  }
+
+  /// Idem pour le mode d'outils (File → Code → Classic → Plan).
+  Future<void> _setToolMode(ToolCallingMode target) async {
+    var ep = widget.viewModel.selectedEndpoint;
+    var hops = 0;
+    while (ep != null &&
+        ep.toolCallingMode != target &&
+        hops < ToolCallingMode.values.length) {
+      await widget.viewModel.toggleToolCallingMode();
+      ep = widget.viewModel.selectedEndpoint;
+      hops++;
+    }
+  }
+
   Future<void> _triggerManualCompaction() async {
     final ok = await widget.viewModel.compactConversation();
     if (!mounted) return;
@@ -592,6 +705,13 @@ class _AgentViewState extends State<AgentView> {
                         : 'automatic for ${ep.model ?? 'this model'}'}',
                     style: mono,
                   ),
+                  if (isLocal) ...[
+                    const SizedBox(height: 6),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: AppMemoryBadge(),
+                    ),
+                  ],
                   Text(
                     isLocal
                         ? 'On-device prompts are fitted automatically (no auto-compaction).'
@@ -1049,10 +1169,108 @@ class _AgentViewState extends State<AgentView> {
     });
   }
 
+  /// Pastille « assistant · modèle » de l'en-tête, tap → sélecteur.
+  Widget _assistantPill(BuildContext context, AgentEndpoint endpoint) {
+    final cs = Theme.of(context).colorScheme;
+    final label = '${endpoint.label} · ${endpoint.model ?? endpoint.kind.shortTag}';
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Tooltip(
+        message: 'Changer d’assistant ou de modèle',
+        child: InkWell(
+          key: const Key('composer-model'),
+          borderRadius: BorderRadius.circular(7),
+          onTap: _showAssistantSwitcherSheet,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: cs.outline),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NoklyrTheme.monoStyle(context, fontSize: 11).copyWith(
+                      color: cs.onSurface,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 14,
+                  color: cs.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Jauge discrète `N% · used/window`, toujours visible, tap → feuille contexte.
+  Widget _contextGauge(
+    BuildContext context,
+    AgentEndpoint endpoint,
+    AgentConversation? conversation,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final sem = NoklyrTheme.semantic(context);
+    final pct = ContextMeter.percent(conversation, endpoint);
+    final used = conversation?.contextPromptTokens ?? 0;
+    final window = ContextMeter.windowFor(endpoint);
+    final label =
+        '$pct% · ${ContextMeter.short(used)}/${ContextMeter.short(window)}';
+    final threshold = endpoint.kind == AgentBackendKind.localOnDevice
+        ? 100
+        : endpoint.autoCompactEnabled
+        ? endpoint.autoCompactThresholdPercent
+        : 80;
+    return Tooltip(
+      key: const Key('agent-header-context'),
+      message:
+          'Contexte : $label · toucher pour la fenêtre, le cache et le compactage',
+      child: InkWell(
+        key: const Key('composer-context'),
+        borderRadius: BorderRadius.circular(7),
+        onTap: _showContextSheet,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 3,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: pct >= threshold ? sem.warning : sem.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: NoklyrTheme.monoStyle(context, fontSize: 10).copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
     return ListenableBuilder(
       listenable: widget.viewModel,
       builder: (context, _) {
@@ -1064,57 +1282,53 @@ class _AgentViewState extends State<AgentView> {
         // The header must reflect the thread's own assistant when one is open,
         // falling back to the globally selected assistant otherwise.
         final convEndpoint = widget.viewModel.endpointForConversation(conv);
+        final supportsToolModes =
+            endpoint != null &&
+            (endpoint.kind == AgentBackendKind.anthropic ||
+                endpoint.kind == AgentBackendKind.openAiCompatible);
 
         return NotificationListener<ScrollNotification>(
           onNotification: _onScrollNotification,
           child: Scaffold(
             appBar: AppBar(
+              toolbarHeight: 54,
+              titleSpacing: 2,
               leading: endpoint == null
                   ? null
                   : IconButton(
                       tooltip: 'Conversations',
                       onPressed: _showConversationsSheet,
-                      icon: const Icon(Icons.forum_outlined, size: 20),
+                      icon: const Icon(Icons.menu, size: 20),
                     ),
+              // Une seule rangée : pastille assistant · modèle + jauge de
+              // contexte. La timeline récupère la hauteur des anciennes cartes
+              // d'endpoints et de la barre de télémétrie.
               title: endpoint == null
                   ? const Text('Agent')
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  : Row(
                       children: [
-                        Text(
-                          conv?.title ?? endpoint.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
+                        Expanded(
+                          child: _assistantPill(
+                            context,
+                            convEndpoint ?? endpoint,
                           ),
                         ),
-                        Text(
-                          '${(convEndpoint ?? endpoint).label} · ${(convEndpoint ?? endpoint).kind.shortTag}',
-                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
-                        ),
+                        const SizedBox(width: 6),
+                        _contextGauge(context, convEndpoint ?? endpoint, conv),
                       ],
                     ),
               actions: [
-                if (widget.artifactsRepository != null)
-                  IconButton(
-                    tooltip: 'Artifacts globaux',
-                    icon: const Icon(Icons.layers_outlined, size: 20),
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ArtifactsView(
-                            repository: widget.artifactsRepository!,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
                 PopupMenuButton<String>(
+                  key: const Key('agent-header-menu'),
+                  tooltip: 'Plus d’options',
                   icon: const Icon(Icons.more_vert, size: 20),
                   onSelected: (value) {
                     switch (value) {
+                      case 'conversations':
+                        _showConversationsSheet();
+                      case 'new_thread':
+                        widget.viewModel.newConversation();
+                        _stickToBottom = true;
                       case 'new_agent':
                         _openAddEndpoint();
                       case 'edit_agent':
@@ -1122,6 +1336,15 @@ class _AgentViewState extends State<AgentView> {
                         if (target != null) _openEditEndpoint(target);
                       case 'switch_model':
                         _showModelPickerSheet();
+                      case 'artifacts':
+                        final repo = widget.artifactsRepository;
+                        if (repo != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ArtifactsView(repository: repo),
+                            ),
+                          );
+                        }
                       case 'mcp':
                         _openExternalMcp();
                       case 'soul':
@@ -1139,40 +1362,64 @@ class _AgentViewState extends State<AgentView> {
                     }
                   },
                   itemBuilder: (_) => [
+                    if (conv != null)
+                      PopupMenuItem<String>(
+                        enabled: false,
+                        child: Text(
+                          conv.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoklyrTheme.monoStyle(context, fontSize: 10),
+                        ),
+                      ),
                     const PopupMenuItem(
-                      value: 'new_agent',
-                      child: Text('Nouvel assistant'),
+                      value: 'conversations',
+                      child: Text('Conversations'),
                     ),
                     const PopupMenuItem(
-                      value: 'mcp',
-                      child: Text('Serveurs MCP externes'),
+                      value: 'new_thread',
+                      child: Text('Nouveau fil'),
                     ),
-                    if (widget.viewModel.soulService != null)
-                      const PopupMenuItem(
-                        value: 'soul',
-                        child: Text('SOUL & Instructions'),
-                      ),
-                    if (widget.viewModel.skillsService != null)
-                      const PopupMenuItem(
-                        value: 'skills',
-                        child: Text('Skills (Claude Code)'),
-                      ),
-                    if (widget.viewModel.sandboxRuntimeManager != null)
-                      const PopupMenuItem(
-                        value: 'runtimes',
-                        child: Text('Runtimes Sandbox'),
-                      ),
                     if (endpoint != null) ...[
-                      const PopupMenuDivider(),
                       const PopupMenuItem(
                         value: 'edit_agent',
-                        child: Text("Modifier l'assistant"),
+                        child: Text('Réglages de l’assistant'),
+                      ),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                        value: 'new_agent',
+                        child: Text('Nouvel assistant'),
                       ),
                       if (endpoint.kind != AgentBackendKind.remoteGateway)
                         const PopupMenuItem(
                           value: 'switch_model',
                           child: Text('Changer de modèle (récupérer)'),
                         ),
+                      const PopupMenuItem(
+                        value: 'mcp',
+                        child: Text('Serveurs MCP externes'),
+                      ),
+                      if (widget.viewModel.soulService != null)
+                        const PopupMenuItem(
+                          value: 'soul',
+                          child: Text('SOUL & Instructions'),
+                        ),
+                      if (widget.viewModel.skillsService != null)
+                        const PopupMenuItem(
+                          value: 'skills',
+                          child: Text('Skills (Claude Code)'),
+                        ),
+                      if (widget.viewModel.sandboxRuntimeManager != null)
+                        const PopupMenuItem(
+                          value: 'runtimes',
+                          child: Text('Runtimes Sandbox'),
+                        ),
+                      if (widget.artifactsRepository != null)
+                        const PopupMenuItem(
+                          value: 'artifacts',
+                          child: Text('Artifacts globaux'),
+                        ),
+                      const PopupMenuDivider(),
                       const PopupMenuItem(
                         value: 'compact',
                         child: Text('Compacter le contexte'),
@@ -1207,172 +1454,6 @@ class _AgentViewState extends State<AgentView> {
                     )
                   : Column(
                       children: [
-                        // Assistant switcher + Token/Cache telemetry bar
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(color: cs.outline),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (widget.viewModel.endpoints.length > 1) ...[
-                                SizedBox(
-                                  height: 32,
-                                  child: ListView.separated(
-                                    scrollDirection: Axis.horizontal,
-                                    itemCount:
-                                        widget.viewModel.endpoints.length,
-                                    separatorBuilder: (_, _) =>
-                                        const SizedBox(width: 8),
-                                    itemBuilder: (context, index) {
-                                      final ep =
-                                          widget.viewModel.endpoints[index];
-                                      final selected = ep.id == endpoint.id;
-                                      final isDefault = widget.viewModel
-                                          .isDefaultEndpoint(ep.id);
-                                      return GestureDetector(
-                                        // Long press keeps the previous gesture:
-                                        // make this assistant the default one.
-                                        onLongPress: () =>
-                                            _setDefaultEndpoint(ep),
-                                        child: ChoiceChip(
-                                          avatar: GestureDetector(
-                                            onTap: () =>
-                                                _showEndpointActions(ep),
-                                            child: Icon(
-                                              isDefault
-                                                  ? Icons.star
-                                                  : Icons.more_horiz,
-                                              size: 14,
-                                              color: selected
-                                                  ? cs.onPrimary
-                                                  : (isDefault
-                                                        ? cs.primary
-                                                        : cs.onSurfaceVariant),
-                                            ),
-                                          ),
-                                          label: Text(
-                                            '${ep.label} · ${ep.kind.shortTag}',
-                                            style:
-                                                NoklyrTheme.monoStyle(
-                                                  context,
-                                                  fontSize: 10,
-                                                ).copyWith(
-                                                  color: selected
-                                                      ? cs.onPrimary
-                                                      : cs.onSurfaceVariant,
-                                                ),
-                                          ),
-                                          selected: selected,
-                                          selectedColor: cs.primary,
-                                          // Tapping the active chip (or its avatar)
-                                          // opens Modifier / Par défaut / Supprimer.
-                                          onSelected: (_) {
-                                            if (selected) {
-                                              _showEndpointActions(ep);
-                                            } else {
-                                              widget.viewModel.selectEndpoint(
-                                                ep.id,
-                                              );
-                                            }
-                                          },
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                if (!widget.viewModel.isDefaultEndpoint(
-                                  endpoint.id,
-                                ))
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(6),
-                                      onTap: () =>
-                                          _setDefaultEndpoint(endpoint),
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 6,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.star_border,
-                                              size: 13,
-                                              color: cs.onSurfaceVariant,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              'Définir « ${endpoint.label} » par défaut',
-                                              style:
-                                                  NoklyrTheme.monoStyle(
-                                                    context,
-                                                    fontSize: 10,
-                                                  ).copyWith(
-                                                    color: cs.onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: InkWell(
-                                      onTap: _showContextSheet,
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 3,
-                                        ),
-                                        child: Text(
-                                          '${endpoint.usesFileDrivenMode ? 'File · ' : (endpoint.usesCodeMode ? 'Code · ' : '')}${tools.length} tools · ctx:${ContextMeter.short(conv?.contextPromptTokens ?? 0)}/${ContextMeter.short(ContextMeter.windowFor(endpoint))} · cache:${conv?.cacheHitPercent ?? 0}% · out:${ContextMeter.short(conv?.outputTokens ?? 0)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: NoklyrTheme.monoStyle(
-                                            context,
-                                            fontSize: 10,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  NoklyrStatusPill(
-                                    label:
-                                        'MCP (${widget.viewModel.mcpServers.length})',
-                                    tone: widget.viewModel.mcpServers.isNotEmpty
-                                        ? NoklyrTone.accent
-                                        : NoklyrTone.neutral,
-                                    onTap: _openExternalMcp,
-                                  ),
-                                ],
-                              ),
-                              if (endpoint.kind ==
-                                  AgentBackendKind.localOnDevice)
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 2),
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: AppMemoryBadge(),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-
                         // Chat timeline (editorial full-width layout with condensed turn activity)
                         Expanded(
                           child:
@@ -1562,45 +1643,36 @@ class _AgentViewState extends State<AgentView> {
                             onApprove: widget.viewModel.approvePlan,
                           ),
 
-                        // Docked single-box obsidian composer
+                        // Composeur : une rangée au repos, le reste dans `+`.
                         DockedAgentComposer(
                           controller: _inputCtrl,
                           modelLabel: endpoint.model ?? endpoint.kind.shortTag,
                           executionModeLabel: endpoint.executionMode.label,
-                          toolModeLabel:
-                              (endpoint.kind == AgentBackendKind.anthropic ||
-                                  endpoint.kind ==
-                                      AgentBackendKind.openAiCompatible)
+                          toolModeLabel: supportsToolModes
                               ? endpoint.toolCallingMode.label
                               : null,
                           contextPercent: ContextMeter.percent(conv, endpoint),
-                          autoCompactThresholdPercent:
-                              (endpoint.kind !=
-                                      AgentBackendKind.localOnDevice &&
-                                  endpoint.autoCompactEnabled)
-                              ? endpoint.autoCompactThresholdPercent
-                              : null,
                           isStreaming: widget.viewModel.isStreaming,
                           pendingAttachments: _pendingAttachments,
                           onRemoveAttachment: (i) =>
                               setState(() => _pendingAttachments.removeAt(i)),
                           onPickAttachment: _pickAttachment,
+                          onPickImage: () =>
+                              _pickAttachment(imagesOnly: true),
                           isListening: _isListening,
                           onToggleVoice: () => _toggleVoiceInput(),
+                          onOpenMcp: _openExternalMcp,
+                          onSelectExecutionMode:
+                              endpoint.kind == AgentBackendKind.remoteGateway
+                              ? null
+                              : _setExecutionMode,
+                          onSelectToolMode: supportsToolModes
+                              ? _setToolMode
+                              : null,
                           onTapModel:
                               endpoint.kind == AgentBackendKind.remoteGateway
                               ? null
                               : _showModelPickerSheet,
-                          onCycleMode:
-                              endpoint.kind == AgentBackendKind.remoteGateway
-                              ? null
-                              : widget.viewModel.cycleExecutionMode,
-                          onToggleToolMode:
-                              (endpoint.kind == AgentBackendKind.anthropic ||
-                                  endpoint.kind ==
-                                      AgentBackendKind.openAiCompatible)
-                              ? widget.viewModel.toggleToolCallingMode
-                              : null,
                           onTapContext: _showContextSheet,
                           onSend: _send,
                           onStop: widget.viewModel.stopStreaming,

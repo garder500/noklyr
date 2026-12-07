@@ -85,6 +85,15 @@ class CodeModeCatalog {
   ];
 
   static const _builtinRoutes = <String, (String ns, String method)>{
+    // Une seule API fichiers : le jeu `fs_*` (défini par `FileDrivenToolHost`)
+    // est exposé ici sous `noklyr.fs.*` pour le SDK Code Mode.
+    'fs_delete': ('noklyr.fs', 'delete'),
+    'fs_edit': ('noklyr.fs', 'edit'),
+    'fs_glob': ('noklyr.fs', 'glob'),
+    'fs_grep': ('noklyr.fs', 'grep'),
+    'fs_ls': ('noklyr.fs', 'ls'),
+    'fs_read': ('noklyr.fs', 'read'),
+    'fs_write': ('noklyr.fs', 'write'),
     'noklyr_list_nodes': ('noklyr.ssh', 'listNodes'),
     'noklyr_ssh_probe_metrics': ('noklyr.ssh', 'probeMetrics'),
     'noklyr_ssh_exec_readonly': ('noklyr.ssh', 'execReadonly'),

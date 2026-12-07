@@ -57,7 +57,7 @@ void main() {
 
       final catalog = await registry.buildToolCatalog(ep);
       final names = catalog.map((t) => t.name).toList();
-      expect(names, contains('noklyr_s3_patch_text'));
+      expect(names, contains('noklyr_s3_presign_url'));
       expect(names, contains('noklyr_github_patch_file'));
       expect(names, contains('noklyr_github_ci_runs'));
       expect(names, contains('noklyr_business_api_fetch'));

@@ -269,10 +269,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(WorkspaceFilePreviewView), findsOneWidget);
-      final preview = tester.widget<SelectableText>(
-        find.byType(SelectableText),
+      // Fichier court : il s'ouvre dans l'éditeur de code partagé.
+      expect(find.text('Lint / Formater'), findsOneWidget);
+      final editor = tester.widget<TextField>(
+        find.byKey(const ValueKey('code-editor-field')),
       );
-      expect(preview.data, contains('ligne 2 du plan'));
+      expect(editor.controller!.text, contains('ligne 2 du plan'));
       expect(tester.takeException(), isNull);
     });
 

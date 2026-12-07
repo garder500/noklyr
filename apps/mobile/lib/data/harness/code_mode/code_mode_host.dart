@@ -28,6 +28,15 @@ class CodeModeToolHost implements ContextualToolHost {
   final Duration timeout;
   final int maxOutputChars;
 
+  /// Outils supplémentaires exposés uniquement dans le SDK (`noklyr.fs.*`).
+  /// `FileDrivenToolHost` y branche son jeu `fs_*` : le catalogue externe reste
+  /// figé à [CodeModeCatalog.fixedTools] pour garder le prompt cache stable.
+  List<HarnessToolDefinition> extraBindingTools = const [];
+
+  /// Hôte propriétaire de [extraBindingTools] : les sous-appels Code Mode
+  /// passent par lui, donc par `NoklyrVfs` (AUTO/CONFIRM/DENY + verrou Plan).
+  ContextualToolHost? subCallHost;
+
   @override
   List<String> get issues => inner.issues;
 
@@ -37,11 +46,35 @@ class CodeModeToolHost implements ContextualToolHost {
     return CodeModeCatalog.fixedTools;
   }
 
+  /// Bindings complets du SDK : catalogue interne + [extraBindingTools].
+  Future<List<CodeModeToolBinding>> _bindingsFor(AgentEndpoint endpoint) async {
+    final raw = await inner.catalog(endpoint);
+    if (extraBindingTools.isEmpty) return CodeModeCatalog.buildBindings(raw);
+    final known = {for (final t in raw) t.name};
+    return CodeModeCatalog.buildBindings([
+      ...raw,
+      for (final t in extraBindingTools)
+        if (!known.contains(t.name)) t,
+    ]);
+  }
+
+  /// Bindings SDK effectifs (catalogue interne + [extraBindingTools]).
+  /// Exposé pour vérifier la parité des modes (le SDK doit montrer `noklyr.fs.*`).
+  Future<List<CodeModeToolBinding>> sdkBindings(AgentEndpoint endpoint) =>
+      _bindingsFor(endpoint);
+
+  /// Hôte à utiliser pour un sous-appel : [subCallHost] pour les outils qu'il
+  /// possède (`fs_*`), sinon l'hôte local direct.
+  ContextualToolHost? _delegateFor(HarnessToolDefinition tool) {
+    final delegate = subCallHost;
+    if (delegate == null) return null;
+    return extraBindingTools.any((t) => t.name == tool.name) ? delegate : null;
+  }
+
   @override
   Future<String?> systemPromptSuffix(AgentEndpoint endpoint) async {
     if (!endpoint.usesCodeMode) return null;
-    final raw = await inner.catalog(endpoint);
-    final bindings = CodeModeCatalog.buildBindings(raw);
+    final bindings = await _bindingsFor(endpoint);
     return CodeModeCatalog.buildSystemPromptSuffix(bindings);
   }
 
@@ -105,8 +138,7 @@ class CodeModeToolHost implements ContextualToolHost {
     AgentEndpoint endpoint,
     Map<String, dynamic> arguments,
   ) async {
-    final raw = await inner.catalog(endpoint);
-    final bindings = CodeModeCatalog.buildBindings(raw);
+    final bindings = await _bindingsFor(endpoint);
     final query = arguments['query']?.toString();
     final namespace = arguments['namespace']?.toString();
     final limit = int.tryParse(arguments['limit']?.toString() ?? '') ?? 12;
@@ -132,8 +164,7 @@ class CodeModeToolHost implements ContextualToolHost {
       });
     }
 
-    final rawCatalog = await inner.catalog(endpoint);
-    final bindings = CodeModeCatalog.buildBindings(rawCatalog);
+    final bindings = await _bindingsFor(endpoint);
     final byRawName = {for (final b in bindings) b.rawTool.name: b};
     final prelude = CodeModeCatalog.buildSdkPreludeJs(bindings);
 
@@ -211,7 +242,12 @@ class CodeModeToolHost implements ContextualToolHost {
       final policyEndpoint = context.alreadyApprovedByUser
           ? endpoint.copyWith(executionMode: AgentExecutionMode.auto)
           : endpoint;
-      final decision = await inner.decide(policyEndpoint, subTool, subArgs);
+      final delegate = _delegateFor(subTool);
+      final decision = await (delegate ?? inner).decide(
+        policyEndpoint,
+        subTool,
+        subArgs,
+      );
 
       switch (decision) {
         case EffectiveToolDecision.deny:
@@ -264,7 +300,14 @@ class CodeModeToolHost implements ContextualToolHost {
       }
 
       try {
-        final output = await _executeInner(endpoint, subTool, subArgs);
+        final output = delegate == null
+            ? await _executeInner(endpoint, subTool, subArgs)
+            : await delegate.executeWithContext(
+                endpoint,
+                subTool,
+                subArgs,
+                context,
+              );
         traceCalls[callIndex] = traceCalls[callIndex].copyWith(
           status: CodeSubCallStatus.ok,
           durationMs: callWatch.elapsedMilliseconds,
