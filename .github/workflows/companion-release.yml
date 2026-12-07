@@ -26,6 +26,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+  CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
 
 concurrency:
   group: companion-release-${{ github.ref }}
@@ -39,68 +41,60 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
             asset: noklyr-companion-linux-x86_64
-            cross: false
-          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             asset: noklyr-companion-linux-aarch64
-            cross: true
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: noklyr-companion-macos-arm64
-            cross: false
           - os: macos-latest
             target: x86_64-apple-darwin
             asset: noklyr-companion-macos-x86_64
-            cross: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset: noklyr-companion-windows-x86_64.exe
-            cross: false
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          # En workflow_dispatch sur un tag, on compile exactement le code publié.
-          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Checkout (SHA-256)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ref="${REF_NAME#refs/tags/}"
+          ref="${ref#refs/heads/}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth=1 --branch "$ref" "https://github.com/${GITHUB_REPOSITORY}.git" .
 
-      # musl-tools fournit musl-gcc pour la cible x86_64-unknown-linux-musl.
-      - name: Installer musl-tools (linux x86_64)
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+      # musl-tools fournit musl-gcc pour les cibles Linux musl statiques.
+      - name: Installer musl-tools
+        if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends musl-tools
 
-      # `cross` (conteneur Docker avec toolchain croisée) pour aarch64-linux.
-      - name: Installer cross (linux aarch64)
-        if: matrix.cross
-        uses: taiki-e/install-action@v2
+      - name: Toolchain Rust stable (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
         with:
-          tool: cross
-
-      - name: Ajouter la cible Rust
-        run: rustup target add ${{ matrix.target }}
+          targets: ${{ matrix.target }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
-          key: ${{ matrix.target }}
+          key: companion-${{ matrix.target }}
 
       - name: Compiler
         working-directory: server
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          CROSS: ${{ matrix.cross }}
         run: |
           set -euo pipefail
-          if [ "$CROSS" = "true" ]; then
-            cross build --release --package noklyr-companion --target "$TARGET"
-          else
-            cargo build --release --package noklyr-companion --target "$TARGET"
-          fi
+          cargo build --release --package noklyr-companion --target "$TARGET"
 
       - name: Préparer le binaire
         working-directory: server
@@ -132,15 +126,22 @@ jobs:
     if: |
       (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '') ||
       startsWith(github.ref, 'refs/tags/companion-v')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Checkout (SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ref="${REF_NAME#refs/tags/}"
+          ref="${ref#refs/heads/}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth=1 --branch "$ref" "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: Récupérer les binaires
         uses: actions/download-artifact@v4
@@ -188,11 +189,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Publier la release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.name }}
-          name: Noklyr Companion ${{ steps.tag.outputs.version }}
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.name }}
+          RELEASE_TITLE: Noklyr Companion ${{ steps.tag.outputs.version }}
+          RELEASE_NOTES: |
             ## Installation
 
             Linux / macOS :
@@ -212,7 +213,9 @@ jobs:
             ```sh
             sha256sum -c SHA256SUMS
             ```
-          files: |
+        run: |
+          set -euo pipefail
+          assets=(
             dist/noklyr-companion-linux-x86_64
             dist/noklyr-companion-linux-aarch64
             dist/noklyr-companion-macos-arm64
@@ -221,7 +224,16 @@ jobs:
             dist/install.sh
             dist/install.ps1
             dist/SHA256SUMS
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          draft: false
-          prerelease: false
+          )
+          for f in "${assets[@]}"; do
+            test -f "$f"
+          done
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --verify-tag \
+              --title "$RELEASE_TITLE" \
+              --notes "$RELEASE_NOTES" \
+              --generate-notes
+          fi
